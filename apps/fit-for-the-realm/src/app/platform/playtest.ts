@@ -1,0 +1,68 @@
+/**
+ * Playtest mode: the Playtest Hub opens the app with `?playtest=1` (scripts/playtest-hub/
+ * apps.json). It turns on a Settings section that moves the app's calendar forward a day
+ * at a time, so a fortnight of the daily loop can be played in a few minutes.
+ *
+ * The flag and the offset live in localStorage, not the database: they describe the test
+ * harness, not the player, and Delete all data must not turn them off.
+ */
+
+import { localDateOf, type LocalDate } from '@metrum/fit-for-the-realm-domain';
+import type { Clock } from '@metrum/shared-sqlite';
+
+const FLAG = 'ffr.playtest';
+const OFFSET = 'ffr.dayOffset';
+const DAY_MS = 86_400_000;
+
+function storage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Read once at startup, before the router drops the query string. */
+export function readPlaytestFlag(search: string): void {
+  if (new URLSearchParams(search).get('playtest') === '1') storage()?.setItem(FLAG, '1');
+}
+
+export function isPlaytest(): boolean {
+  return storage()?.getItem(FLAG) === '1';
+}
+
+export function dayOffset(): number {
+  return isPlaytest() ? Number(storage()?.getItem(OFFSET) ?? 0) || 0 : 0;
+}
+
+export function skipDays(days: number): void {
+  storage()?.setItem(OFFSET, String(dayOffset() + days));
+}
+
+export function resetDayOffset(): void {
+  storage()?.removeItem(OFFSET);
+}
+
+/** The app's "now": real time, plus the playtest offset when playtest mode is on. */
+export function nowDate(): Date {
+  return new Date(Date.now() + dayOffset() * DAY_MS);
+}
+
+export function today(): LocalDate {
+  return localDateOf(nowDate());
+}
+
+/** UUID v4 from `getRandomValues`, which — unlike `randomUUID` — works off a LAN address too. */
+function uuidV4(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** The repositories' clock. Every timestamp the game writes goes through the offset. */
+export const appClock: Clock = {
+  now: () => nowDate().toISOString(),
+  newId: uuidV4,
+};

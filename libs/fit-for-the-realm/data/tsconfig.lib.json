@@ -14,6 +14,12 @@
   "references": [
     {
       "path": "../../shared/sqlite/tsconfig.lib.json"
+    },
+    {
+      "path": "../content/tsconfig.lib.json"
+    },
+    {
+      "path": "../domain/tsconfig.lib.json"
     }
   ],
   "exclude": [

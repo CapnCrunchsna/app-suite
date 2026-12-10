@@ -11,24 +11,11 @@ import { Injectable } from '@angular/core';
 import { CapacitorSQLite, SQLiteConnection } from '@capacitor-community/sqlite';
 import { Capacitor } from '@capacitor/core';
 import { migrate } from '@metrum/fit-for-the-realm-data';
-import type { Clock, SqlDb } from '@metrum/shared-sqlite';
+import type { SqlDb } from '@metrum/shared-sqlite';
 import { capacitorSqlDb } from '@metrum/shared-sqlite-capacitor';
+import { appClock } from '../platform/playtest';
 
 const DB_NAME = 'fit_for_the_realm';
-
-/** UUID v4 from `getRandomValues`, which — unlike `randomUUID` — works off a LAN address too. */
-function uuidV4(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-export const systemClock: Clock = {
-  now: () => new Date().toISOString(),
-  newId: uuidV4,
-};
 
 @Injectable({ providedIn: 'root' })
 export class Database {
@@ -71,6 +58,6 @@ async function open(): Promise<{ db: SqlDb; version: number }> {
   await conn.open();
 
   const db = capacitorSqlDb(conn, platform === 'web' ? () => sqlite.saveToStore(DB_NAME) : null);
-  const version = await migrate(db, systemClock);
+  const version = await migrate(db, appClock);
   return { db, version };
 }

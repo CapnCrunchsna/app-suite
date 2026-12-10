@@ -553,7 +553,10 @@ Hard walk was 12 min. Today's Easy is 15." Then the track's level history from
 
 **Settings** — hero name; reminder time; weekly goal (1–7); redo placement per track (confirm
 dialog); export data (share a JSON dump of all tables); delete all data (typed confirmation
-"DELETE"). Nothing else.
+"DELETE"). Nothing else, except in **playtest mode**: the Playtest Hub opens the app with
+`?playtest=1`, which adds a Playtest section (the game date, skip one day, skip 10 days, back
+to the real date) that moves the app's clock by whole days so the daily loop can be played
+in minutes. The installed app never shows it.
 
 **Empty states** — every list names the action that fills it (for example, the journal before
 any session: "Log your first task and your hero sets out").
@@ -576,6 +579,7 @@ Meal Planner's tests included, and the app boots with empty tabs.
 **Phase 1 — The daily loop.** Content §3.1–3.2; first run and placement; offers, rotation,
 swap and logging (§5); the scaling rules (§6); Progress tab. ✓ when: T1, T2 and T3 pass, and
 a simulated two weeks of logging on the web build promotes and eases off as the rules say.
+Done 2026-12-10; the app is on the Playtest Hub from this phase on.
 
 **Phase 2 — The hero.** Power and conditioning (§7.1–7.2); `advance` (§7.3–7.4); zones §3.3;
 journal; Hero tab with the canvas, the zone road and the boss hint; the reward screen's

@@ -1,13 +1,50 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+/**
+ * The Progress tab (spec §11): per placed track, today's Easy/Medium/Hard, the ladder
+ * with the current level marked, the progress mirror, and the level history. The weeks
+ * section (active days against the goal) arrives with Phase 4's weeks.
+ */
+
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import type { ViewWillEnter } from '@ionic/angular';
+import { IonCard } from '@ionic/angular/ion-card';
+import { IonCardContent } from '@ionic/angular/ion-card-content';
+import { IonCardHeader } from '@ionic/angular/ion-card-header';
+import { IonCardSubtitle } from '@ionic/angular/ion-card-subtitle';
+import { IonCardTitle } from '@ionic/angular/ion-card-title';
 import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
+import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ROTATION_ORDER, TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
+import type { LevelChangeRow } from '@metrum/fit-for-the-realm-data';
+import { MIRROR_DAYS, levelAt, mirrorSentence, offersFor, rungLabelAt, type ChangeReason } from '@metrum/fit-for-the-realm-domain';
+import { Store } from '../data/store';
+import { nowDate } from '../platform/playtest';
 
-/** §11 Progress tab. Empty shell (Phase 0). */
+interface TrackView {
+  readonly id: TrackId;
+  readonly name: string;
+  readonly level: number;
+  readonly offers: readonly { tier: string; label: string }[];
+  readonly ladder: readonly { index: number; label: string; tier: 'easy' | 'medium' | 'hard' | null }[];
+  readonly mirror: string;
+  readonly history: readonly { date: string; text: string }[];
+  readonly sessions: number;
+}
+
+const REASONS: Record<ChangeReason, string> = {
+  placement: 'Placed',
+  promote: 'Level up',
+  fast_track: 'Fast-tracked',
+  ease_off: 'Recalibrated',
+  comeback: 'Eased in after a break',
+  comeback_return: 'Back after a break',
+};
+
 @Component({
   selector: 'ffr-progress-page',
-  imports: [IonHeader, IonToolbar, IonTitle, IonContent],
+  imports: [IonHeader, IonToolbar, IonTitle, IonContent, IonSpinner, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ion-header>
@@ -15,11 +52,105 @@ import { IonToolbar } from '@ionic/angular/ion-toolbar';
         <ion-title>Progress</ion-title>
       </ion-toolbar>
     </ion-header>
-    <ion-content>
-      <div class="empty-state">
-        <p>Your ladders and level history arrive in Phase 1.</p>
-      </div>
+    <ion-content class="ion-padding">
+      @if (failure()) {
+        <div class="empty-state" role="alert"><p>{{ failure() }}</p></div>
+      } @else if (tracks(); as list) {
+        @for (t of list; track t.id) {
+          <ion-card>
+            <ion-card-header>
+              <ion-card-subtitle>Level {{ t.level }} · {{ t.sessions }} {{ t.sessions === 1 ? 'session' : 'sessions' }}</ion-card-subtitle>
+              <ion-card-title>{{ t.name }}</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <div class="offers">
+                @for (o of t.offers; track o.tier) {
+                  <div><span class="tier">{{ o.tier }}</span>{{ o.label }}</div>
+                }
+              </div>
+              <p class="mirror">{{ t.mirror }}</p>
+              <details>
+                <summary>The whole ladder</summary>
+                <ol class="ladder">
+                  @for (rung of t.ladder; track rung.index) {
+                    <li [class]="rung.tier ?? ''">{{ rung.label }}</li>
+                  }
+                </ol>
+              </details>
+              <details>
+                <summary>Level history</summary>
+                <ul class="history">
+                  @for (h of t.history; track $index) {
+                    <li><span class="date">{{ h.date }}</span> {{ h.text }}</li>
+                  }
+                </ul>
+              </details>
+            </ion-card-content>
+          </ion-card>
+        } @empty {
+          <div class="empty-state"><p>Finish first run to see your ladders here.</p></div>
+        }
+      } @else {
+        <div class="empty-state" aria-busy="true"><ion-spinner /></div>
+      }
     </ion-content>
   `,
+  styles: `
+    .offers { display: grid; gap: 4px; margin-bottom: 12px; }
+    .tier { display: inline-block; min-width: 4.5em; font-weight: 600; text-transform: capitalize; }
+    .mirror { margin: 0 0 12px; color: var(--ion-color-step-700, var(--ion-color-dark)); }
+    .ladder { margin: 0 0 12px; padding-left: 1.5em; font-size: 0.9rem; color: var(--ion-color-medium); }
+    .ladder li.easy, .ladder li.medium, .ladder li.hard { color: var(--ion-text-color); }
+    .ladder li.medium { font-weight: 700; color: var(--ion-color-primary); }
+    .history { padding-left: 1.2em; margin: 8px 0 0; }
+    .date { color: var(--ion-color-medium); font-variant-numeric: tabular-nums; }
+    summary { cursor: pointer; color: var(--ion-color-primary); }
+  `,
 })
-export class ProgressPage {}
+export class ProgressPage implements ViewWillEnter {
+  private readonly store = inject(Store);
+  protected readonly tracks = signal<readonly TrackView[] | null>(null);
+  protected readonly failure = signal<string | null>(null);
+
+  ionViewWillEnter(): void {
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const game = await this.store.ready();
+      const states = (await game.tracks()).filter((t) => t.placedAt !== null);
+      const then = new Date(nowDate().getTime() - MIRROR_DAYS * 86_400_000).toISOString();
+      const views: TrackView[] = [];
+      for (const id of ROTATION_ORDER) {
+        const state = states.find((s) => s.trackId === id);
+        if (!state) continue;
+        const [changes, sessions] = await Promise.all([game.levelChanges(id), game.sessions(id)]);
+        views.push(trackView(id, state.level, changes, sessions.length, then));
+      }
+      this.tracks.set(views);
+      this.failure.set(null);
+    } catch (error) {
+      this.failure.set(error instanceof Error ? error.message : String(error));
+    }
+  }
+}
+
+function trackView(id: TrackId, level: number, changes: readonly LevelChangeRow[], sessions: number, then: string): TrackView {
+  const offers = offersFor(id, level);
+  const tierAt = new Map(offers.map((o) => [o.rungIndex, o.tier]));
+  const past = levelAt(changes.map((c) => ({ at: c.at, to: c.toLevel })), then);
+  return {
+    id,
+    name: TRACKS[id].name,
+    level,
+    offers: offers.map((o) => ({ tier: o.tier, label: rungLabelAt(id, o.rungIndex) })),
+    ladder: TRACKS[id].ladder.map((_, index) => ({ index, label: rungLabelAt(id, index), tier: tierAt.get(index) ?? null })),
+    mirror: past ? mirrorSentence(id, past, level) : '',
+    history: [...changes].reverse().map((c) => ({
+      date: c.at.slice(0, 10),
+      text: c.fromLevel === null ? `${REASONS[c.reason]} at level ${c.toLevel}` : `${REASONS[c.reason]}: ${c.fromLevel} → ${c.toLevel}`,
+    })),
+    sessions,
+  };
+}

@@ -5,6 +5,7 @@ import { IonApp } from '@ionic/angular/ion-app';
 import { IonRouterOutlet } from '@ionic/angular/ion-router-outlet';
 import { Platform } from '@ionic/angular/platform';
 import { Database } from './data/database';
+import { Store } from './data/store';
 
 @Component({
   selector: 'ffr-root',
@@ -19,6 +20,14 @@ export class App {
       .ready()
       .then((version) => console.info(`Database ready at schema version ${version}`))
       .catch((error) => console.error('Could not open the database', error));
+
+    // §6.4: a comeback is checked when the app opens and whenever it comes back to the front.
+    const store = inject(Store);
+    void store.checkComeback();
+    // visibilitychange fires in Android's WebView on resume as well as in a browser tab.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void store.checkComeback();
+    });
 
     if (Capacitor.isNativePlatform()) {
       // Android's Back button reaches Ionic only while a JS listener exists (Meal Planner

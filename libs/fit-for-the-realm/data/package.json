@@ -19,6 +19,8 @@
     "better-sqlite3": "^12.11.1"
   },
   "dependencies": {
+    "@metrum/fit-for-the-realm-content": "0.0.1",
+    "@metrum/fit-for-the-realm-domain": "0.0.1",
     "@metrum/shared-sqlite": "0.0.1",
     "tslib": "^2.3.0"
   }
