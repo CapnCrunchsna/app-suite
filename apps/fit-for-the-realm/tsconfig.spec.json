@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "../../dist/out-tsc",
+    "types": ["vitest/globals"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.d.ts"],
+  "references": [
+    {
+      "path": "../../libs/fit-for-the-realm/data/tsconfig.lib.json"
+    },
+    {
+      "path": "../../libs/shared/sqlite/tsconfig.lib.json"
+    },
+    {
+      "path": "../../libs/shared/sqlite-capacitor/tsconfig.lib.json"
+    }
+  ]
+}

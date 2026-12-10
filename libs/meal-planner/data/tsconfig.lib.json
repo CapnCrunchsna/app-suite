@@ -8,14 +8,18 @@
     "forceConsistentCasingInFileNames": true,
     "types": []
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
     {
       "path": "../domain/tsconfig.lib.json"
+    },
+    {
+      "path": "../../shared/sqlite/tsconfig.lib.json"
     }
   ],
   "exclude": [
-    "src/testing/**",
     "vite.config.ts",
     "vite.config.mts",
     "vitest.config.ts",

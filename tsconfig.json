@@ -59,6 +59,24 @@
     },
     {
       "path": "./apps/portfolio-check"
+    },
+    {
+      "path": "./libs/shared/sqlite"
+    },
+    {
+      "path": "./libs/shared/sqlite-capacitor"
+    },
+    {
+      "path": "./libs/fit-for-the-realm/content"
+    },
+    {
+      "path": "./libs/fit-for-the-realm/domain"
+    },
+    {
+      "path": "./libs/fit-for-the-realm/data"
+    },
+    {
+      "path": "./apps/fit-for-the-realm"
     }
   ],
   "compilerOptions": {}

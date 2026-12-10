@@ -41,7 +41,8 @@ Then verify with `node ../../scripts/check-artifacts.mjs`.
   rules, the power and conditioning formulas, the hourly idle simulation, drops and tempering,
   weeks and unlocks, the screens, phase checklists, §14 prohibitions and golden tests.
   Registered on the dashboard; its companion concept artifact is
-  `../../artifacts/plans/fit-for-the-realm-concept.md`. Written 2026-12-09, before any code.
+  `../../artifacts/plans/fit-for-the-realm-concept.md`. Written 2026-12-09; Phase 0 landed
+  2026-12-10.
 - **`meal-planner-spec.md`** — the Meal Planner build specification: the SQLite schema,
   nutrition and unit rules, the planner algorithm with its golden-test numbers, the
   ingredient parser and product matcher, the four screens, the phase checklists and the

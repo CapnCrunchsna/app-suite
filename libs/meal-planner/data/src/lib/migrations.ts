@@ -5,20 +5,15 @@
  * foreign-key lookups every screen makes, and the partial unique index that is §3's
  * "UNIQUE among non-deleted" comment on `plans.plan_date` made real.
  *
- * Applied versions are recorded in `_migrations`, not `PRAGMA user_version`: the
- * Capacitor SQLite plugin manages `user_version` itself for its own upgrade mechanism,
- * and two owners of one counter is how a migration runs twice or never.
+ * The runner itself lives in `@metrum/shared-sqlite` (extracted for Fit for the Realm);
+ * why versions are kept in `_migrations` rather than `user_version` is recorded there.
  *
  * Never edit a shipped migration. Add the next one.
  */
 
-import type { SqlDb } from './sql.js';
+import { runMigrations, type Migration, type SqlDb } from '@metrum/shared-sqlite';
 
-export interface Migration {
-  readonly version: number;
-  readonly name: string;
-  readonly sql: string;
-}
+export type { Migration };
 
 export const MIGRATIONS: readonly Migration[] = [
   {
@@ -127,23 +122,6 @@ ALTER TABLE meals ADD COLUMN nutrition_source TEXT NOT NULL DEFAULT 'ingredients
 ];
 
 /** Applies every migration newer than the database, each in its own transaction. Returns the resulting version. */
-export async function migrate(db: SqlDb, clock: { now(): string }, migrations: readonly Migration[] = MIGRATIONS): Promise<number> {
-  await db.exec(
-    'CREATE TABLE IF NOT EXISTS _migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)',
-  );
-  const rows = await db.all<{ version: number | null }>('SELECT MAX(version) AS version FROM _migrations');
-  let current = rows[0]?.version ?? 0;
-  for (const migration of [...migrations].sort((a, b) => a.version - b.version)) {
-    if (migration.version <= current) continue;
-    await db.transaction(async (tx) => {
-      await tx.exec(migration.sql);
-      await tx.run('INSERT INTO _migrations (version, name, applied_at) VALUES (?, ?, ?)', [
-        migration.version,
-        migration.name,
-        clock.now(),
-      ]);
-    });
-    current = migration.version;
-  }
-  return current;
+export function migrate(db: SqlDb, clock: { now(): string }, migrations: readonly Migration[] = MIGRATIONS): Promise<number> {
+  return runMigrations(db, clock, migrations);
 }

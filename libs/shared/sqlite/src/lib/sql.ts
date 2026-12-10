@@ -1,7 +1,9 @@
 /**
- * The storage port (meal-planner-spec.md §2). Every SQL statement in the app lives in
- * this lib; no driver does. The app implements `SqlDb` over `@capacitor-community/sqlite`,
- * and the tests implement it over `better-sqlite3`, so the same statements run in both.
+ * The storage port, shared by every local-first SQLite app (meal-planner-spec.md §2,
+ * fit-for-the-realm-spec.md §2). Every SQL statement lives in an app's data lib; no driver
+ * does. Apps implement `SqlDb` over `@capacitor-community/sqlite`
+ * (`@metrum/shared-sqlite-capacitor`), and the tests implement it over `better-sqlite3`
+ * (`@metrum/shared-sqlite/testing`), so the same statements run in both.
  *
  * `transaction` hands its callback a scoped executor rather than relying on "whatever
  * runs next is inside the transaction". SQLite transactions are per connection, and a

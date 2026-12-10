@@ -43,9 +43,21 @@ export default [
               onlyDependOnLibsWithTags: ['scope:mp', 'scope:shared'],
             },
             {
+              sourceTag: 'scope:fftr',
+              onlyDependOnLibsWithTags: ['scope:fftr', 'scope:shared'],
+            },
+            {
               sourceTag: 'scope:shared',
               onlyDependOnLibsWithTags: ['scope:shared'],
             },
+            // The SQLite storage port (libs/shared/sqlite) is a leaf every local-first data
+            // lib writes against; its Capacitor adapter (libs/shared/sqlite-capacitor)
+            // depends on the port and nothing else, so only apps reach a driver.
+            // fit-for-the-realm-spec.md §2.
+            { sourceTag: 'type:sqlite', onlyDependOnLibsWithTags: [] },
+            { sourceTag: 'type:sqlite-adapter', onlyDependOnLibsWithTags: ['type:sqlite'] },
+            // Fit for the Realm's content lib: pure data, no logic, imports nothing.
+            { sourceTag: 'type:content', onlyDependOnLibsWithTags: [] },
             // `type:format` is a leaf — it imports nothing, exactly like
             // `type:domain` — so it appears in almost every allow-list below and
             // weakens no invariant by doing so. The rule it encodes is "any lib
@@ -53,7 +65,7 @@ export default [
             // list of which libs happen to print money today. `type:api-client`
             // is the one exception: generated code imports nothing, by design.
             { sourceTag: 'type:format', onlyDependOnLibsWithTags: [] },
-            { sourceTag: 'type:domain', onlyDependOnLibsWithTags: ['type:format'] },
+            { sourceTag: 'type:domain', onlyDependOnLibsWithTags: ['type:format', 'type:content'] },
             {
               sourceTag: 'type:parsing',
               onlyDependOnLibsWithTags: ['type:domain', 'type:format'],
@@ -68,7 +80,7 @@ export default [
             },
             {
               sourceTag: 'type:data-access',
-              onlyDependOnLibsWithTags: ['type:domain', 'type:format'],
+              onlyDependOnLibsWithTags: ['type:domain', 'type:format', 'type:content', 'type:sqlite'],
             },
             { sourceTag: 'type:llm', onlyDependOnLibsWithTags: ['type:domain', 'type:format'] },
             // Meal Planner's importers (OFF, USDA, recipe URLs). meal-planner-spec.md §2:

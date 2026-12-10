@@ -13,6 +13,8 @@
     "@capacitor/share": "^8.0.2",
     "@metrum/meal-planner-data": "0.0.1",
     "@metrum/meal-planner-domain": "0.0.1",
-    "@metrum/meal-planner-import": "0.0.1"
+    "@metrum/meal-planner-import": "0.0.1",
+    "@metrum/shared-sqlite": "0.0.1",
+    "@metrum/shared-sqlite-capacitor": "0.0.1"
   }
 }

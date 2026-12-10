@@ -74,7 +74,13 @@
       "options": {
         "port": 4203,
         "prebundle": {
-          "exclude": ["@metrum/meal-planner-domain", "@metrum/meal-planner-data", "@metrum/meal-planner-import"]
+          "exclude": [
+            "@metrum/meal-planner-domain",
+            "@metrum/meal-planner-data",
+            "@metrum/meal-planner-import",
+            "@metrum/shared-sqlite",
+            "@metrum/shared-sqlite-capacitor"
+          ]
         }
       },
       "configurations": {

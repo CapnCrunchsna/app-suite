@@ -13,7 +13,7 @@
 import { basisFor, productProblems, type Product, type ProductDraft } from '@metrum/meal-planner-domain';
 import { recomputeMealsUsing } from './meals.js';
 import { placeholders, toProduct, type ProductRow } from './rows.js';
-import type { Clock, SqlDb, SqlExecutor } from './sql.js';
+import type { Clock, SqlDb, SqlExecutor } from '@metrum/shared-sqlite';
 
 export class InvalidProductError extends Error {
   constructor(readonly problems: readonly string[]) {

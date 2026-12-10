@@ -1,0 +1,10 @@
+{
+  "appId": "com.metrumdigital.fitfortherealm",
+  "appName": "Fit for the Realm",
+  "webDir": "../../dist/apps/fit-for-the-realm/browser",
+  "plugins": {
+    "CapacitorSQLite": {
+      "androidIsEncryption": false
+    }
+  }
+}

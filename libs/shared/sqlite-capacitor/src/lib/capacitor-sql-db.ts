@@ -1,5 +1,6 @@
 /**
- * `SqlDb` (libs/meal-planner/data) over `@capacitor-community/sqlite`.
+ * `SqlDb` (libs/shared/sqlite) over `@capacitor-community/sqlite`. Moved here from
+ * apps/meal-planner unchanged when Fit for the Realm became the second app to need it.
  *
  * ## One queue for everything
  *
@@ -22,7 +23,7 @@
  */
 
 import type { SQLiteDBConnection } from '@capacitor-community/sqlite';
-import type { SqlDb, SqlExecutor, SqlValue } from '@metrum/meal-planner-data';
+import type { SqlDb, SqlExecutor, SqlValue } from '@metrum/shared-sqlite';
 
 const PERSIST_DELAY_MS = 200;
 

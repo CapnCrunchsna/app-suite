@@ -1,4 +1,4 @@
-import { nodeSqliteDb, testClock } from '../testing/node-sqlite-db.js';
+import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
 import { EXPORT_FORMAT, deleteAll, exportAll } from './backup.js';
 import { migrate } from './migrations.js';
 import { PantryRepo } from './pantry.js';

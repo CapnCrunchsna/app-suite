@@ -10,6 +10,8 @@
     "check": "nx run-many -t lint typecheck test build",
     "serve:meal-planner": "nx serve meal-planner",
     "serve-static:meal-planner": "nx serve-static meal-planner",
+    "serve:fit-for-the-realm": "nx serve fit-for-the-realm",
+    "serve-static:fit-for-the-realm": "nx serve-static fit-for-the-realm",
     "parse": "node tools/parse-statement.mjs",
     "seed:dev": "node tools/seed-dev-data.mjs",
     "serve:portfolio-check": "nx serve portfolio-check"
@@ -60,7 +62,8 @@
     "libs/ledgerline/*",
     "libs/edgeline/*",
     "libs/meal-planner/*",
-    "libs/shared/*"
+    "libs/shared/*",
+    "libs/fit-for-the-realm/*"
   ],
   "dependencies": {
     "@angular/common": "~22.0.4",

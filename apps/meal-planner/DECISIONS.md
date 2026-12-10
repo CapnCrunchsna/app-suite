@@ -77,8 +77,10 @@ was fixed in place instead, and its revision note says what changed.
 - **Applied migrations live in `_migrations`, not `PRAGMA user_version`**, because the
   Capacitor SQLite plugin manages `user_version` itself. Reasoning in `migrations.ts`.
 - **`SqlDb.transaction` passes the callback a scoped executor**, and the app's adapter
-  runs every operation through one queue. Reasoning in `libs/meal-planner/data/src/lib/sql.ts`
-  and `src/app/data/capacitor-sql-db.ts`.
+  runs every operation through one queue. Reasoning in `libs/shared/sqlite/src/lib/sql.ts`
+  and `libs/shared/sqlite-capacitor/src/lib/capacitor-sql-db.ts` — both moved there
+  unchanged, with the migration runner, when Fit for the Realm became their second
+  consumer (2026-12-10).
 - **The web build saves its database 200 ms after the last write**, and immediately when
   the page is hidden. jeep-sqlite otherwise keeps it only in memory.
 - **Ids come from `crypto.getRandomValues`**, not `randomUUID`, which exists only in a

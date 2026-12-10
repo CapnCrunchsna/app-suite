@@ -66,7 +66,10 @@ one when a second consumer exists.
 The `data` lib owns every SQL statement but no driver. The app supplies a `SqlDb` over
 `@capacitor-community/sqlite`; the lib's tests supply one over `better-sqlite3` (already a
 workspace dependency), so migrations, repositories and the §11 decrement run against real
-SQLite in Node.
+SQLite in Node. Since 2026-12-10 the port, the migration runner and the test `SqlDb` live
+in `libs/shared/sqlite`, and the Capacitor `SqlDb` in `libs/shared/sqlite-capacitor`
+(extracted for Fit for the Realm, fit-for-the-realm-spec.md §2); the data lib keeps its
+migrations and every SQL statement.
 
 Key dependencies:
 

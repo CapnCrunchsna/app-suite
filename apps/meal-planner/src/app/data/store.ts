@@ -17,8 +17,8 @@ import {
   SettingsRepo,
   loadSeedLibrary,
   type SeedLibrary,
-  type SqlDb,
 } from '@metrum/meal-planner-data';
+import type { SqlDb } from '@metrum/shared-sqlite';
 import { Database, systemClock } from './database';
 
 export interface Repos {

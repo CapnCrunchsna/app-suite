@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { generatePlans, type ProductDraft } from '@metrum/meal-planner-domain';
-import { nodeSqliteDb, testClock } from '../testing/node-sqlite-db.js';
+import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
 import { InvalidMealError, MealsRepo } from './meals.js';
 import { migrate } from './migrations.js';
 import { PantryRepo } from './pantry.js';

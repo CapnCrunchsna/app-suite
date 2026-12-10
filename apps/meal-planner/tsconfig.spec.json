@@ -2,9 +2,14 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "../../dist/out-tsc",
-    "types": ["vitest/globals"]
+    "types": [
+      "vitest/globals"
+    ]
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts"],
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.d.ts"
+  ],
   "references": [
     {
       "path": "../../libs/meal-planner/domain/tsconfig.lib.json"
@@ -14,6 +19,12 @@
     },
     {
       "path": "../../libs/meal-planner/data/tsconfig.lib.json"
+    },
+    {
+      "path": "../../libs/shared/sqlite/tsconfig.lib.json"
+    },
+    {
+      "path": "../../libs/shared/sqlite-capacitor/tsconfig.lib.json"
     }
   ]
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Fit for the Realm">
+  <rect width="64" height="64" rx="12" fill="#1c1530"/>
+  <rect x="29" y="7" width="6" height="32" rx="2" fill="#e5e7eb"/>
+  <rect x="16" y="37" width="32" height="6" rx="2" fill="#f59e0b"/>
+  <rect x="29" y="43" width="6" height="9" rx="2" fill="#a16207"/>
+  <rect x="26" y="52" width="12" height="6" rx="2" fill="#f59e0b"/>
+</svg>

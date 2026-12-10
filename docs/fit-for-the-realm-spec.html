@@ -113,7 +113,7 @@
 <strong>Tagline (provisional):</strong> "Strength Earned. Legends Forged."<br>
 <strong>Companion:</strong> <code>../../artifacts/plans/fit-for-the-realm-concept.md</code> (design rationale). <strong>If the two conflict, this spec wins.</strong><br>
 This spec lives beside the code it governs (<code>app-suite/docs/</code>) and lands in the same commits.<br>
-No code exists yet; Phase 0 (<a href="#s13">§13</a>) starts it.</p>
+Phase 0 (<a href="#s13">§13</a>) landed on 2026-12-10; Phase 1 is next.</p>
 <h2 id="s0">0. How to use this document</h2>
 <p>This spec is written for an implementer (human or model) who was not part of the design session. Follow it literally.</p>
 <ul><li>Build the phases in <a href="#s13">§13</a> <strong>in order</strong>. Do not start a phase before the previous phase's acceptance criteria pass.</li><li>Anything not listed in this spec is <strong>out of scope</strong>. <a href="#s14">§14</a> lists explicit prohibitions and <a href="#s16">§16</a> the features that are future: do not build them, but do not preclude them.</li><li>Where the spec gives exact numbers (ladders, thresholds, formulas, golden tests), implement them exactly. Golden tests in <a href="#s15">§15</a> must pass with the exact expected values.</li><li>If something is genuinely unspecified, choose the <strong>simplest</strong> option consistent with <a href="#s14">§14</a>, and record the choice in a <code>DECISIONS.md</code> at the app root.</li><li>Package <em>versions</em> are not normative (use current stable); package <em>choices</em> and the project structure are normative.</li></ul>
@@ -143,8 +143,11 @@ libs/fit-for-the-realm/domain/      Pure TS, no Angular imports: offers, scaling
 libs/fit-for-the-realm/data/        Pure TS: schema, migrations, repositories, written against
                                 the shared SqlDb port
 libs/shared/sqlite/             Pure TS: the SqlDb / SqlExecutor / Clock port and the
-                                migration runner, extracted from Meal Planner (Phase 0)</code></pre>
-<p><strong>Phase 0 extracts the storage port.</strong> Meal Planner's <code>libs/meal-planner/data/src/lib/sql.ts</code> (the <code>SqlDb</code>, <code>SqlExecutor</code>, <code>Clock</code> port and <code>bool</code>) and its migration runner move to <code>libs/shared/sqlite</code>. Meal Planner is repointed at it, and its tests must stay green. This is the extraction its own spec deferred "until a second consumer exists". The Capacitor adapter for <code>SqlDb</code> in <code>apps/meal-planner</code> moves to the shared lib as well if it has no Meal-Planner-specific code; otherwise copy it into <code>apps/fit-for-the-realm</code> and record that in <code>DECISIONS.md</code>.</p>
+                                migration runner, extracted from Meal Planner (Phase 0);
+                                its `./testing` entry is the better-sqlite3 SqlDb for tests
+libs/shared/sqlite-capacitor/   The SqlDb adapter over @capacitor-community/sqlite,
+                                moved from apps/meal-planner (Phase 0)</code></pre>
+<p><strong>Phase 0 extracted the storage port.</strong> Meal Planner's <code>libs/meal-planner/data/src/lib/sql.ts</code> (the <code>SqlDb</code>, <code>SqlExecutor</code>, <code>Clock</code> port and <code>bool</code>) and its migration runner (now <code>runMigrations</code>) moved to <code>libs/shared/sqlite</code>, with the <code>better-sqlite3</code> test <code>SqlDb</code> as its <code>@metrum/shared-sqlite/testing</code> entry. Meal Planner was repointed at it with its tests green. The Capacitor adapter had no Meal-Planner-specific code, so it moved too, to its own lib <code>libs/shared/sqlite-capacitor</code> so that <code>libs/shared/sqlite</code> stays driver-free. The app-side opener (<code>src/app/data/database.ts</code>: jeep-sqlite setup, connection, migrate) is copied per app, since it names the database and the app's migrations (<code>DECISIONS.md</code>).</p>
 <p>Key dependencies:</p>
 <div style="overflow-x:auto;margin:1em 0"><table>
 <tr><th>Purpose</th><th>Package</th></tr>

@@ -1,13 +1,14 @@
 /**
- * `SqlDb` over better-sqlite3, for this lib's tests only (excluded from the build).
+ * `SqlDb` over better-sqlite3, for data-lib tests only: import it from
+ * `@metrum/shared-sqlite/testing`, never from app code.
  *
- * The point is that migrations, repositories and the §11 decrement run against real
- * SQLite — the same engine the phone uses — rather than against a mock that agrees with
- * whatever the code under test assumes.
+ * The point is that migrations and repositories run against real SQLite — the same
+ * engine the phone uses — rather than against a mock that agrees with whatever the code
+ * under test assumes.
  *
  * It is stricter than SQLite in one way, on purpose: using the outer handle while a
  * transaction is open throws. On the phone the adapter queues every call behind the open
- * transaction (apps/meal-planner/src/app/data/capacitor-sql-db.ts), so a repository that
+ * transaction (libs/shared/sqlite-capacitor), so a repository that
  * reads through `this.db` from inside its own transaction callback does not misbehave
  * there — it hangs forever. Here it fails the test instead.
  */

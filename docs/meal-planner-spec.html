@@ -137,7 +137,7 @@ libs/meal-planner/data/       Pure TS: schema, migrations, repositories, seed lo
 libs/meal-planner/import/     Pure TS: OFF client, USDA client, recipe URL importer,
                               ingredient parser, product matcher</code></pre>
 <p>There is no <code>ui</code> lib: one app consumes these components, and an Angular component lib in this workspace needs its own ng-packagr build (see <code>libs/shared/ui/README.md</code>). Extract one when a second consumer exists.</p>
-<p>The <code>data</code> lib owns every SQL statement but no driver. The app supplies a <code>SqlDb</code> over <code>@capacitor-community/sqlite</code>; the lib's tests supply one over <code>better-sqlite3</code> (already a workspace dependency), so migrations, repositories and the <a href="#s11">§11</a> decrement run against real SQLite in Node.</p>
+<p>The <code>data</code> lib owns every SQL statement but no driver. The app supplies a <code>SqlDb</code> over <code>@capacitor-community/sqlite</code>; the lib's tests supply one over <code>better-sqlite3</code> (already a workspace dependency), so migrations, repositories and the <a href="#s11">§11</a> decrement run against real SQLite in Node. Since 2026-12-10 the port, the migration runner and the test <code>SqlDb</code> live in <code>libs/shared/sqlite</code>, and the Capacitor <code>SqlDb</code> in <code>libs/shared/sqlite-capacitor</code> (extracted for Fit for the Realm, fit-for-the-realm-spec.md §2); the data lib keeps its migrations and every SQL statement.</p>
 <p>Key dependencies:</p>
 <div style="overflow-x:auto;margin:1em 0"><table>
 <tr><th>Purpose</th><th>Package</th></tr>

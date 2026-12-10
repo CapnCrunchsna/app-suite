@@ -1,4 +1,4 @@
-import { nodeSqliteDb, testClock } from '../testing/node-sqlite-db.js';
+import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
 import { MIGRATIONS, migrate } from './migrations.js';
 
 describe('migrate', () => {

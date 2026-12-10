@@ -13,7 +13,7 @@
  */
 
 import { DEFAULT_SETTINGS, SettingsRepo } from './settings.js';
-import type { Clock, SqlDb, SqlValue } from './sql.js';
+import type { Clock, SqlDb, SqlValue } from '@metrum/shared-sqlite';
 
 export const EXPORT_FORMAT = 'metrum-meal-planner-export';
 

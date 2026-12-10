@@ -16,7 +16,7 @@
 import { pantryStock, planDepletion, type PantryItem, type Product, type ProductDraft } from '@metrum/meal-planner-domain';
 import type { ProductsRepo } from './products.js';
 import { toPantryItem, toProduct, type PantryItemRow, type ProductRow } from './rows.js';
-import type { Clock, SqlDb, SqlExecutor } from './sql.js';
+import type { Clock, SqlDb, SqlExecutor } from '@metrum/shared-sqlite';
 
 export interface PantryEntry {
   readonly item: PantryItem;

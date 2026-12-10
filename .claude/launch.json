@@ -39,6 +39,18 @@
       "port": 4204
     },
     {
+      "name": "fit-for-the-realm",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["nx", "serve", "fit-for-the-realm"],
+      "port": 4205
+    },
+    {
+      "name": "fit-for-the-realm-static",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "serve-static:fit-for-the-realm"],
+      "port": 4206
+    },
+    {
       "name": "edgeline-api",
       "runtimeExecutable": "npx",
       "runtimeArgs": ["nx", "serve", "edgeline-api"],

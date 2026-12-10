@@ -22,7 +22,7 @@ import {
   type PlannerMeal,
 } from '@metrum/meal-planner-domain';
 import { placeholders, toMeal, toMealIngredient, toProduct, type MealIngredientRow, type MealRow, type ProductRow } from './rows.js';
-import type { Clock, SqlDb, SqlExecutor } from './sql.js';
+import type { Clock, SqlDb, SqlExecutor } from '@metrum/shared-sqlite';
 
 export interface MealWithIngredients {
   readonly meal: Meal;

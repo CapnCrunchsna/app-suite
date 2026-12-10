@@ -1,5 +1,5 @@
 import type { SQLiteDBConnection } from '@capacitor-community/sqlite';
-import { capacitorSqlDb } from './capacitor-sql-db';
+import { capacitorSqlDb } from './capacitor-sql-db.js';
 
 /** Records the order calls reach the connection. A `HOLD` run blocks until `release()`; `held` resolves once it has started. */
 function fakeConnection() {

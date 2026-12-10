@@ -13,7 +13,7 @@
 import type { BaseUnit, SlotType } from '@metrum/meal-planner-domain';
 import { MealsRepo } from './meals.js';
 import { ProductsRepo } from './products.js';
-import type { Clock, SqlDb } from './sql.js';
+import type { Clock, SqlDb } from '@metrum/shared-sqlite';
 
 export interface SeedProduct {
   readonly key: string;

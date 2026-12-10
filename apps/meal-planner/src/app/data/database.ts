@@ -10,8 +10,9 @@
 import { Injectable } from '@angular/core';
 import { CapacitorSQLite, SQLiteConnection } from '@capacitor-community/sqlite';
 import { Capacitor } from '@capacitor/core';
-import { migrate, type Clock, type SqlDb } from '@metrum/meal-planner-data';
-import { capacitorSqlDb } from './capacitor-sql-db';
+import { migrate } from '@metrum/meal-planner-data';
+import type { Clock, SqlDb } from '@metrum/shared-sqlite';
+import { capacitorSqlDb } from '@metrum/shared-sqlite-capacitor';
 
 const DB_NAME = 'meal_planner';
 

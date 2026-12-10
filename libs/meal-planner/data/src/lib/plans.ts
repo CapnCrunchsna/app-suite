@@ -10,7 +10,7 @@
 import type { Plan, PlanSlot, SlotType } from '@metrum/meal-planner-domain';
 import { consumeNeeds, restoreRows, type Consumption, type PantryUndo } from './pantry.js';
 import { toPlan, toPlanSlot, type PlanRow, type PlanSlotRow } from './rows.js';
-import { bool, type Clock, type SqlDb, type SqlExecutor } from './sql.js';
+import { bool, type Clock, type SqlDb, type SqlExecutor } from '@metrum/shared-sqlite';
 
 export interface PlanWithSlots {
   readonly plan: Plan;

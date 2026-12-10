@@ -1,0 +1,76 @@
+import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
+import { MIGRATIONS, migrate } from './migrations.js';
+
+describe('migrate', () => {
+  it('creates every §4 table on a fresh database', async () => {
+    const db = nodeSqliteDb();
+    expect(await migrate(db, testClock())).toBe(MIGRATIONS.length);
+    const tables = await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name");
+    expect(tables.map((t) => t.name)).toEqual([
+      '_migrations',
+      'hero',
+      'items',
+      'journal',
+      'level_changes',
+      'sessions',
+      'settings',
+      'track_state',
+      'village',
+      'weeks',
+    ]);
+  });
+
+  it('creates both §4 indexes', async () => {
+    const db = nodeSqliteDb();
+    await migrate(db, testClock());
+    const indexes = await db.all<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%' ORDER BY name",
+    );
+    expect(indexes.map((i) => i.name)).toEqual(['idx_sessions_day', 'idx_sessions_track']);
+  });
+
+  it('is a no-op the second time', async () => {
+    const db = nodeSqliteDb();
+    await migrate(db, testClock());
+    await migrate(db, testClock());
+    const applied = await db.all<{ n: number }>('SELECT COUNT(*) AS n FROM _migrations');
+    expect(applied[0].n).toBe(MIGRATIONS.length);
+  });
+
+  it('leaves the single-row tables empty for first run', async () => {
+    const db = nodeSqliteDb();
+    await migrate(db, testClock());
+    expect(await db.all('SELECT * FROM settings')).toEqual([]);
+    expect(await db.all('SELECT * FROM hero')).toEqual([]);
+  });
+
+  it('holds settings and hero to one row, id = 1', async () => {
+    const db = nodeSqliteDb();
+    await migrate(db, testClock());
+    await db.run("INSERT INTO hero (id, sim_at) VALUES (1, 'x')");
+    await expect(db.run("INSERT INTO hero (id, sim_at) VALUES (2, 'x')")).rejects.toThrow(/CHECK/);
+    await expect(
+      db.run("INSERT INTO settings (id, hero_name, created_at, updated_at) VALUES (2, 'A', 'x', 'x')"),
+    ).rejects.toThrow(/CHECK/);
+  });
+
+  it('applies the §4 defaults to a new hero', async () => {
+    const db = nodeSqliteDb();
+    await migrate(db, testClock());
+    await db.run("INSERT INTO hero (id, sim_at) VALUES (1, 'x')");
+    const [hero] = await db.all<Record<string, unknown>>('SELECT * FROM hero');
+    expect(hero).toMatchObject({ conditioning: 1120, zone: 1, position: 0, frontier_zone: 1, bosses_cleared: 0, gold: 0, tokens: 0 });
+  });
+
+  it('allows one session per local day', async () => {
+    const db = nodeSqliteDb();
+    await migrate(db, testClock());
+    const insert = (id: string) =>
+      db.run(
+        "INSERT INTO sessions (id, local_date, track_id, tier, rung_index, level_at_session, feel, done_at) VALUES (?, '2026-12-10', 'walk', 'hard', 0, 1, 'right', 'x')",
+        [id],
+      );
+    await insert('a');
+    await expect(insert('b')).rejects.toThrow(/UNIQUE/);
+  });
+});

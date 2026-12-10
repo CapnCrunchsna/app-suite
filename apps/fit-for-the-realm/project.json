@@ -1,0 +1,118 @@
+{
+  "name": "fit-for-the-realm",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "prefix": "ffr",
+  "sourceRoot": "apps/fit-for-the-realm/src",
+  "tags": ["scope:fftr", "type:app"],
+  "targets": {
+    "build": {
+      "executor": "@angular/build:application",
+      "outputs": ["{options.outputPath}"],
+      "defaultConfiguration": "production",
+      "options": {
+        "outputPath": "dist/apps/fit-for-the-realm",
+        "browser": "apps/fit-for-the-realm/src/main.ts",
+        "tsConfig": "apps/fit-for-the-realm/tsconfig.app.json",
+        "inlineStyleLanguage": "scss",
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "apps/fit-for-the-realm/public"
+          },
+          {
+            "glob": "sql-wasm.wasm",
+            "input": "node_modules/sql.js/dist",
+            "output": "assets"
+          }
+        ],
+        "styles": [
+          "node_modules/@ionic/angular/css/core.css",
+          "node_modules/@ionic/angular/css/normalize.css",
+          "node_modules/@ionic/angular/css/structure.css",
+          "node_modules/@ionic/angular/css/typography.css",
+          "node_modules/@ionic/angular/css/padding.css",
+          "node_modules/@ionic/angular/css/flex-utils.css",
+          "node_modules/@ionic/angular/css/text-alignment.css",
+          "node_modules/@ionic/angular/css/palettes/dark.system.css",
+          "apps/fit-for-the-realm/src/styles.scss"
+        ]
+      },
+      "configurations": {
+        "production": {
+          "budgets": [
+            {
+              "type": "initial",
+              "maximumWarning": "1mb",
+              "maximumError": "2mb"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "4kb",
+              "maximumError": "8kb"
+            }
+          ],
+          "outputHashing": "all"
+        },
+        "development": {
+          "optimization": false,
+          "extractLicenses": false,
+          "sourceMap": true
+        }
+      }
+    },
+    "serve": {
+      "continuous": true,
+      "executor": "@angular/build:dev-server",
+      "defaultConfiguration": "development",
+      "//options": "Same prebundle rule as meal-planner: workspace libs are served from dist/ and never pre-bundled (a pre-bundled copy goes stale silently); jeep-sqlite must stay pre-bundled.",
+      "options": {
+        "port": 4205,
+        "prebundle": {
+          "exclude": [
+            "@metrum/fit-for-the-realm-content",
+            "@metrum/fit-for-the-realm-domain",
+            "@metrum/fit-for-the-realm-data",
+            "@metrum/shared-sqlite",
+            "@metrum/shared-sqlite-capacitor"
+          ]
+        }
+      },
+      "configurations": {
+        "production": {
+          "buildTarget": "fit-for-the-realm:build:production"
+        },
+        "development": {
+          "buildTarget": "fit-for-the-realm:build:development"
+        }
+      }
+    },
+    "test": {
+      "executor": "@angular/build:unit-test",
+      "options": {
+        "watch": false
+      }
+    },
+    "serve-static": {
+      "//": "The production build as the APK ships it: no HMR, no dependency pre-bundling.",
+      "continuous": true,
+      "executor": "@nx/web:file-server",
+      "dependsOn": ["build"],
+      "options": {
+        "buildTarget": "fit-for-the-realm:build",
+        "staticFilePath": "dist/apps/fit-for-the-realm/browser",
+        "port": 4206,
+        "spa": true
+      }
+    },
+    "cap-sync": {
+      "//": "Copies the production web build into android/ and refreshes native plugins. Run after `nx build fit-for-the-realm`.",
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "options": {
+        "command": "npx cap sync android",
+        "cwd": "apps/fit-for-the-realm"
+      }
+    }
+  }
+}

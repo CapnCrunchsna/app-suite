@@ -22,8 +22,14 @@ inside it.
   `../games/CLAUDE.md`).
 - **Fit for the Realm** — exercise game: daily bodyweight tasks at three tiers powering an idle
   RPG hero. Ionic + Capacitor (Android-first) + PWA, local-first SQLite on device, no network.
-  Spec: `docs/fit-for-the-realm-spec.md` — normative, phases strict, §14 prohibitions are hard
-  rules. Not started; Phase 0 extracts Meal Planner's SQLite port to `libs/shared/sqlite`.
+  App at `apps/fit-for-the-realm`, libs under `libs/fit-for-the-realm/`. Spec:
+  `docs/fit-for-the-realm-spec.md` — normative, phases strict, §14 prohibitions are hard
+  rules. Open choices go in the app's `DECISIONS.md`. **Phase 0 done** (scaffold, §4 schema,
+  empty tab shell, Android debug build); Phase 1 is next.
+- **Shared SQLite** — `libs/shared/sqlite` (the `SqlDb` port, `runMigrations`, and a
+  better-sqlite3 `SqlDb` at `@metrum/shared-sqlite/testing`) and
+  `libs/shared/sqlite-capacitor` (the Capacitor adapter). Used by Meal Planner and Fit for
+  the Realm; a data lib depends on the port only, never on a driver.
 - **Photo-to-Calendar** — Ionic + Capacitor (Android); Claude vision API (Haiku); Android
   CalendarProvider.
 - **Edgeline** — sports betting intelligence: +EV/arbitrage detection with Discord alerts and

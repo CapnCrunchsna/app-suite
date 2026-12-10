@@ -7,7 +7,7 @@
  */
 
 import type { SlotType } from '@metrum/meal-planner-domain';
-import type { SqlDb } from './sql.js';
+import type { SqlDb } from '@metrum/shared-sqlite';
 
 export interface SlotCounts {
   readonly meals: number;

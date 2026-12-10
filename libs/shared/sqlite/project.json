@@ -1,0 +1,15 @@
+{
+  "name": "shared-sqlite",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/shared/sqlite/src",
+  "projectType": "library",
+  "tags": [
+    "scope:shared",
+    "type:sqlite"
+  ],
+  "metadata": {
+    "description": "The SQLite storage port (SqlDb / SqlExecutor / Clock), the migration runner, and a better-sqlite3 SqlDb for tests. Driver-free in its main entry."
+  },
+  "// targets": "to see all targets run: nx show project shared-sqlite --web",
+  "targets": {}
+}

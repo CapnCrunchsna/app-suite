@@ -150,6 +150,24 @@ const ICONS = {
   },
 
   /**
+   * Fit for the Realm: an upright sword. Placeholder mark for Phase 0 — the blade is
+   * 6 units wide, under the 7-unit floor, but it is the one bright shape on the plate,
+   * so it still reads as a vertical stripe with a bar across it at tab size. Deep
+   * night ground, steel blade, the app's amber accent on the guard and pommel.
+   */
+  'fit-for-the-realm': {
+    label: 'Fit for the Realm',
+    background: '#1c1530',
+    radius: 12,
+    bars: [
+      { rect: [29, 7, 6, 32], fill: '#e5e7eb' },
+      { rect: [16, 37, 32, 6], fill: '#f59e0b' },
+      { rect: [29, 43, 6, 9], fill: '#a16207' },
+      { rect: [26, 52, 12, 6], fill: '#f59e0b' },
+    ],
+  },
+
+  /**
    * Portfolio Check: the same money, two ending balances.
    *
    * Two columns on one baseline — the shorter in the dim text tone (the setup

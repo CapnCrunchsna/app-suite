@@ -1,5 +1,5 @@
 import type { ProductDraft } from '@metrum/meal-planner-domain';
-import { nodeSqliteDb, testClock } from '../testing/node-sqlite-db.js';
+import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
 import { migrate } from './migrations.js';
 import { PantryRepo } from './pantry.js';
 import { InvalidProductError, ProductsRepo } from './products.js';

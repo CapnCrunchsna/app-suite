@@ -5,7 +5,7 @@
 **Companion:** `../../artifacts/plans/fit-for-the-realm-concept.md` (design rationale). **If the two conflict, this spec wins.**
 
 This spec lives beside the code it governs (`app-suite/docs/`) and lands in the same commits.
-No code exists yet; Phase 0 (§13) starts it.
+Phase 0 (§13) landed on 2026-12-10; Phase 1 is next.
 
 ## 0. How to use this document
 
@@ -68,16 +68,20 @@ libs/fit-for-the-realm/domain/      Pure TS, no Angular imports: offers, scaling
 libs/fit-for-the-realm/data/        Pure TS: schema, migrations, repositories, written against
                                 the shared SqlDb port
 libs/shared/sqlite/             Pure TS: the SqlDb / SqlExecutor / Clock port and the
-                                migration runner, extracted from Meal Planner (Phase 0)
+                                migration runner, extracted from Meal Planner (Phase 0);
+                                its `./testing` entry is the better-sqlite3 SqlDb for tests
+libs/shared/sqlite-capacitor/   The SqlDb adapter over @capacitor-community/sqlite,
+                                moved from apps/meal-planner (Phase 0)
 ```
 
-**Phase 0 extracts the storage port.** Meal Planner's `libs/meal-planner/data/src/lib/sql.ts`
-(the `SqlDb`, `SqlExecutor`, `Clock` port and `bool`) and its migration runner move to
-`libs/shared/sqlite`. Meal Planner is repointed at it, and its tests must stay green. This is
-the extraction its own spec deferred "until a second consumer exists". The Capacitor
-adapter for `SqlDb` in `apps/meal-planner` moves to the shared lib as well if it has no
-Meal-Planner-specific code; otherwise copy it into `apps/fit-for-the-realm` and record that in
-`DECISIONS.md`.
+**Phase 0 extracted the storage port.** Meal Planner's `libs/meal-planner/data/src/lib/sql.ts`
+(the `SqlDb`, `SqlExecutor`, `Clock` port and `bool`) and its migration runner (now
+`runMigrations`) moved to `libs/shared/sqlite`, with the `better-sqlite3` test `SqlDb` as
+its `@metrum/shared-sqlite/testing` entry. Meal Planner was repointed at it with its tests
+green. The Capacitor adapter had no Meal-Planner-specific code, so it moved too, to its own
+lib `libs/shared/sqlite-capacitor` so that `libs/shared/sqlite` stays driver-free. The
+app-side opener (`src/app/data/database.ts`: jeep-sqlite setup, connection, migrate) is
+copied per app, since it names the database and the app's migrations (`DECISIONS.md`).
 
 Key dependencies:
 
