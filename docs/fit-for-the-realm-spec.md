@@ -1,7 +1,8 @@
-# Living Legend — v1 Implementation Specification
+# Fit for the Realm — v1 Implementation Specification
 
-**Type:** Plan · **Date:** 2026-12-09 · **Project:** Living Legend
-**Companion:** `../../artifacts/plans/living-legend-concept.md` (design rationale). **If the two conflict, this spec wins.**
+**Type:** Plan · **Date:** 2026-12-09 · **Project:** Fit for the Realm
+**Tagline (provisional):** "Strength Earned. Legends Forged."
+**Companion:** `../../artifacts/plans/fit-for-the-realm-concept.md` (design rationale). **If the two conflict, this spec wins.**
 
 This spec lives beside the code it governs (`app-suite/docs/`) and lands in the same commits.
 No code exists yet; Phase 0 (§13) starts it.
@@ -57,14 +58,14 @@ Nx monorepo, Angular with Ionic standalone components, Capacitor for native buil
 stack and conventions as Meal Planner.
 
 ```
-apps/living-legend/             Ionic Angular app + Capacitor config (android/), the
+apps/fit-for-the-realm/             Ionic Angular app + Capacitor config (android/), the
                                 Capacitor adapters (SQLite, notifications), pages, and
                                 components under src/app/components/ (incl. the hero canvas)
-libs/living-legend/content/     Pure TS data: tracks, ladders, cues, zones, item names,
+libs/fit-for-the-realm/content/     Pure TS data: tracks, ladders, cues, zones, item names,
                                 village buildings. No logic.
-libs/living-legend/domain/      Pure TS, no Angular imports: offers, scaling rules, rewards,
+libs/fit-for-the-realm/domain/      Pure TS, no Angular imports: offers, scaling rules, rewards,
                                 power, the idle simulation, weeks, unlocks, rotation
-libs/living-legend/data/        Pure TS: schema, migrations, repositories, written against
+libs/fit-for-the-realm/data/        Pure TS: schema, migrations, repositories, written against
                                 the shared SqlDb port
 libs/shared/sqlite/             Pure TS: the SqlDb / SqlExecutor / Clock port and the
                                 migration runner, extracted from Meal Planner (Phase 0)
@@ -75,7 +76,7 @@ libs/shared/sqlite/             Pure TS: the SqlDb / SqlExecutor / Clock port an
 `libs/shared/sqlite`. Meal Planner is repointed at it, and its tests must stay green. This is
 the extraction its own spec deferred "until a second consumer exists". The Capacitor
 adapter for `SqlDb` in `apps/meal-planner` moves to the shared lib as well if it has no
-Meal-Planner-specific code; otherwise copy it into `apps/living-legend` and record that in
+Meal-Planner-specific code; otherwise copy it into `apps/fit-for-the-realm` and record that in
 `DECISIONS.md`.
 
 Key dependencies:
@@ -97,7 +98,7 @@ Rules:
 - Integers wherever the spec gives integer units (positions, conditioning, gold, tokens), so
   the simulation is exact and the golden tests are byte-exact.
 
-## 3. Content (normative v1 data, in `libs/living-legend/content`)
+## 3. Content (normative v1 data, in `libs/fit-for-the-realm/content`)
 
 ### 3.1 Tracks
 
@@ -427,7 +428,8 @@ For a step covering simulated hour `[t, t + 1 h)`:
 
 When re-checking a camped boss, each step re-runs step 5 with the current power, so the boss
 falls in the first hour that power reaches `B`. After the Dragon (k = 10) is beaten, the hero
-stays in zone 10, the hero sheet says **"Living Legend"**, and gold keeps accruing.
+stays in zone 10, the hero sheet gives them the title **"Legend of the Realm"**, and gold
+keeps accruing.
 
 Gold earned in one `advance` call is written as a single `gold` journal entry for the total.
 
@@ -518,7 +520,7 @@ count, so a lapse never burns content.
 
 Tab bar: **Today · Hero · Progress · Settings**. No other top-level navigation.
 
-**First run** — a one-time note: "Living Legend is a game, not medical advice. Start easy,
+**First run** — a one-time note: "Fit for the Realm is a game, not medical advice. Start easy,
 and stop if anything hurts. If you have a health condition, check with a doctor first."
 (sets `disclaimer_seen`). Then: hero name, reminder time, and placement for walk, push and
 legs (§5.3).

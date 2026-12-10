@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Living Legend — v1 Implementation Specification — MetrumDigital</title>
+<title>Fit for the Realm — v1 Implementation Specification — MetrumDigital</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%20role='img'%20aria-label='MetrumDigital'%3E%20%3Cdefs%3E%20%3ClinearGradient%20id='mdg'%20x1='0'%20y1='0'%20x2='32'%20y2='32'%20gradientUnits='userSpaceOnUse'%3E%20%3Cstop%20offset='0'%20stop-color='%230ea5e9'/%3E%20%3Cstop%20offset='.55'%20stop-color='%2314b8a6'/%3E%20%3Cstop%20offset='1'%20stop-color='%2322c55e'/%3E%20%3C/linearGradient%3E%20%3C/defs%3E%20%3Crect%20x='1'%20y='1'%20width='30'%20height='30'%20rx='8'%20fill='%230d9488'/%3E%20%3Cg%20fill='%235eead4'%3E%20%3Crect%20x='1'%20y='8.5'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='1'%20y='14.7'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='1'%20y='20.9'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='27'%20y='8.5'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='27'%20y='14.7'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='27'%20y='20.9'%20width='4'%20height='2.6'/%3E%20%3C/g%3E%20%3Crect%20x='5'%20y='5'%20width='22'%20height='22'%20rx='3'%20fill='url(%23mdg)'/%3E%20%3Cpath%20d='M9%2022V10.5l7%206.5%207-6.5V22'%20fill='none'%20stroke='%23ffffff'%20stroke-width='2.4'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%20%3C/svg%3E">
 
 <!-- Restore saved theme before paint to avoid flash. Default is dark. -->
@@ -100,17 +100,18 @@
   </a>
   <nav class="related">
     <span class="label">Related:</span>
-    <a href="../../artifacts/plans/living-legend-concept.html">Living Legend — Concept</a>
+    <a href="../../artifacts/plans/fit-for-the-realm-concept.html">Fit for the Realm — Concept</a>
   </nav>
   <span class="spacer"></span>
   <button id="themeToggle" class="toggle" onclick="toggleTheme()">☀ Light</button>
 </header>
 
 <main>
-<h1>Living Legend — v1 Implementation Specification</h1>
+<h1>Fit for the Realm — v1 Implementation Specification</h1>
 <p class="meta"><span class="tag">plans</span> 2026-12-09</p>
-<p><strong>Type:</strong> Plan · <strong>Date:</strong> 2026-12-09 · <strong>Project:</strong> Living Legend<br>
-<strong>Companion:</strong> <code>../../artifacts/plans/living-legend-concept.md</code> (design rationale). <strong>If the two conflict, this spec wins.</strong><br>
+<p><strong>Type:</strong> Plan · <strong>Date:</strong> 2026-12-09 · <strong>Project:</strong> Fit for the Realm<br>
+<strong>Tagline (provisional):</strong> "Strength Earned. Legends Forged."<br>
+<strong>Companion:</strong> <code>../../artifacts/plans/fit-for-the-realm-concept.md</code> (design rationale). <strong>If the two conflict, this spec wins.</strong><br>
 This spec lives beside the code it governs (<code>app-suite/docs/</code>) and lands in the same commits.<br>
 No code exists yet; Phase 0 (<a href="#s13">§13</a>) starts it.</p>
 <h2 id="s0">0. How to use this document</h2>
@@ -132,18 +133,18 @@ No code exists yet; Phase 0 (<a href="#s13">§13</a>) starts it.</p>
 <p>Single user. All data on-device. No accounts, no backend, no network at all, no LLM.</p>
 <h2 id="s2">2. Workspace and project structure</h2>
 <p>Nx monorepo, Angular with Ionic standalone components, Capacitor for native builds. Same stack and conventions as Meal Planner.</p>
-<pre><code>apps/living-legend/             Ionic Angular app + Capacitor config (android/), the
+<pre><code>apps/fit-for-the-realm/             Ionic Angular app + Capacitor config (android/), the
                                 Capacitor adapters (SQLite, notifications), pages, and
                                 components under src/app/components/ (incl. the hero canvas)
-libs/living-legend/content/     Pure TS data: tracks, ladders, cues, zones, item names,
+libs/fit-for-the-realm/content/     Pure TS data: tracks, ladders, cues, zones, item names,
                                 village buildings. No logic.
-libs/living-legend/domain/      Pure TS, no Angular imports: offers, scaling rules, rewards,
+libs/fit-for-the-realm/domain/      Pure TS, no Angular imports: offers, scaling rules, rewards,
                                 power, the idle simulation, weeks, unlocks, rotation
-libs/living-legend/data/        Pure TS: schema, migrations, repositories, written against
+libs/fit-for-the-realm/data/        Pure TS: schema, migrations, repositories, written against
                                 the shared SqlDb port
 libs/shared/sqlite/             Pure TS: the SqlDb / SqlExecutor / Clock port and the
                                 migration runner, extracted from Meal Planner (Phase 0)</code></pre>
-<p><strong>Phase 0 extracts the storage port.</strong> Meal Planner's <code>libs/meal-planner/data/src/lib/sql.ts</code> (the <code>SqlDb</code>, <code>SqlExecutor</code>, <code>Clock</code> port and <code>bool</code>) and its migration runner move to <code>libs/shared/sqlite</code>. Meal Planner is repointed at it, and its tests must stay green. This is the extraction its own spec deferred "until a second consumer exists". The Capacitor adapter for <code>SqlDb</code> in <code>apps/meal-planner</code> moves to the shared lib as well if it has no Meal-Planner-specific code; otherwise copy it into <code>apps/living-legend</code> and record that in <code>DECISIONS.md</code>.</p>
+<p><strong>Phase 0 extracts the storage port.</strong> Meal Planner's <code>libs/meal-planner/data/src/lib/sql.ts</code> (the <code>SqlDb</code>, <code>SqlExecutor</code>, <code>Clock</code> port and <code>bool</code>) and its migration runner move to <code>libs/shared/sqlite</code>. Meal Planner is repointed at it, and its tests must stay green. This is the extraction its own spec deferred "until a second consumer exists". The Capacitor adapter for <code>SqlDb</code> in <code>apps/meal-planner</code> moves to the shared lib as well if it has no Meal-Planner-specific code; otherwise copy it into <code>apps/fit-for-the-realm</code> and record that in <code>DECISIONS.md</code>.</p>
 <p>Key dependencies:</p>
 <div style="overflow-x:auto;margin:1em 0"><table>
 <tr><th>Purpose</th><th>Package</th></tr>
@@ -156,7 +157,7 @@ libs/shared/sqlite/             Pure TS: the SqlDb / SqlExecutor / Clock port an
 </table></div>
 <p>Rules:</p>
 <ul><li><code>content</code> and <code>domain</code> must have <strong>zero</strong> Angular/Ionic/Capacitor imports. Time, randomness and storage are injected.</li><li>Timestamps: ISO 8601 UTC strings. <strong>Days</strong> are the device's local calendar date as <code>YYYY-MM-DD</code>; a week runs Monday to Sunday by local date. IDs: UUID v4 generated on device.</li><li>Integers wherever the spec gives integer units (positions, conditioning, gold, tokens), so the simulation is exact and the golden tests are byte-exact.</li></ul>
-<h2 id="s3">3. Content (normative v1 data, in <code>libs/living-legend/content</code>)</h2>
+<h2 id="s3">3. Content (normative v1 data, in <code>libs/fit-for-the-realm/content</code>)</h2>
 <h3 id="s3-1">3.1 Tracks</h3>
 <div style="overflow-x:auto;margin:1em 0"><table>
 <tr><th>id</th><th>Name</th><th>Unit</th><th>Stat</th><th>Gear slot</th><th>Unlocks</th></tr>
@@ -347,7 +348,7 @@ power      = Math.round( base × (100 + G) × (3360 + c) / 672000 )</code></pre>
 <h3 id="s7-4">7.4 One step (exact order)</h3>
 <p>For a step covering simulated hour <code>[t, t + 1 h)</code>:</p>
 <ol><li><strong>Drain:</strong> if <code>last_session_at</code> is set and <code>t ≥ last_session_at + 72 h</code>, <code>c = max(0, c − 10)</code>.</li><li><strong>Power:</strong> compute <code>power</code> (<a href="#s7">§7.1</a>) with the current <code>c</code>.</li><li><strong>Retreat:</strong> if <code>power &lt; D[zone]</code>, set <code>zone</code> to the highest <code>j &lt; zone</code> with <code>D[j] ≤ power</code> (zone 1 always qualifies, since D₁ = 0), set <code>position = 0</code>, clear <code>boss_blocked_k</code>, and write a <code>retreat</code> journal entry. Skip steps 4–5 for this hour.</li><li><strong>Travel:</strong> if not camped at a boss, then <code>speed = 20 × (5 + L_walk)</code> milli-leagues per hour, ×4 if <code>zone ≤ bosses_cleared</code> (a cleared zone). <code>position += speed</code>.</li><li><strong>End of zone:</strong> if <code>position ≥ length[zone]</code>:<ul><li>If <code>zone ≤ bosses_cleared</code>: when <code>zone &lt; 10</code> and <code>power ≥ D[zone+1]</code>, move to <code>zone + 1</code>, <code>position = 0</code>. Otherwise stay, with <code>position = length[zone]</code>.</li><li>Else (the boss is unbeaten): if <code>power ≥ B[zone]</code>, the boss is beaten: <code>bosses_cleared = zone</code>, <code>boss_cleared</code> journal entry, then when <code>zone &lt; 10</code> move to <code>zone + 1</code> with <code>position = 0</code>. Otherwise camp: <code>position = length[zone]</code>, and if <code>boss_blocked_k ≠ zone</code>, set it and write one <code>boss_blocked</code> entry.</li><li>Entering a zone above <code>frontier_zone</code> sets <code>frontier_zone</code> and writes <code>zone_entered</code>.</li></ul></li><li><strong>Gold:</strong> <code>gold += goldPerHour[zone]</code>, every step, including while camped and after a retreat.</li></ol>
-<p>When re-checking a camped boss, each step re-runs step 5 with the current power, so the boss falls in the first hour that power reaches <code>B</code>. After the Dragon (k = 10) is beaten, the hero stays in zone 10, the hero sheet says <strong>"Living Legend"</strong>, and gold keeps accruing.</p>
+<p>When re-checking a camped boss, each step re-runs step 5 with the current power, so the boss falls in the first hour that power reaches <code>B</code>. After the Dragon (k = 10) is beaten, the hero stays in zone 10, the hero sheet gives them the title <strong>"Legend of the Realm"</strong>, and gold keeps accruing.</p>
 <p>Gold earned in one <code>advance</code> call is written as a single <code>gold</code> journal entry for the total.</p>
 <h3 id="s7-5">7.5 Boss requirement hint</h3>
 <p>While camped at boss <code>k</code>, the Hero tab shows the boss name, <code>B[k]</code>, the current power, and:</p>
@@ -378,7 +379,7 @@ power      = Math.round( base × (100 + G) × (3360 + c) / 672000 )</code></pre>
 <ul><li>One local notification per day at <code>notify_time</code>, text: <code>"Today: &lt;track&gt;. Easy &lt;rung&gt; · Medium &lt;rung&gt; · Hard &lt;rung&gt;"</code>.</li><li>Schedule the next 7 days on app start, on resume and after each session, cancelling previously scheduled ones first, so the text reflects current levels.</li><li>Skip today's notification if today is already logged.</li><li>No other notifications, ever: the hero, bosses, drain and chests never notify.</li></ul>
 <h2 id="s11">11. Screens (Ionic tabs; v1 complete list)</h2>
 <p>Tab bar: <strong>Today · Hero · Progress · Settings</strong>. No other top-level navigation.</p>
-<p><strong>First run</strong> — a one-time note: "Living Legend is a game, not medical advice. Start easy, and stop if anything hurts. If you have a health condition, check with a doctor first." (sets <code>disclaimer_seen</code>). Then: hero name, reminder time, and placement for walk, push and legs (<a href="#s5">§5.3</a>).</p>
+<p><strong>First run</strong> — a one-time note: "Fit for the Realm is a game, not medical advice. Start easy, and stop if anything hurts. If you have a health condition, check with a doctor first." (sets <code>disclaimer_seen</code>). Then: hero name, reminder time, and placement for walk, push and legs (<a href="#s5">§5.3</a>).</p>
 <p><strong>Today</strong> — today's track name and the three tier cards (<a href="#s5">§5.1</a>) with cues; "Do something else today" (<a href="#s5">§5.2</a>); "Log yesterday" when it applies (<a href="#s5">§5.5</a>); "I did it" → feel sheet → reward screen. Pending placements (<a href="#s9">§9.3</a>) and chests (<a href="#s9">§9.1</a>) appear here as cards. Once today is logged, Today shows what was done and "Tomorrow: &lt;track&gt;".</p>
 <p><strong>Reward screen</strong> (modal, after logging) — conditioning gained (the bar animates), tokens gained, any item drop as a reveal card, a promotion celebration if one happened, then <strong>"While you were away"</strong>: the unseen journal entries since the last view, newest last, plus total gold. Closing it marks them seen.</p>
 <p><strong>Hero</strong> — the hero canvas (<a href="#s12">§12</a>); power with its breakdown (base, gear ×, conditioning ×); the conditioning bar and its state (<a href="#s7">§7.2</a>); stats per track (L and stat name); equipment slots, each tappable to see the owned items for that slot, equip, and temper (<a href="#s8">§8.3</a>); the zone road (10 zones: cleared ✓, current, frontier, locked) with the boss hint (<a href="#s7">§7.5</a>) when camped; the journal. A <strong>Village</strong> segment appears in Phase 5.</p>
