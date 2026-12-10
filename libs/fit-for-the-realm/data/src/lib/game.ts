@@ -1,29 +1,38 @@
 /**
- * Phase 1's repository (fit-for-the-realm-spec.md §5–§6, §11): first run, settings,
- * placement, offers, logging with the scaling rules and the rotation, and comeback.
+ * The game repository (fit-for-the-realm-spec.md §5–§7, §11): first run, settings,
+ * placement, offers, logging with the scaling rules and the rotation, comeback, and the
+ * hero's idle simulation.
  *
  * Every statement goes through a scoped executor inside a transaction where more than one
  * row changes, never through `this.db` from inside a transaction callback (the shared
  * port's rule: on the phone that would hang).
  *
- * Logging's later steps (§5.4 step 4: the idle simulation, rewards, the week) belong to
- * Phases 2–4 and are added there, inside the same transaction.
+ * Logging's remaining steps (§5.4 step 4: item drops, the week) belong to Phases 3–4 and
+ * are added there, inside the same transaction.
  */
 
 import { STARTING_TRACKS, TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
+  advance,
   availableTracks,
+  basePower,
   clampLevel,
   comebackDue,
   dueTrack,
   evaluateScaling,
+  gainConditioning,
   headAfterSession,
+  heroPower,
   offersFor,
   placementLevel,
+  SESSION_REWARDS,
+  type AdvanceResult,
   type ChangeReason,
   type Feel,
+  type HeroState,
   type LevelChange,
   type LocalDate,
+  type SimEvent,
   type Tier,
   type WindowSession,
   WINDOW_SIZE,
@@ -79,10 +88,25 @@ export interface FirstRun {
   readonly placements: Readonly<Partial<Record<TrackId, number | null>>>;
 }
 
+/** The `hero` row (§4). */
+export interface Hero extends HeroState {
+  readonly tokens: number;
+}
+
+/** What one run of the simulation did. */
+export interface Simulated {
+  readonly steps: number;
+  readonly events: readonly SimEvent[];
+}
+
 export interface LogResult {
   readonly session: Session;
   readonly change: LevelChange | null;
   readonly nextTrackId: TrackId | null;
+  /** §8.1, without the drop and the week (Phases 3–4). */
+  readonly rewards: { readonly conditioningBefore: number; readonly conditioningAfter: number; readonly tokens: number };
+  /** The catch-up that ran before the session (§5.4 step 4). */
+  readonly simulated: Simulated;
 }
 
 /** A session in a day that already has one (§5.4: one session per local day). */
@@ -118,6 +142,32 @@ interface SessionRow {
   feel: Feel;
   done_at: string;
 }
+
+interface HeroRow {
+  conditioning: number;
+  last_session_at: string | null;
+  zone: number;
+  position: number;
+  frontier_zone: number;
+  bosses_cleared: number;
+  boss_blocked_k: number | null;
+  gold: number;
+  tokens: number;
+  sim_at: string;
+}
+
+const toHero = (r: HeroRow): Hero => ({
+  conditioning: r.conditioning,
+  lastSessionAt: r.last_session_at,
+  zone: r.zone,
+  position: r.position,
+  frontierZone: r.frontier_zone,
+  bossesCleared: r.bosses_cleared,
+  bossBlockedK: r.boss_blocked_k,
+  gold: r.gold,
+  tokens: r.tokens,
+  simAt: r.sim_at,
+});
 
 const toSession = (r: SessionRow): Session => ({
   id: r.id,
@@ -245,6 +295,10 @@ export class GameRepo {
       const taken = await tx.all<{ n: number }>('SELECT COUNT(*) AS n FROM sessions WHERE local_date = ?', [input.localDate]);
       if (taken[0].n > 0) throw new DayAlreadyLoggedError(input.localDate);
 
+      // §5.4 step 4 begins by running the simulation up to now, on the levels and
+      // conditioning the hero had before this session.
+      const simulated = await simulate(tx, this.clock, now);
+
       const [track] = (await tx.all<TrackRow>('SELECT * FROM track_state WHERE track_id = ?', [input.trackId])).map(toTrack);
       if (!track?.placedAt) throw new Error(`${input.trackId} is not placed`);
       const offer = offersFor(input.trackId, track.level).find((o) => o.tier === input.tier);
@@ -266,6 +320,20 @@ export class GameRepo {
         [session.id, session.localDate, session.trackId, session.tier, session.rungIndex, session.levelAtSession, session.feel, session.doneAt],
       );
 
+      // §8.1: conditioning and tokens, and `last_session_at`, which restarts the drain's grace.
+      const [before] = await tx.all<{ conditioning: number }>('SELECT conditioning FROM hero WHERE id = 1');
+      if (!before) throw new Error('The hero does not exist yet');
+      const rewards = {
+        conditioningBefore: before.conditioning,
+        conditioningAfter: gainConditioning(before.conditioning, input.tier),
+        tokens: SESSION_REWARDS[input.tier].tokens,
+      };
+      await tx.run('UPDATE hero SET conditioning = ?, tokens = tokens + ?, last_session_at = ? WHERE id = 1', [
+        rewards.conditioningAfter,
+        rewards.tokens,
+        now,
+      ]);
+
       // §6.1: the window — this track, at this level, logged after its most recent level
       // change. A change is stamped with the `done_at` of the session that caused it, so
       // the strict `>` leaves that session out of the next window.
@@ -286,8 +354,37 @@ export class GameRepo {
       const available = await availableIn(tx, settings);
       const next = headAfterSession(settings?.nextTrackId ?? null, input.trackId, available);
       await tx.run('UPDATE settings SET next_track_id = ?, updated_at = ? WHERE id = 1', [next, now]);
-      return { session, change, nextTrackId: next };
+      return { session, change, nextTrackId: next, rewards, simulated: { steps: simulated?.steps ?? 0, events: simulated?.events ?? [] } };
     });
+  }
+
+  /** Null until first run has written the hero. */
+  async hero(): Promise<Hero | null> {
+    const [r] = await this.db.all<HeroRow>('SELECT * FROM hero WHERE id = 1');
+    return r ? toHero(r) : null;
+  }
+
+  /** `G` (§7.1): the equipped items' power plus tempers. Always 0 until Phase 3 drops items. */
+  async gear(): Promise<number> {
+    return gearIn(this.db);
+  }
+
+  /**
+   * Runs the simulation up to now (§7.3: app start, resume, the Hero tab opening) and
+   * writes the hero and the journal entries it produced, in one transaction.
+   */
+  async catchUp(): Promise<Simulated> {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const r = await simulate(tx, this.clock, now);
+      return { steps: r?.steps ?? 0, events: r?.events ?? [] };
+    });
+  }
+
+  /** The whole journal, newest first, at most `limit` entries. */
+  async journal(limit = 50): Promise<JournalEntry[]> {
+    const rows = await this.db.all<JournalRow>('SELECT * FROM journal ORDER BY at DESC, rowid DESC LIMIT ?', [limit]);
+    return rows.map(toEntry);
   }
 
   /**
@@ -321,18 +418,61 @@ export class GameRepo {
     });
   }
 
+  /** Unseen entries, oldest first (rowid breaks ties between events of the same hour). */
   async unseenJournal(kind?: string): Promise<JournalEntry[]> {
-    const rows = await this.db.all<{ id: string; at: string; kind: string; payload: string }>(
-      kind ? 'SELECT * FROM journal WHERE seen = 0 AND kind = ? ORDER BY at' : 'SELECT * FROM journal WHERE seen = 0 ORDER BY at',
+    const rows = await this.db.all<JournalRow>(
+      kind ? 'SELECT * FROM journal WHERE seen = 0 AND kind = ? ORDER BY at, rowid' : 'SELECT * FROM journal WHERE seen = 0 ORDER BY at, rowid',
       kind ? [kind] : [],
     );
-    return rows.map((r) => ({ id: r.id, at: r.at, kind: r.kind, payload: JSON.parse(r.payload) as Record<string, unknown> }));
+    return rows.map(toEntry);
   }
 
   async markSeen(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return;
     await this.db.run(`UPDATE journal SET seen = 1 WHERE id IN (${ids.map(() => '?').join(', ')})`, [...ids]);
   }
+}
+
+interface JournalRow {
+  id: string;
+  at: string;
+  kind: string;
+  payload: string;
+}
+
+const toEntry = (r: JournalRow): JournalEntry => ({ id: r.id, at: r.at, kind: r.kind, payload: JSON.parse(r.payload) as Record<string, unknown> });
+
+async function gearIn(ex: SqlExecutor): Promise<number> {
+  const [r] = await ex.all<{ g: number }>('SELECT COALESCE(SUM(power + tempers), 0) AS g FROM items WHERE equipped = 1');
+  return r?.g ?? 0;
+}
+
+/**
+ * §7.3: advances the hero from `sim_at` to `until` on the current levels, gear and
+ * conditioning, then writes the hero row and one journal row per event. Null before
+ * first run.
+ */
+async function simulate(ex: SqlExecutor, clock: Clock, until: string): Promise<AdvanceResult | null> {
+  const [row] = await ex.all<HeroRow>('SELECT * FROM hero WHERE id = 1');
+  if (!row) return null;
+  const tracks = await ex.all<TrackRow>('SELECT * FROM track_state');
+  const base = basePower(tracks.filter((t) => t.placed_at !== null).map((t) => t.level));
+  const gear = await gearIn(ex);
+  const walkLevel = tracks.find((t) => t.track_id === 'walk')?.level ?? 1;
+
+  const result = advance(toHero(row), { walkLevel, power: (c) => heroPower(base, gear, c) }, until);
+  if (result.steps === 0) return result;
+
+  const s = result.state;
+  await ex.run(
+    `UPDATE hero SET conditioning = ?, zone = ?, position = ?, frontier_zone = ?, bosses_cleared = ?,
+       boss_blocked_k = ?, gold = ?, sim_at = ? WHERE id = 1`,
+    [s.conditioning, s.zone, s.position, s.frontierZone, s.bossesCleared, s.bossBlockedK, s.gold, s.simAt],
+  );
+  for (const { kind, at, ...payload } of result.events) {
+    await ex.run('INSERT INTO journal (id, at, kind, payload) VALUES (?, ?, ?, ?)', [clock.newId(), at, kind, JSON.stringify(payload)]);
+  }
+  return result;
 }
 
 async function readSettings(ex: SqlExecutor): Promise<Settings | null> {

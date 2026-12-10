@@ -1,0 +1,40 @@
+/**
+ * One line of copy per journal entry (§4 `journal.kind`), shared by the reward screen's
+ * "While you were away" and the Hero tab's journal. Neutral wording throughout (§14.6):
+ * a retreat regroups, a boss that holds is a camp, never a defeat.
+ */
+
+import { LEGEND_TITLE, ZONES } from '@metrum/fit-for-the-realm-content';
+import type { JournalEntry } from '@metrum/fit-for-the-realm-data';
+
+const zoneAt = (k: unknown) => ZONES[Number(k) - 1];
+
+export function journalText(entry: JournalEntry): string {
+  const p = entry.payload;
+  switch (entry.kind) {
+    case 'zone_entered':
+      return `Entered ${zoneAt(p['zone'])?.name ?? 'a new land'}.`;
+    case 'boss_cleared': {
+      const zone = zoneAt(p['zone']);
+      if (!zone) return 'A boss fell.';
+      return zone.k === ZONES.length ? `${zone.boss} fell. Your hero is a ${LEGEND_TITLE}.` : `${zone.boss} fell. ${zone.name} is cleared.`;
+    }
+    case 'boss_blocked': {
+      const zone = zoneAt(p['zone']);
+      return zone
+        ? `Reached ${zone.boss} (power ${zone.bossPower}) and made camp at power ${String(p['power'])}.`
+        : 'Made camp before a boss.';
+    }
+    case 'retreat':
+      return `Fell back to ${zoneAt(p['to'])?.name ?? 'safer ground'} to regroup.`;
+    case 'gold':
+      return `Gathered ${String(p['amount'])} gold on the road.`;
+    default:
+      return typeof p['message'] === 'string' ? p['message'] : entry.kind;
+  }
+}
+
+/** "Mar 4, 14:00" in the device's locale, for the journal's dates. */
+export function journalWhen(at: string): string {
+  return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}

@@ -21,12 +21,13 @@ export class App {
       .then((version) => console.info(`Database ready at schema version ${version}`))
       .catch((error) => console.error('Could not open the database', error));
 
-    // §6.4: a comeback is checked when the app opens and whenever it comes back to the front.
+    // §7.3 and §6.4: the simulation catches up and a comeback is checked when the app opens
+    // and whenever it comes back to the front.
     const store = inject(Store);
-    void store.checkComeback();
+    void store.onOpen();
     // visibilitychange fires in Android's WebView on resume as well as in a browser tab.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void store.checkComeback();
+      if (document.visibilityState === 'visible') void store.onOpen();
     });
 
     if (Capacitor.isNativePlatform()) {

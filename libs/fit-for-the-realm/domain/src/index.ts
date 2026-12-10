@@ -4,6 +4,7 @@
  * Angular/Ionic/Capacitor imports; time, randomness and storage are injected (§2).
  *
  * Phase 1: offers, placement, rotation, comeback and the scaling rules (§5, §6).
+ * Phase 2: power, conditioning and the idle simulation (§7).
  */
 
 export * from './lib/dates.js';
@@ -11,6 +12,8 @@ export * from './lib/offers.js';
 export * from './lib/scaling.js';
 export * from './lib/rotation.js';
 export * from './lib/mirror.js';
+export * from './lib/hero.js';
+export * from './lib/simulation.js';
 
 /** The spec phase this lib's rules are complete through. */
-export const DOMAIN_PHASE = 1;
+export const DOMAIN_PHASE = 2;

@@ -1,0 +1,134 @@
+/**
+ * The idle simulation (spec §7.3–7.4): `advance` steps the hero forward in whole simulated
+ * hours from `simAt`. Pure: time arrives as `until`, and power as a function of
+ * conditioning, so tests can inject it (T7) and the data layer can build it from levels
+ * and gear (§7.1).
+ */
+
+import { ZONES } from '@metrum/fit-for-the-realm-content';
+import { DRAIN_GRACE_HOURS, DRAIN_PER_HOUR, HOUR_MS } from './hero.js';
+
+/** The `hero` row (§4) that the simulation reads and writes. */
+export interface HeroState {
+  readonly conditioning: number;
+  /** UTC; null before the first session, when there is no drain. */
+  readonly lastSessionAt: string | null;
+  readonly zone: number;
+  /** Milli-leagues into the zone. */
+  readonly position: number;
+  readonly frontierZone: number;
+  readonly bossesCleared: number;
+  readonly bossBlockedK: number | null;
+  readonly gold: number;
+  /** UTC; the simulation has run up to here. */
+  readonly simAt: string;
+}
+
+export interface SimInputs {
+  /** `L_walk`, which sets travel speed (§7.4 step 4). */
+  readonly walkLevel: number;
+  /** §7.1 power at conditioning `c`; base and gear are fixed for the length of a run. */
+  readonly power: (conditioning: number) => number;
+}
+
+/** A journal entry the run produced (§4 `journal.kind`); `at` is the simulated time. */
+export type SimEvent =
+  | { readonly kind: 'retreat'; readonly at: string; readonly from: number; readonly to: number }
+  | { readonly kind: 'boss_cleared'; readonly at: string; readonly zone: number }
+  | { readonly kind: 'boss_blocked'; readonly at: string; readonly zone: number; readonly power: number }
+  | { readonly kind: 'zone_entered'; readonly at: string; readonly zone: number }
+  /** One entry for the whole run's gold (§7.4), stamped at the new `simAt`. */
+  | { readonly kind: 'gold'; readonly at: string; readonly amount: number };
+
+export interface AdvanceResult {
+  readonly state: HeroState;
+  readonly events: readonly SimEvent[];
+  readonly steps: number;
+}
+
+/** `speed = 20 × (5 + L_walk)` milli-leagues per hour, ×4 in a cleared zone. */
+export function travelSpeed(walkLevel: number, clearedZone: boolean): number {
+  return 20 * (5 + walkLevel) * (clearedZone ? 4 : 1);
+}
+
+/**
+ * Runs `floor((until − simAt) / 1 h)` steps of §7.4 and moves `simAt` forward by exactly
+ * that many hours, so the remainder carries over. No cap on the number of steps.
+ */
+export function advance(state: HeroState, inputs: SimInputs, until: string): AdvanceResult {
+  const start = Date.parse(state.simAt);
+  const steps = Math.max(0, Math.floor((Date.parse(until) - start) / HOUR_MS));
+  if (steps === 0) return { state, events: [], steps: 0 };
+
+  const last = ZONES.length;
+  const drainFrom = state.lastSessionAt === null ? Infinity : Date.parse(state.lastSessionAt) + DRAIN_GRACE_HOURS * HOUR_MS;
+  const events: SimEvent[] = [];
+  let { conditioning: c, zone, position, frontierZone, bossesCleared, bossBlockedK, gold } = state;
+  let earned = 0;
+
+  for (let i = 0; i < steps; i++) {
+    const t = start + i * HOUR_MS;
+    // Events are stamped at the end of the hour they happen in.
+    const at = () => new Date(t + HOUR_MS).toISOString();
+    const enter = (k: number) => {
+      zone = k;
+      position = 0;
+      if (k > frontierZone) {
+        frontierZone = k;
+        events.push({ kind: 'zone_entered', at: at(), zone: k });
+      }
+    };
+
+    // 1. Drain.
+    if (t >= drainFrom) c = Math.max(0, c - DRAIN_PER_HOUR);
+    // 2. Power.
+    const power = inputs.power(c);
+    const here = ZONES[zone - 1];
+
+    if (power < here.holdAt) {
+      // 3. Retreat to the highest lower zone the hero can hold; zone 1 always qualifies.
+      let to = zone - 1;
+      while (to > 1 && ZONES[to - 1].holdAt > power) to--;
+      events.push({ kind: 'retreat', at: at(), from: zone, to });
+      zone = to;
+      position = 0;
+      bossBlockedK = null;
+    } else {
+      const cleared = zone <= bossesCleared;
+      // 4. Travel, unless camped at a boss.
+      if (bossBlockedK !== zone) position += travelSpeed(inputs.walkLevel, cleared);
+      // 5. End of zone (a camped hero sits at the end, so this re-checks the boss each hour).
+      if (position >= here.length) {
+        if (cleared) {
+          if (zone < last && power >= ZONES[zone].holdAt) enter(zone + 1);
+          else position = here.length;
+        } else if (power >= here.bossPower) {
+          bossesCleared = zone;
+          bossBlockedK = null;
+          events.push({ kind: 'boss_cleared', at: at(), zone });
+          if (zone < last) enter(zone + 1);
+          else position = here.length;
+        } else {
+          position = here.length;
+          if (bossBlockedK !== zone) {
+            bossBlockedK = zone;
+            events.push({ kind: 'boss_blocked', at: at(), zone, power });
+          }
+        }
+      }
+    }
+
+    // 6. Gold, every step, in whatever zone the hero ended the hour in.
+    const g = ZONES[zone - 1].goldPerHour;
+    gold += g;
+    earned += g;
+  }
+
+  const simAt = new Date(start + steps * HOUR_MS).toISOString();
+  if (earned > 0) events.push({ kind: 'gold', at: simAt, amount: earned });
+  return {
+    state: { conditioning: c, lastSessionAt: state.lastSessionAt, zone, position, frontierZone, bossesCleared, bossBlockedK, gold, simAt },
+    events,
+    steps,
+  };
+}

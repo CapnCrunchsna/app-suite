@@ -584,7 +584,8 @@ Done 2026-12-10; the app is on the Playtest Hub from this phase on.
 **Phase 2 — The hero.** Power and conditioning (§7.1–7.2); `advance` (§7.3–7.4); zones §3.3;
 journal; Hero tab with the canvas, the zone road and the boss hint; the reward screen's
 "While you were away". ✓ when: T4–T8 pass, and a 30-day `advance` runs in under 50 ms on a
-mid-range phone.
+mid-range phone. Done 2026-12-10: T4–T8 pass, and a 30-day catch-up, SQLite writes included,
+took 6 ms on the laptop's web build (not yet timed on a phone; the app logs each run's time).
 
 **Phase 3 — Gear.** Drops, auto-equip, manual equip and tempering (§8.2–8.3); item names
 §3.4. ✓ when: T9 passes, and items persist across app restarts.

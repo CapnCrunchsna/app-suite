@@ -2,8 +2,7 @@
  * The Today tab (spec §5, §11): today's track and its three tiers, "Do something else
  * today", "Log yesterday", and "I did it" → "How did that feel?".
  *
- * Phase 1 shows the logging result on this page. The reward screen, with conditioning,
- * drops and "While you were away", replaces it in Phase 2.
+ * Logging ends on the reward screen (`RewardModal`), which marks the journal seen.
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -20,11 +19,13 @@ import { IonHeader } from '@ionic/angular/ion-header';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ModalController } from '@ionic/angular/modal-controller';
 import { TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
 import { DayAlreadyLoggedError, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
 import { addDays, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { isPlaytest, today } from '../platform/playtest';
+import { RewardModal } from './reward-modal';
 
 interface View {
   readonly date: string;
@@ -66,16 +67,6 @@ const FEELS: { feel: Feel; text: string }[] = [
               <p>{{ entry.payload['message'] }}</p>
               <ion-button size="small" fill="clear" (click)="dismiss(entry.id)">OK</ion-button>
             </ion-card-content>
-          </ion-card>
-        }
-
-        @if (result(); as r) {
-          <ion-card class="result" [class.promoted]="r.promoted">
-            <ion-card-header>
-              <ion-card-subtitle>{{ r.when }}</ion-card-subtitle>
-              <ion-card-title>{{ r.title }}</ion-card-title>
-            </ion-card-header>
-            <ion-card-content>{{ r.message }}</ion-card-content>
           </ion-card>
         }
 
@@ -138,7 +129,6 @@ const FEELS: { feel: Feel; text: string }[] = [
     .tier.selected { border-color: var(--ion-color-primary); }
     .links { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
     .yesterday { margin-top: 24px; }
-    .result.promoted ion-card-title { color: var(--ion-color-primary); }
     .playtest-date { padding: 0 12px; font-size: 0.8rem; color: var(--ion-color-medium); }
     .error { color: var(--ion-color-danger); }
   `,
@@ -146,6 +136,7 @@ const FEELS: { feel: Feel; text: string }[] = [
 export class TodayPage implements ViewWillEnter {
   private readonly store = inject(Store);
   private readonly sheets = inject(ActionSheetController);
+  private readonly modals = inject(ModalController);
 
   protected readonly playtest = isPlaytest();
   protected readonly view = signal<View | null>(null);
@@ -156,7 +147,6 @@ export class TodayPage implements ViewWillEnter {
   private readonly swapped = signal<{ date: string; trackId: TrackId } | null>(null);
   /** Set while logging yesterday (§5.5). */
   private readonly loggingYesterday = signal(false);
-  protected readonly result = signal<{ when: string; title: string; message: string; promoted: boolean } | null>(null);
 
   /** The day being picked for, or null when there is nothing to pick. */
   protected readonly pickingDate = computed(() => {
@@ -213,7 +203,6 @@ export class TodayPage implements ViewWillEnter {
 
   protected logYesterday(): void {
     this.selected.set(null);
-    this.result.set(null);
     this.loggingYesterday.set(true);
   }
 
@@ -265,16 +254,30 @@ export class TodayPage implements ViewWillEnter {
     try {
       const game = await this.store.ready();
       const r = await game.logSession({ localDate: date, trackId, tier, feel: data });
-      this.result.set(describe(r, date !== this.view()?.date));
       this.selected.set(null);
       this.swapped.set(null);
       this.loggingYesterday.set(false);
       await this.load();
+      await this.showRewards(r, date !== this.view()?.date);
     } catch (error) {
       this.failure.set(error instanceof DayAlreadyLoggedError ? 'That day already has a task logged.' : String(error));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** §11 reward screen; closing it marks "While you were away" seen. */
+  private async showRewards(result: LogResult, yesterday: boolean): Promise<void> {
+    const game = await this.store.ready();
+    const [away, hero] = await Promise.all([game.unseenJournal(), game.hero()]);
+    const modal = await this.modals.create({
+      component: RewardModal,
+      componentProps: { result, yesterday, away, purse: hero?.gold ?? 0 },
+    });
+    await modal.present();
+    await modal.onDidDismiss();
+    await game.markSeen(away.map((e) => e.id));
+    await this.load();
   }
 
   private async load(): Promise<void> {
@@ -291,7 +294,6 @@ export class TodayPage implements ViewWillEnter {
       ]);
       if (this.view() && this.view()?.date !== date) {
         // The day changed under the page (midnight, or a playtest skip): start the day fresh.
-        this.result.set(null);
         this.swapped.set(null);
         this.selected.set(null);
         this.loggingYesterday.set(false);
@@ -312,19 +314,3 @@ export class TodayPage implements ViewWillEnter {
   }
 }
 
-function describe(r: LogResult, yesterday: boolean): { when: string; title: string; message: string; promoted: boolean } {
-  const track = TRACKS[r.session.trackId].name;
-  const when = yesterday ? 'Logged for yesterday' : 'Logged';
-  const done = `${TIER_NAMES[r.session.tier]}: ${rungLabelAt(r.session.trackId, r.session.rungIndex)}`;
-  switch (r.change?.reason) {
-    case 'promote':
-    case 'fast_track':
-      return { when, title: `${track} level up!`, message: `${done}. Your old Hard is now your Medium.`, promoted: true };
-    case 'comeback_return':
-      return { when, title: `${track} is back`, message: `${done}. You're back where you were before the break.`, promoted: true };
-    case 'ease_off':
-      return { when, title: done, message: `Recalibrated ${track.toLowerCase()} to fit where you are.`, promoted: false };
-    default:
-      return { when, title: done, message: 'Well done. Every day you show up counts.', promoted: false };
-  }
-}

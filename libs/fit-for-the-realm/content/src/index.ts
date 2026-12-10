@@ -2,8 +2,8 @@
  * Fit for the Realm's normative v1 data (fit-for-the-realm-spec.md §3): tracks, ladders,
  * cues, zones, item names, village buildings. Pure data, no logic, no imports.
  *
- * Phase 1 authors §3.1–3.2: the five tracks, their ladders and the how-to cues. Zones,
- * item names and the village arrive with the phases that use them.
+ * Phase 1 authors §3.1–3.2: the five tracks, their ladders and the how-to cues. Phase 2
+ * adds the zones (§3.3). Item names and the village arrive with the phases that use them.
  */
 
 export type TrackId = 'walk' | 'push' | 'legs' | 'mobility' | 'core';
@@ -148,5 +148,49 @@ export const STARTING_TRACKS: readonly TrackId[] = ROTATION_ORDER.filter((id) =>
 export const DISCLAIMER =
   'Fit for the Realm is a game, not medical advice. Start easy, and stop if anything hurts. If you have a health condition, check with a doctor first.';
 
+/** A zone of the road (§3.3). Lengths are in milli-leagues; power thresholds are §7.1 power. */
+export interface Zone {
+  /** 1-based, the `k` of §3.3 and `hero.zone`. */
+  readonly k: number;
+  readonly name: string;
+  readonly length: number;
+  /** `D`: the hero holds this zone while power ≥ D. */
+  readonly holdAt: number;
+  readonly boss: string;
+  /** `B`: the boss falls when power ≥ B. */
+  readonly bossPower: number;
+  readonly goldPerHour: number;
+  /** The canvas backdrop (§12); placeholder art. */
+  readonly colour: string;
+}
+
+const zone = (k: number, name: string, length: number, holdAt: number, boss: string, bossPower: number, goldPerHour: number, colour: string): Zone => ({
+  k,
+  name,
+  length,
+  holdAt,
+  boss,
+  bossPower,
+  goldPerHour,
+  colour,
+});
+
+/** §3.3, in order; `ZONES[k - 1]` is zone `k`. */
+export const ZONES: readonly Zone[] = [
+  zone(1, 'Hearthfield', 10000, 0, 'Old Boar of the Barley', 55, 2, '#c9dd9a'),
+  zone(2, 'Brackenwood', 12000, 50, 'The Bracken Wolf', 100, 4, '#7fa86a'),
+  zone(3, 'Greystone Hills', 14000, 90, 'Hill Troll', 155, 6, '#a9ab9c'),
+  zone(4, 'Fenmire Marsh', 16000, 140, 'The Bog Hag', 220, 8, '#7d8c6b'),
+  zone(5, 'The Sunken Road', 18000, 200, 'Bandit Captain', 310, 10, '#b9a07a'),
+  zone(6, 'Ruins of Calder', 20000, 280, 'The Hollow Knight-Captain', 420, 12, '#9a8f86'),
+  zone(7, 'Ironpeak Pass', 22000, 380, 'Stone Giant', 550, 14, '#8e97a3'),
+  zone(8, 'The Frostspine', 24000, 500, 'Frost Wyrm', 715, 16, '#cfe2ec'),
+  zone(9, 'Ashen Reach', 26000, 650, 'The Ash Witch', 880, 18, '#8a7470'),
+  zone(10, "The Dragon's Lair", 30000, 800, 'The Dragon', 1000, 20, '#a5574a'),
+];
+
+/** The hero sheet's title once the Dragon has fallen (§7.4). */
+export const LEGEND_TITLE = 'Legend of the Realm';
+
 /** The spec phase this lib's data is complete through. */
-export const CONTENT_PHASE = 1;
+export const CONTENT_PHASE = 2;

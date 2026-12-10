@@ -22,14 +22,39 @@ export class Store {
     return this.game;
   }
 
-  /** §6.4, on app start and resume. Never throws: a failed check must not block the app. */
-  async checkComeback(): Promise<void> {
-    try {
-      const game = await this.ready();
-      if (await game.settings()) await game.applyComeback(today());
-    } catch (error) {
-      console.error('Comeback check failed', error);
-    }
+  private opening: Promise<void> | null = null;
+
+  /**
+   * On app start and resume: the simulation catches up (§7.3), then the comeback check
+   * (§6.4) runs. In that order, so the hours away are simulated on the levels the hero had
+   * during them. Calls made while one is in flight share it. Never throws: a failed check
+   * must not block the app.
+   */
+  onOpen(): Promise<void> {
+    this.opening ??= (async () => {
+      try {
+        const game = await this.ready();
+        if (!(await game.settings())) return;
+        await this.catchUp();
+        await game.applyComeback(today());
+      } catch (error) {
+        console.error('Opening checks failed', error);
+      } finally {
+        this.opening = null;
+      }
+    })();
+    return this.opening;
+  }
+
+  /**
+   * §7.3: runs the simulation up to now. Logs the run's length and time to the console,
+   * which is how the 50 ms budget (§13) is checked on a phone's web view.
+   */
+  async catchUp(): Promise<void> {
+    const game = await this.ready();
+    const t0 = performance.now();
+    const { steps } = await game.catchUp();
+    if (steps > 0) console.info(`Simulated ${steps} h in ${Math.round(performance.now() - t0)} ms`);
   }
 }
 

@@ -84,10 +84,10 @@ import { PlacementModal } from './placement-modal';
               <ion-label>Game date<p>{{ date() }}{{ offset() ? ' (' + offset() + ' days ahead)' : '' }}</p></ion-label>
             </ion-item>
             <ion-item button (click)="skip(1)"><ion-label>Skip to tomorrow</ion-label></ion-item>
-            <ion-item button (click)="skip(10)"><ion-label>Skip 10 days<p>Tries the comeback after a break</p></ion-label></ion-item>
+            <ion-item button (click)="skip(10)"><ion-label>Skip 10 days<p>Tries the comeback, the drain and a hero who kept walking</p></ion-label></ion-item>
             <ion-item button [disabled]="!offset()" (click)="resetDate()"><ion-label>Back to the real date</ion-label></ion-item>
             <ion-item lines="none">
-              <ion-note class="ion-text-wrap">Only in the Playtest Hub. Moving back to the real date keeps what you logged on later days, so today may already be done.</ion-note>
+              <ion-note class="ion-text-wrap">Only in the Playtest Hub. Moving back to the real date keeps what you logged on later days, so today may already be done, and the hero waits until the real clock reaches where they got to.</ion-note>
             </ion-item>
           </ion-list>
         }
@@ -149,7 +149,7 @@ export class SettingsPage implements ViewWillEnter {
 
   protected async skip(days: number): Promise<void> {
     skipDays(days);
-    await this.store.checkComeback();
+    await this.store.onOpen();
     this.refreshDate();
   }
 

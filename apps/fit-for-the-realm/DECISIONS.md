@@ -112,3 +112,72 @@ change, it was changed in place.
 - **Verified on the web build (2026-12-10)**: first run, eleven days of logging through the
   rotation with walking promoting on its fourth Hard, Progress, and a 10-day skip giving the
   comeback card and a Medium returning Push's level. No console errors.
+
+## Phase 2 — the hero (2026-12-10)
+
+### Rules
+
+- **`advance(state, inputs, until)` takes power as a function of conditioning**, built by the
+  data layer from the placed levels and the equipped-gear sum (§7.1). Base and gear can't
+  change during a run (nothing is logged mid-run), and T7 injects a fixed power through the
+  same seam. `gearSum` reads `items.equipped`, which stays empty until Phase 3; T4 and a data
+  test use fixture rows.
+- **Journal events are stamped at the end of the simulated hour they happen in**; the run's
+  one `gold` entry is stamped at the new `sim_at`. Entries of the same hour keep insertion
+  order (`ORDER BY at, rowid`).
+- **A boss that falls clears `boss_blocked_k`**, which §7.4 implies ("set while camped") but
+  doesn't say.
+- **"Camped" means `boss_blocked_k = zone`.** A hero at the end of a *cleared* zone, waiting
+  for the power to hold the next one, is not camped: they still "travel" and are clamped back
+  to the zone's end each hour, as step 5 says. The Hero tab says "at the border; <zone> needs
+  power D".
+- **Logging awards §8.1's effort tokens now**, alongside conditioning and `last_session_at`.
+  Nothing spends them until Phase 3's tempering, but §8.1 is the only place they're earned,
+  and Phase 1's DECISIONS put them in Phase 2's share of the logging transaction. The week's
+  tier points wait for Phase 4 and the drop for Phase 3.
+- **On open and resume the catch-up runs before the comeback check**, so the days away are
+  simulated on the levels the hero had during them; the comeback's −1 applies from then on.
+  Concurrent calls (start plus an immediate `visibilitychange`) share one run.
+- **Sessions logged before Phase 2 never set `last_session_at`**, so a Phase 1 playtest
+  database has no drain until its first Phase 2 session. Only playtest data is affected.
+- **"Back to the real date" (playtest) doesn't rewind the hero.** `sim_at` stays where it was,
+  and `advance` runs zero steps until the clock passes it again. Settings says so.
+
+### Screens
+
+- **The canvas is placeholder shapes**, drawn in code (no sprite set, so no licence to
+  record): a zone-coloured backdrop with a paler sky, a brown road, the hero as a small
+  figure with a sword, a tent beside them while camped, the boss as a dark peak with eyes,
+  and a green ✓ over it once beaten. Redrawn on input change and on resize
+  (`ResizeObserver`), which also covers the tab being laid out after it was rendered hidden.
+- **Zone backdrop colours live with the zones in `content`** (`Zone.colour`), as data.
+- **The Hero tab has no equipment slots yet**: §11 lists them, but they are Phase 3's. The
+  power breakdown shows gear as ×1.00 until then.
+- **The journal shows the newest 50 entries.** A catch-up on every resume writes a `gold`
+  entry, so the full list grows by several a day.
+- **The Hero tab doesn't mark entries seen; only the reward screen does** (§11: "closing it
+  marks them seen").
+- **"While you were away" folds every unseen `gold` entry into one line**, "+N gold on the
+  road · M in the purse", with the other entries above it oldest first. Listed one by one,
+  a day of resumes would bury the boss news in gold lines.
+- **The reward screen is a full-screen Ionic modal**, closed with "Onward". The bar renders
+  at the old conditioning and transitions to the new one 150 ms after it opens. The
+  promotion, comeback-return and recalibration headlines are Phase 1's result card moved
+  into it, which it replaces.
+- **Copy stays neutral (§14.6)**: a retreat is "fell back to <zone> to regroup", a boss that
+  holds is "made camp", and the empty conditioning state is just "Empty".
+- **Each catch-up logs "Simulated N h in X ms" to the console** (only when it ran a step),
+  so the §13 budget can be read off a phone's WebView with remote debugging.
+
+### Verified
+
+- **Golden tests T4–T8 pass**, with a 720-step timing test in `domain` and data tests that
+  run the simulation against SQLite (catch-up, logging's catch-up and rewards, a month's
+  drain with a retreat that keeps the cleared boss).
+- **On the web build (2026-12-10)**, at 375×812 in playtest mode, on Phase 1's playtest
+  database: the hero had camped at the Old Boar on power 53; a Hard Legs session (a
+  comeback return) showed the reward screen with +336 conditioning, +3 tokens and "While you
+  were away"; a day's skip felled the boar and entered Brackenwood; a 10-day skip drained
+  conditioning to Empty, retreated the hero to Hearthfield with the boss still ✓, and applied
+  the comeback after the catch-up. A 30-day catch-up took 6 ms, SQLite writes included. No
+  console errors. Not yet timed on a phone.

@@ -1,13 +1,23 @@
 /**
- * Golden tests T1–T3 (fit-for-the-realm-spec.md §15). The numbers are the spec's; if one
+ * Golden tests T1–T8 (fit-for-the-realm-spec.md §15). The numbers are the spec's; if one
  * of these fails, the code is wrong, not the test.
  */
 
 import type { TrackId } from '@metrum/fit-for-the-realm-content';
 import {
   addDays,
+  advance,
   availableTracks,
+  basePower,
+  bossHint,
   comebackDue,
+  conditioningState,
+  gainConditioning,
+  gearSum,
+  heroPower,
+  travelSpeed,
+  type HeroState,
+  type SimInputs,
   daysBetween,
   evaluateScaling,
   headAfterSession,
@@ -160,6 +170,161 @@ describe('T3 — comeback and rotation', () => {
       { trackId: 'mobility' as const, unlocked: false, placed: false },
     ];
     expect(availableTracks(states, [])).toEqual(['walk']);
+  });
+});
+
+const hero = (over: Partial<HeroState> = {}): HeroState => ({
+  conditioning: 1120,
+  lastSessionAt: null,
+  zone: 1,
+  position: 0,
+  frontierZone: 1,
+  bossesCleared: 0,
+  bossBlockedK: null,
+  gold: 0,
+  simAt: '2026-03-01T12:00:00.000Z',
+  ...over,
+});
+const hoursAfter = (iso: string, hours: number) => new Date(Date.parse(iso) + hours * 3_600_000).toISOString();
+const steps = (state: HeroState, inputs: SimInputs, n: number) => advance(state, inputs, hoursAfter(state.simAt, n));
+const fixed = (power: number, walkLevel = 2): SimInputs => ({ walkLevel, power: () => power });
+
+describe('T4 — power', () => {
+  const base = basePower([4, 3, 2]);
+  // Fixture rows standing in for equipped items until Phase 3 builds gear.
+  const gear = gearSum([
+    { power: 6, tempers: 0 },
+    { power: 4, tempers: 1 },
+  ]);
+
+  it('base 90, G 11: c 1680 → 75, c 0 → 50, c 3360 → 100', () => {
+    expect([base, gear]).toEqual([90, 11]);
+    expect(heroPower(base, gear, 1680)).toBe(75);
+    expect(heroPower(base, gear, 0)).toBe(50);
+    expect(heroPower(base, gear, 3360)).toBe(100);
+  });
+
+  it('gains conditioning by tier, capped at 3360', () => {
+    expect(gainConditioning(1120, 'easy')).toBe(1232);
+    expect(gainConditioning(1120, 'medium')).toBe(1344);
+    expect(gainConditioning(3200, 'hard')).toBe(3360);
+  });
+
+  it('gives the boss hint (§7.5)', () => {
+    // Camped at the Hill Troll (155) on base 90, no gear, c 1680: power 68.
+    expect(bossHint(155, 90, 0, 1680)).toEqual({ fullPower: 90, promotionsAway: 12 });
+    expect(bossHint(55, 90, 0, 3360).promotionsAway).toBe(1);
+  });
+});
+
+describe('T5 — drain', () => {
+  const start = hero({ conditioning: 3360, lastSessionAt: '2026-03-01T12:00:00.000Z' });
+  const c = (n: number) => steps(start, fixed(1000), n).state.conditioning;
+
+  it('holds for 72 hours, then drains 10 an hour to 0', () => {
+    expect([c(72), c(240), c(408), c(500)]).toEqual([3360, 1680, 0, 0]);
+  });
+
+  it('never drains before the first session', () => {
+    expect(steps(hero(), fixed(1000), 500).state.conditioning).toBe(1120);
+  });
+
+  it('carries the part-hour remainder over to the next run', () => {
+    const r = advance(hero(), fixed(1000), '2026-03-01T14:59:00.000Z');
+    expect(r.steps).toBe(2);
+    expect(r.state.simAt).toBe('2026-03-01T14:00:00.000Z');
+  });
+
+  it('reads the conditioning state for the hero sheet', () => {
+    const last = '2026-03-01T12:00:00.000Z';
+    expect(conditioningState(3360, last, '2026-03-02T12:00:00.000Z')).toEqual({ kind: 'fresh', drainStartsInDays: 2 });
+    expect(conditioningState(3000, last, '2026-03-05T12:00:00.000Z')).toEqual({ kind: 'fading' });
+    expect(conditioningState(0, last, '2026-03-30T12:00:00.000Z')).toEqual({ kind: 'empty' });
+    expect(conditioningState(1120, null, last)).toEqual({ kind: 'fresh', drainStartsInDays: null });
+  });
+});
+
+describe('T6 — travel and the first boss', () => {
+  it('walks 140 an hour at walk L2', () => {
+    expect(steps(hero(), fixed(40), 71).state.position).toBe(9940);
+  });
+
+  it('camps at the Old Boar with power 40, with one boss_blocked entry', () => {
+    const r = steps(hero(), fixed(40), 72);
+    expect(r.state).toMatchObject({ zone: 1, position: 10000, bossBlockedK: 1, bossesCleared: 0 });
+    expect(r.events.filter((e) => e.kind === 'boss_blocked')).toHaveLength(1);
+    // Camped hours write nothing more.
+    const later = steps(r.state, fixed(40), 20);
+    expect(later.events.filter((e) => e.kind === 'boss_blocked')).toHaveLength(0);
+    expect(later.state.position).toBe(10000);
+  });
+
+  it('clears it with power 60 and enters Brackenwood', () => {
+    const r = steps(hero(), fixed(60), 72);
+    expect(r.state).toMatchObject({ zone: 2, position: 0, frontierZone: 2, bossesCleared: 1, bossBlockedK: null });
+    expect(r.events.map((e) => e.kind)).toEqual(['boss_cleared', 'zone_entered', 'gold']);
+  });
+
+  it('a camped boss falls in the first hour power reaches B', () => {
+    const camped = steps(hero(), fixed(40), 72).state;
+    const r = steps(camped, fixed(55), 1);
+    expect(r.state).toMatchObject({ zone: 2, bossesCleared: 1, bossBlockedK: null });
+  });
+});
+
+describe('T7 — retreat and retaking', () => {
+  const start = hero({ zone: 4, position: 5000, bossesCleared: 3, frontierZone: 4 });
+
+  it('falls back to zone 3 at power 100, then retakes zone 4 at power 150 in 25 hours', () => {
+    const fell = steps(start, fixed(100), 1);
+    expect(fell.state).toMatchObject({ zone: 3, position: 0 });
+    expect(fell.events.filter((e) => e.kind === 'retreat')).toEqual([{ kind: 'retreat', at: '2026-03-01T13:00:00.000Z', from: 4, to: 3 }]);
+
+    expect(travelSpeed(2, true)).toBe(560);
+    expect(steps(fell.state, fixed(150), 24).state).toMatchObject({ zone: 3, position: 13440 });
+    expect(steps(fell.state, fixed(150), 25).state).toMatchObject({ zone: 4, position: 0 });
+  });
+
+  it('retreats past several zones at once, and never below zone 1', () => {
+    const r = steps(hero({ zone: 6, bossesCleared: 5, frontierZone: 6 }), fixed(60), 1);
+    expect(r.state.zone).toBe(2);
+    expect(steps(hero({ zone: 2, bossesCleared: 1 }), fixed(0), 1).state.zone).toBe(1);
+  });
+
+  it('waits at the end of a cleared zone it cannot hold the next of', () => {
+    const r = steps(hero({ zone: 3, bossesCleared: 3, frontierZone: 4, position: 13900 }), fixed(120), 3);
+    expect(r.state).toMatchObject({ zone: 3, position: 14000 });
+  });
+
+  it('stays in the Lair after the Dragon falls, and keeps earning', () => {
+    const r = steps(hero({ zone: 10, position: 29990, bossesCleared: 9, frontierZone: 10 }), fixed(1000), 5);
+    expect(r.state).toMatchObject({ zone: 10, position: 30000, bossesCleared: 10, gold: 100 });
+  });
+});
+
+describe('T8 — gold', () => {
+  it('10 hours in zone 3 earn 60, written as one entry', () => {
+    const r = steps(hero({ zone: 3, bossesCleared: 2, frontierZone: 3 }), fixed(100), 10);
+    expect(r.state.gold).toBe(60);
+    expect(r.events).toEqual([{ kind: 'gold', at: '2026-03-01T22:00:00.000Z', amount: 60 }]);
+  });
+
+  it('earns in the zone the hero ends the hour in, including after a retreat', () => {
+    const r = steps(hero({ zone: 4, bossesCleared: 3, frontierZone: 4 }), fixed(100), 1);
+    expect(r.state.gold).toBe(6);
+  });
+});
+
+describe('§13 performance — a 30-day advance', () => {
+  it('runs 720 steps in well under 50 ms', () => {
+    const inputs: SimInputs = { walkLevel: 3, power: (c) => heroPower(basePower([3, 3, 3]), 0, c) };
+    const start = hero({ lastSessionAt: '2026-03-01T12:00:00.000Z', conditioning: 3360 });
+    advance(start, inputs, hoursAfter(start.simAt, 720)); // warm-up
+    const t0 = performance.now();
+    const r = advance(start, inputs, hoursAfter(start.simAt, 720));
+    const ms = performance.now() - t0;
+    expect(r.steps).toBe(720);
+    expect(ms).toBeLessThan(50);
   });
 });
 

@@ -72,6 +72,58 @@ describe('GameRepo — logging (§5.4, §6.2)', () => {
   });
 });
 
+describe('GameRepo — the hero (§7, §8.1)', () => {
+  const HOUR = 3600;
+
+  it('logging runs the simulation up to the session, then applies conditioning, tokens and last_session_at', async () => {
+    const { clock, game } = await setUp();
+    clock.tick(10 * HOUR);
+    const r = await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'hard', feel: 'right' });
+    expect(r.simulated.steps).toBe(10);
+    expect(r.rewards).toEqual({ conditioningBefore: 1120, conditioningAfter: 1456, tokens: 3 });
+    const hero = await game.hero();
+    expect(hero).toMatchObject({ conditioning: 1456, tokens: 3, lastSessionAt: r.session.doneAt, gold: 20 });
+    // Ten hours at walk L3 (speed 160), before the session's rewards applied.
+    expect(hero?.position).toBe(1600);
+    expect((await game.unseenJournal('gold')).map((e) => e.payload)).toEqual([{ amount: 20 }]);
+  });
+
+  it('catches up: the Old Boar falls on base 90 at c 1120 (power 60), and the journal records it', async () => {
+    const { clock, game } = await setUp();
+    clock.tick(72 * HOUR);
+    expect((await game.catchUp()).steps).toBe(72);
+    expect(await game.hero()).toMatchObject({ zone: 2, frontierZone: 2, bossesCleared: 1, gold: 164 });
+    expect((await game.unseenJournal()).map((e) => e.kind)).toEqual(['boss_cleared', 'zone_entered', 'gold']);
+    expect((await game.catchUp()).steps).toBe(0);
+  });
+
+  it('drains after a month away and retreats, but keeps the cleared boss', async () => {
+    const { clock, game } = await setUp();
+    await game.logSession({ localDate: day(1), trackId: 'push', tier: 'medium', feel: 'right' });
+    clock.tick(30 * 24 * HOUR);
+    const r = await game.catchUp();
+    expect(r.steps).toBe(720);
+    expect(r.events.map((e) => e.kind)).toContain('retreat');
+    expect(await game.hero()).toMatchObject({ conditioning: 0, zone: 1, bossesCleared: 1 });
+    expect((await game.journal()).map((e) => e.kind)[0]).toBe('gold');
+  });
+
+  it('sums equipped gear as power + tempers (fixture rows until Phase 3 drops items)', async () => {
+    const { db, game } = await setUp();
+    const { session } = await game.logSession({ localDate: day(1), trackId: 'push', tier: 'hard', feel: 'right' });
+    const item = (id: string, power: number, tempers: number, equipped: number) =>
+      db.run(
+        `INSERT INTO items (id, slot, name, rarity, power, tempers, source, session_id, equipped, created_at)
+         VALUES (?, 'weapon', 'x', 'common', ?, ?, 'hard', ?, ?, '2026-03-01')`,
+        [id, power, tempers, session.id, equipped],
+      );
+    await item('a', 6, 0, 1);
+    await item('b', 4, 1, 1);
+    await item('c', 9, 0, 0);
+    expect(await game.gear()).toBe(11);
+  });
+});
+
 describe('GameRepo — comeback (§6.4, T3)', () => {
   it('applies at ≥ 10 days, once per gap, and a Medium returns the level', async () => {
     const { game } = await setUp();

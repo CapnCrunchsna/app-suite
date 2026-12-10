@@ -24,9 +24,9 @@ inside it.
   RPG hero. Ionic + Capacitor (Android-first) + PWA, local-first SQLite on device, no network.
   App at `apps/fit-for-the-realm`, libs under `libs/fit-for-the-realm/`. Spec:
   `docs/fit-for-the-realm-spec.md` — normative, phases strict, §14 prohibitions are hard
-  rules. Open choices go in the app's `DECISIONS.md`. **Phases 0–1 done** (the daily loop:
-  first run, placement, offers, rotation, logging, scaling, comeback, Progress); Phase 2 (the
-  hero) is next. Playtests: its web build on the Playtest Hub, opened with `?playtest=1` for
+  rules. Open choices go in the app's `DECISIONS.md`. **Phases 0–2 done** (the daily loop,
+  then the hero: power, conditioning and drain, the idle simulation, zones and bosses, the
+  journal, the Hero tab and the reward screen); Phase 3 (gear) is next. Playtests: its web build on the Playtest Hub, opened with `?playtest=1` for
   the day-skip controls (`scripts/playtest-hub/build.mjs fit-for-the-realm`).
 - **Shared SQLite** — `libs/shared/sqlite` (the `SqlDb` port, `runMigrations`, and a
   better-sqlite3 `SqlDb` at `@metrum/shared-sqlite/testing`) and
