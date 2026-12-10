@@ -41,10 +41,16 @@ async function open(): Promise<{ db: SqlDb; version: number }> {
   if (platform === 'web') {
     // jeep-sqlite from its custom-elements build, not its lazy loader, which collides with
     // Ionic's Stencil runtime (Meal Planner DECISIONS.md). Its sql.js wasm is copied to
-    // /assets by project.json.
+    // assets/ by project.json. The path is relative to the page's base: jeep-sqlite's default
+    // is "/assets", the server root, which on the Playtest Hub is not this app's folder and
+    // answers with HTML, so the database never opens and first run never renders.
     const { defineCustomElement } = await import('jeep-sqlite/dist/components/jeep-sqlite');
     defineCustomElement();
-    if (!document.querySelector('jeep-sqlite')) document.body.appendChild(document.createElement('jeep-sqlite'));
+    if (!document.querySelector('jeep-sqlite')) {
+      const element = document.createElement('jeep-sqlite');
+      element.setAttribute('wasmpath', 'assets');
+      document.body.appendChild(element);
+    }
     await customElements.whenDefined('jeep-sqlite');
     await sqlite.initWebStore();
   }
