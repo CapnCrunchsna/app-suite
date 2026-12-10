@@ -212,22 +212,34 @@ class TheOddsApiProvider:
         """Keys still worth asking, in order: not answered "spent", and not
         reporting zero remaining. Their 1-based positions travel with them.
 
-        A new calendar month forgets both, since the allowance resets with it
-        (verified 2026-09-10): a worker up across the 1st goes back to key 1
-        instead of finishing the pool on last month's word.
+        A new calendar month forgets both (`_roll_month`).
         """
         slots = self._key_slots()
-        month = self._now().strftime("%Y-%m")
-        if month != self._slots_month:
-            for slot in slots:
-                slot.spent = False
-                slot.quota = QuotaStatus()
-            self._slots_month = month
+        self._roll_month()
         return [
             (position, slot)
             for position, slot in enumerate(slots, start=1)
             if not slot.spent and slot.quota.remaining != 0
         ]
+
+    def _roll_month(self) -> bool:
+        """Forget last month's spend on the first request of a new one. Returns
+        whether it did.
+
+        The allowance resets with the calendar month (verified 2026-09-10), so a
+        worker up across the 1st starts again at key 1. Each key's quota is then
+        unknown until a response reports it, so `_request` re-arms the guard
+        for free straight after.
+        """
+        slots = self._key_slots()
+        month = self._now().strftime("%Y-%m")
+        if month == self._slots_month:
+            return False
+        for slot in slots:
+            slot.spent = False
+            slot.quota = QuotaStatus()
+        self._slots_month = month
+        return True
 
     # ---- §8 endpoint table -------------------------------------------------
 
@@ -365,7 +377,18 @@ class TheOddsApiProvider:
         """One request through the pool: the first key with allowance left, and
         on a spent-quota 401 the next, for the same request. Nothing else moves
         to the next key — a rejected key is a configuration error to fix, and a
-        5xx or a 429 is the provider's, not the key's."""
+        5xx or a 429 is the provider's, not the key's.
+
+        **The month rolls over before the pace check, not after (2026-12-09).**
+        `_check_pace` used to run first, against last month's spend: on 12-01,
+        544 credits looked like 54% of the budget gone in 0% of the month, so
+        every request was refused. A refused request is never sent, so the reset
+        in `_spendable` was never reached either, and polling stopped for nine
+        days until a restart re-armed the guard. Now a new month forgets the old
+        spend first and re-arms from the free `/sports` before anything is judged.
+        """
+        if self._roll_month() and not path.endswith(FREE_PATH_SUFFIXES):
+            await self.arm_budget_guard()
         self._check_pace(path)
         slots = self._key_slots()
         spendable = self._spendable()

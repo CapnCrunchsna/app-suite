@@ -501,6 +501,10 @@ minutes, through `tools/edgeline-watchdog.vbs` so no console window flashes.
   `apps/edgeline-api/logs/watchdog.log`.
 - **A hung worker** (console open, heartbeat stale) gets three more minutes before it is killed and
   relaunched, so one waking from sleep is left alone.
+- **A stalled worker** (heartbeating, but no poll for 30 hours, though the plan polls daily) is
+  restarted, at most once a day (`logs/watchdog-state.json`). From 12-01 to 12-09 the worker ran
+  but its budget guard refused every poll on November's spend. A restart re-arms the guard, and
+  `the_odds_api._request` now rolls the month over before judging the pace.
 
 `tools/install-edgeline-watchdog.ps1` registers the task, and re-running it replaces the task.
 `Unregister-ScheduledTask -TaskName 'Edgeline watchdog'` removes it.

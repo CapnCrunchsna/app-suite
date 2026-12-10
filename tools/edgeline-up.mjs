@@ -22,7 +22,7 @@
 // stopped unnoticed from 11-23 to 11-26.
 
 import { execFileSync, execSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -42,6 +42,15 @@ const STALE_S = 600;
 const GRACE_MS = 180_000;
 const LOG_DIR = resolve(ROOT, 'apps', 'edgeline-api', 'logs');
 const LOG = resolve(LOG_DIR, 'watchdog.log');
+/** A running worker that has not polled for this long is stalled: the weekly
+ *  plan polls every day. Added 2026-12-09, after the worker heartbeated for
+ *  nine days while its budget guard refused every poll (fixed in
+ *  `the_odds_api._request`). A restart re-arms the guard, so it is the
+ *  generic cure; this does it at most once a day, so a cause a restart
+ *  cannot fix is not hammered. */
+const STALL_H = 30;
+const STALL_RESTART_EVERY_H = 24;
+const STATE = resolve(LOG_DIR, 'watchdog-state.json');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -93,16 +102,38 @@ function run(command) {
   execSync(command, { cwd: ROOT, stdio: WATCHDOG ? 'ignore' : 'inherit', windowsHide: true });
 }
 
+/** Hours since the last poll that landed, or 0 when unknown. */
+async function pollAgeHours() {
+  const at = Date.parse((await json(`${API}/api/system/health`))?.runtime?.last_poll_at ?? '');
+  return Number.isNaN(at) ? 0 : (Date.now() - at) / 3_600_000;
+}
+
+function readState() {
+  try {
+    return JSON.parse(readFileSync(STATE, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
 // The fast path: everything is fine, so do nothing and say nothing. A worker
 // console must exist too: a heartbeat stays "fresh" for 10 minutes after the
 // worker is gone.
+let stalled = false;
 if (
   WATCHDOG &&
   ['green', 'yellow'].includes(await esHealth()) &&
   (await heartbeatAge()) < STALE_S &&
   workerConsoles().length > 0
 ) {
-  process.exit(0);
+  const hours = await pollAgeHours();
+  const last = Date.parse(readState().stall_restart_at ?? '');
+  const recently = !Number.isNaN(last) && Date.now() - last < STALL_RESTART_EVERY_H * 3_600_000;
+  if (hours < STALL_H || recently) process.exit(0);
+  stalled = true;
+  say(`worker heartbeating but no poll for ${Math.round(hours)} h; restarting it`);
+  mkdirSync(LOG_DIR, { recursive: true });
+  writeFileSync(STATE, JSON.stringify({ ...readState(), stall_restart_at: new Date().toISOString() }));
 }
 
 try {
@@ -134,7 +165,15 @@ try {
   }
 
   let consoles = workerConsoles();
-  if (consoles.length && (await heartbeatAge()) >= STALE_S) {
+  if (stalled) {
+    for (const pid of consoles) {
+      try {
+        execFileSync('taskkill', ['/F', '/T', '/PID', pid], { stdio: 'ignore', windowsHide: true });
+      } catch {}
+    }
+    say(`stalled worker: killed ${consoles.join(', ') || 'none'}`);
+    consoles = [];
+  } else if (consoles.length && (await heartbeatAge()) >= STALE_S) {
     say(`worker console open (${consoles.join(', ')}) but no heartbeat; waiting ${GRACE_MS / 1000} s`);
     const until = Date.now() + GRACE_MS;
     while (Date.now() < until && (await heartbeatAge()) >= STALE_S) await sleep(15_000);

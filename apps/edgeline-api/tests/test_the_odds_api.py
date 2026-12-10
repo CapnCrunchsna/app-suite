@@ -674,6 +674,31 @@ async def test_a_new_month_goes_back_to_the_first_key():
     assert _keys_asked(route) == [API_KEY, KEY_2, API_KEY]
 
 
+@respx.mock
+async def test_a_new_month_is_not_refused_on_last_months_spend():
+    """2026-12-01's deadlock: 544 credits spent by 11-30 looked like 54% of
+    the budget gone in 0% of December, so the pace guard refused every
+    request. Nothing was ever sent, so the month never reset either, and
+    polling stopped for nine days. The month rolls over first now, and the
+    guard re-arms from the free /sports."""
+    clock = [datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)]
+    sports = respx.route(method="GET", host=HOST, path="/v4/sports").mock(
+        return_value=httpx.Response(200, json=[], headers=_quota(0, 500))
+    )
+    route = odds_route().mock(return_value=httpx.Response(200, json=[], headers=_quota(2, 498)))
+    p = provider(monthly_budget=1000, now=lambda: clock[0])
+    p._key_slots()[0].quota = QuotaStatus(used=544, remaining=456)
+    try:
+        clock[0] = datetime(2026, 12, 1, 1, 10, tzinfo=timezone.utc)
+        await p.fetch_odds("baseball_mlb", ["h2h"])
+    finally:
+        await p.aclose()
+
+    assert sports.call_count == 1  # re-armed, for free
+    assert route.call_count == 1  # and the paid request went out
+    assert p.quota.used == 2
+
+
 # ---- fixture recorder (§8, debug flag) ------------------------------------
 
 
