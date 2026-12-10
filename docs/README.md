@@ -36,6 +36,12 @@ Then verify with `node ../../scripts/check-artifacts.mjs`.
   merchant normalization chain, the nine analyzer rules with their thresholds, and the
   page-level UI contract. Registered on the dashboard; its companion plan artifact is
   `../../artifacts/plans/ledgerline-design.md`.
+- **`living-legend-spec.md`** — the Living Legend build specification: the shared SQLite
+  port extraction, the SQLite schema, bodyweight ladders, the offer, rotation and scaling
+  rules, the power and conditioning formulas, the hourly idle simulation, drops and tempering,
+  weeks and unlocks, the screens, phase checklists, §14 prohibitions and golden tests.
+  Registered on the dashboard; its companion concept artifact is
+  `../../artifacts/plans/living-legend-concept.md`. Written 2026-12-09, before any code.
 - **`meal-planner-spec.md`** — the Meal Planner build specification: the SQLite schema,
   nutrition and unit rules, the planner algorithm with its golden-test numbers, the
   ingredient parser and product matcher, the four screens, the phase checklists and the

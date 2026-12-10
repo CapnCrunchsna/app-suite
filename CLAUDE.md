@@ -20,6 +20,10 @@ inside it.
   `DECISIONS.md`. Phone playtests use its web build on the workspace Playtest Hub
   (`scripts/playtest-hub/build.mjs meal-planner` in the workspace; procedure in
   `../games/CLAUDE.md`).
+- **Living Legend** — exercise game: daily bodyweight tasks at three tiers powering an idle
+  RPG hero. Ionic + Capacitor (Android-first) + PWA, local-first SQLite on device, no network.
+  Spec: `docs/living-legend-spec.md` — normative, phases strict, §14 prohibitions are hard
+  rules. Not started; Phase 0 extracts Meal Planner's SQLite port to `libs/shared/sqlite`.
 - **Photo-to-Calendar** — Ionic + Capacitor (Android); Claude vision API (Haiku); Android
   CalendarProvider.
 - **Edgeline** — sports betting intelligence: +EV/arbitrage detection with Discord alerts and

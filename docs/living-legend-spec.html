@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Living Legend — v1 Implementation Specification — MetrumDigital</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%20role='img'%20aria-label='MetrumDigital'%3E%20%3Cdefs%3E%20%3ClinearGradient%20id='mdg'%20x1='0'%20y1='0'%20x2='32'%20y2='32'%20gradientUnits='userSpaceOnUse'%3E%20%3Cstop%20offset='0'%20stop-color='%230ea5e9'/%3E%20%3Cstop%20offset='.55'%20stop-color='%2314b8a6'/%3E%20%3Cstop%20offset='1'%20stop-color='%2322c55e'/%3E%20%3C/linearGradient%3E%20%3C/defs%3E%20%3Crect%20x='1'%20y='1'%20width='30'%20height='30'%20rx='8'%20fill='%230d9488'/%3E%20%3Cg%20fill='%235eead4'%3E%20%3Crect%20x='1'%20y='8.5'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='1'%20y='14.7'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='1'%20y='20.9'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='27'%20y='8.5'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='27'%20y='14.7'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='27'%20y='20.9'%20width='4'%20height='2.6'/%3E%20%3C/g%3E%20%3Crect%20x='5'%20y='5'%20width='22'%20height='22'%20rx='3'%20fill='url(%23mdg)'/%3E%20%3Cpath%20d='M9%2022V10.5l7%206.5%207-6.5V22'%20fill='none'%20stroke='%23ffffff'%20stroke-width='2.4'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%20%3C/svg%3E">
+
+<!-- Restore saved theme before paint to avoid flash. Default is dark. -->
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem('md-theme');
+      if (t) document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {}
+  })();
+</script>
+
+<style>
+  :root{
+    --bg:#0a1517; --surface:#0f2124; --surface-2:#143034; --border:#1f4a47;
+    --text:#dcefeb; --text-dim:#7ea8a1; --accent:#2dd4bf; --accent-2:#34d399;
+    --code-bg:#0f2124; --shadow:0 1px 3px rgba(0,0,0,.5);
+    --radius:10px; --maxw:880px;
+  }
+  html[data-theme="light"]{
+    --bg:#ffffff; --surface:#f0faf8; --surface-2:#e0f3ef; --border:#bfe3dc;
+    --text:#0b2a27; --text-dim:#48706a; --accent:#0d9488; --accent-2:#059669;
+    --code-bg:#f0faf8; --shadow:0 1px 3px rgba(140,149,159,.3);
+  }
+  html[data-theme="dark"]{color-scheme:dark}
+  html[data-theme="light"]{color-scheme:light}
+
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    transition:background .2s ease,color .2s ease;
+  }
+
+  .topbar{
+    position:sticky; top:0; z-index:10;
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+    padding:12px 20px; background:var(--surface); border-bottom:1px solid var(--border);
+    box-shadow:var(--shadow);
+  }
+  .topbar a{color:var(--accent); text-decoration:none; font-weight:600}
+  .topbar a:hover{text-decoration:underline}
+  .home{white-space:nowrap; display:inline-flex; align-items:center; gap:8px}
+  .brand-mark{width:22px; height:22px; flex:none}
+  .related{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:14px}
+  .related .label{color:var(--text-dim); font-weight:400}
+  .related a{font-weight:500; padding:3px 10px; border:1px solid var(--border);
+    border-radius:999px; background:var(--surface-2)}
+  .spacer{flex:1}
+  .toggle{
+    cursor:pointer; border:1px solid var(--border); background:var(--surface-2);
+    color:var(--text); border-radius:999px; padding:6px 14px; font-size:14px; font-weight:600;
+  }
+  .toggle:hover{border-color:var(--accent)}
+
+  main{max-width:var(--maxw); margin:0 auto; padding:40px 24px 80px}
+  h1{font-size:2rem; line-height:1.2; margin:0 0 6px}
+  h2{margin-top:2em; padding-bottom:.3em; border-bottom:1px solid var(--border)}
+  .meta{color:var(--text-dim); font-size:14px; margin:0 0 32px}
+  .meta .tag{display:inline-block; padding:2px 10px; border-radius:999px;
+    background:var(--surface-2); border:1px solid var(--border); margin-right:8px; font-weight:600}
+  a{color:var(--accent)}
+  code{background:var(--code-bg); border:1px solid var(--border); border-radius:6px;
+    padding:.15em .4em; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.9em}
+  pre{background:var(--code-bg); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; overflow:auto}
+  pre code{background:none; border:none; padding:0}
+  blockquote{margin:1em 0; padding:.5em 1em; border-left:4px solid var(--accent);
+    background:var(--surface); border-radius:0 var(--radius) var(--radius) 0; color:var(--text-dim)}
+  table{border-collapse:collapse; width:100%; margin:1em 0}
+  th,td{border:1px solid var(--border); padding:8px 12px; text-align:left}
+  th{background:var(--surface-2)}
+  hr{border:none; border-top:1px solid var(--border); margin:2em 0}
+  footer{max-width:var(--maxw); margin:0 auto; padding:24px; color:var(--text-dim);
+    font-size:14px; border-top:1px solid var(--border)}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="home" href="../../dashboard.html">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <defs>
+        <linearGradient id="mdLogoT" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#0ea5e9"/><stop offset=".55" stop-color="#14b8a6"/><stop offset="1" stop-color="#22c55e"/>
+        </linearGradient>
+      </defs>
+      <rect x="1" y="1" width="30" height="30" rx="8" fill="#0d9488"/>
+      <g fill="#5eead4"><rect x="1" y="8.5" width="4" height="2.6"/><rect x="1" y="14.7" width="4" height="2.6"/><rect x="1" y="20.9" width="4" height="2.6"/><rect x="27" y="8.5" width="4" height="2.6"/><rect x="27" y="14.7" width="4" height="2.6"/><rect x="27" y="20.9" width="4" height="2.6"/></g>
+      <rect x="5" y="5" width="22" height="22" rx="3" fill="url(#mdLogoT)"/>
+      <path d="M9 22V10.5l7 6.5 7-6.5V22" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>← Dashboard</span>
+  </a>
+  <nav class="related">
+    <span class="label">Related:</span>
+    <a href="../../artifacts/plans/living-legend-concept.html">Living Legend — Concept</a>
+  </nav>
+  <span class="spacer"></span>
+  <button id="themeToggle" class="toggle" onclick="toggleTheme()">☀ Light</button>
+</header>
+
+<main>
+<h1>Living Legend — v1 Implementation Specification</h1>
+<p class="meta"><span class="tag">plans</span> 2026-12-09</p>
+<p><strong>Type:</strong> Plan · <strong>Date:</strong> 2026-12-09 · <strong>Project:</strong> Living Legend<br>
+<strong>Companion:</strong> <code>../../artifacts/plans/living-legend-concept.md</code> (design rationale). <strong>If the two conflict, this spec wins.</strong><br>
+This spec lives beside the code it governs (<code>app-suite/docs/</code>) and lands in the same commits.<br>
+No code exists yet; Phase 0 (<a href="#s13">§13</a>) starts it.</p>
+<h2 id="s0">0. How to use this document</h2>
+<p>This spec is written for an implementer (human or model) who was not part of the design session. Follow it literally.</p>
+<ul><li>Build the phases in <a href="#s13">§13</a> <strong>in order</strong>. Do not start a phase before the previous phase's acceptance criteria pass.</li><li>Anything not listed in this spec is <strong>out of scope</strong>. <a href="#s14">§14</a> lists explicit prohibitions and <a href="#s16">§16</a> the features that are future: do not build them, but do not preclude them.</li><li>Where the spec gives exact numbers (ladders, thresholds, formulas, golden tests), implement them exactly. Golden tests in <a href="#s15">§15</a> must pass with the exact expected values.</li><li>If something is genuinely unspecified, choose the <strong>simplest</strong> option consistent with <a href="#s14">§14</a>, and record the choice in a <code>DECISIONS.md</code> at the app root.</li><li>Package <em>versions</em> are not normative (use current stable); package <em>choices</em> and the project structure are normative.</li></ul>
+<h3>Changes from the concept</h3>
+<p>The concept was written before the mechanics were worked through. These choices were made while writing the spec, and win over the concept:</p>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>Concept said</th><th>Spec does</th><th>Why</th></tr>
+<tr><td>A weekday plan with planned rest days</td><td>A <strong>rotation</strong> that advances only when you complete the track due next (<a href="#s5">§5.2</a>)</td><td>A missed day never skips a track, and there's no plan to edit. Rest is any day you don't log; the 3-day drain grace covers it.</td></tr>
+<tr><td>Comeback after 10 days without <em>that track</em></td><td>Comeback after 10 days without <em>any</em> session (<a href="#s6">§6.4</a>)</td><td>With a rotation, an active player can go 10+ days between sessions on one track.</td></tr>
+<tr><td>A level never drops below its starting rung</td><td>A level never drops below rung 1</td><td>A placement that was too optimistic has to be correctable.</td></tr>
+<tr><td>Separate combat roles per stat</td><td><strong>One power number</strong> (<a href="#s7">§7.1</a>); stats are shown on the hero sheet but don't have separate combat effects yet</td><td>Keeps the simulation small and testable. Separate roles are future (<a href="#s16">§16</a>).</td></tr>
+<tr><td>Gear sets</td><td>Future (<a href="#s16">§16</a>)</td><td>Not needed to prove the loop.</td></tr>
+</table></div>
+<h2 id="s1">1. Product summary</h2>
+<p>A mobile app (Android first, iOS once a Mac is available to build it, plus a PWA build used for playtesting on the Playtest Hub). Each day it offers <strong>one bodyweight exercise task at three tiers</strong> (Easy / Medium / Hard). The user picks a tier, does it, logs it by hand, and taps how it felt. Each activity has a <strong>ladder</strong> of steps, and the user's level on it rises when they keep choosing Hard and falls when Easy keeps winning.</p>
+<p>The user's effort powers a <strong>hero in an idle RPG</strong> set in classic fantasy. The hero travels a road of ten zones on their own, in real time, including while the app is closed. Their power comes <strong>only</strong> from exercise: ladder levels, a <strong>conditioning</strong> meter that drains when the user stops, and <strong>equipment</strong> that drops on Hard days. When conditioning drains, the hero is pushed back to easier zones. Equipment, cleared bosses and history are never lost.</p>
+<p>Single user. All data on-device. No accounts, no backend, no network at all, no LLM.</p>
+<h2 id="s2">2. Workspace and project structure</h2>
+<p>Nx monorepo, Angular with Ionic standalone components, Capacitor for native builds. Same stack and conventions as Meal Planner.</p>
+<pre><code>apps/living-legend/             Ionic Angular app + Capacitor config (android/), the
+                                Capacitor adapters (SQLite, notifications), pages, and
+                                components under src/app/components/ (incl. the hero canvas)
+libs/living-legend/content/     Pure TS data: tracks, ladders, cues, zones, item names,
+                                village buildings. No logic.
+libs/living-legend/domain/      Pure TS, no Angular imports: offers, scaling rules, rewards,
+                                power, the idle simulation, weeks, unlocks, rotation
+libs/living-legend/data/        Pure TS: schema, migrations, repositories, written against
+                                the shared SqlDb port
+libs/shared/sqlite/             Pure TS: the SqlDb / SqlExecutor / Clock port and the
+                                migration runner, extracted from Meal Planner (Phase 0)</code></pre>
+<p><strong>Phase 0 extracts the storage port.</strong> Meal Planner's <code>libs/meal-planner/data/src/lib/sql.ts</code> (the <code>SqlDb</code>, <code>SqlExecutor</code>, <code>Clock</code> port and <code>bool</code>) and its migration runner move to <code>libs/shared/sqlite</code>. Meal Planner is repointed at it, and its tests must stay green. This is the extraction its own spec deferred "until a second consumer exists". The Capacitor adapter for <code>SqlDb</code> in <code>apps/meal-planner</code> moves to the shared lib as well if it has no Meal-Planner-specific code; otherwise copy it into <code>apps/living-legend</code> and record that in <code>DECISIONS.md</code>.</p>
+<p>Key dependencies:</p>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>Purpose</th><th>Package</th></tr>
+<tr><td>UI framework</td><td><code>@angular/*</code>, <code>@ionic/angular</code> (standalone)</td></tr>
+<tr><td>Native bridge</td><td><code>@capacitor/core</code>, <code>@capacitor/cli</code>, <code>@capacitor/android</code>, <code>@capacitor/app</code> (Back button; <code>resume</code> events run the simulation, <a href="#s7">§7.3</a>)</td></tr>
+<tr><td>Storage</td><td><code>@capacitor-community/sqlite</code> (+ <code>jeep-sqlite</code> for the web build)</td></tr>
+<tr><td>Daily reminder</td><td><code>@capacitor/local-notifications</code></td></tr>
+<tr><td>Export data (<a href="#s11">§11</a>)</td><td><code>@capacitor/filesystem</code> + <code>@capacitor/share</code></td></tr>
+<tr><td>Unit tests</td><td>Vitest via Nx defaults (<code>better-sqlite3</code> for the <code>data</code> lib's port)</td></tr>
+</table></div>
+<p>Rules:</p>
+<ul><li><code>content</code> and <code>domain</code> must have <strong>zero</strong> Angular/Ionic/Capacitor imports. Time, randomness and storage are injected.</li><li>Timestamps: ISO 8601 UTC strings. <strong>Days</strong> are the device's local calendar date as <code>YYYY-MM-DD</code>; a week runs Monday to Sunday by local date. IDs: UUID v4 generated on device.</li><li>Integers wherever the spec gives integer units (positions, conditioning, gold, tokens), so the simulation is exact and the golden tests are byte-exact.</li></ul>
+<h2 id="s3">3. Content (normative v1 data, in <code>libs/living-legend/content</code>)</h2>
+<h3 id="s3-1">3.1 Tracks</h3>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>id</th><th>Name</th><th>Unit</th><th>Stat</th><th>Gear slot</th><th>Unlocks</th></tr>
+<tr><td><code>walk</code></td><td>Walking</td><td>minutes of brisk walking</td><td>Stamina</td><td>Boots</td><td>from the start</td></tr>
+<tr><td><code>push</code></td><td>Push</td><td>total reps, any number of sets</td><td>Strength</td><td>Weapon</td><td>from the start</td></tr>
+<tr><td><code>legs</code></td><td>Legs</td><td>total reps, any number of sets</td><td>Endurance</td><td>Armor</td><td>from the start</td></tr>
+<tr><td><code>mobility</code></td><td>Mobility</td><td>minutes of the stretch routine</td><td>Agility</td><td>Trinket</td><td>after 2 played weeks (<a href="#s9">§9.3</a>)</td></tr>
+<tr><td><code>core</code></td><td>Core</td><td>reps or seconds, as the rung says</td><td>Guard</td><td>Shield</td><td>after 4 played weeks (<a href="#s9">§9.3</a>)</td></tr>
+</table></div>
+<p><strong>Rotation order</strong> (<a href="#s5">§5.2</a>): <code>walk, push, legs, mobility, core</code>.</p>
+<p>Every track and every rung carries <code>requires: EquipmentId[]</code>. <strong>In v1 every value is <code>[]</code></strong> (bodyweight only). The field exists so the equipment setting (<a href="#s16">§16</a>) is a feature to add, not a migration.</p>
+<h3 id="s3-2">3.2 Ladders</h3>
+<p>A ladder is an ordered list of rungs; a rung is <code>{ variant, amount, unit, perSide }</code>. Index from 0.</p>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>Track</th><th>Rungs, in order</th></tr>
+<tr><td><code>walk</code></td><td>5, 8, 10, 12, 15, 18, 20, 25, 30, 35, 40, 45, 50, 60 min (14 rungs)</td></tr>
+<tr><td><code>push</code></td><td>wall push-up 5, 8, 12, 15 · incline push-up 5, 8, 12 · knee push-up 5, 8, 12 · push-up 3, 5, 8, 10, 12, 15 (16 rungs)</td></tr>
+<tr><td><code>legs</code></td><td>sit-to-stand 5, 8, 12, 15 · squat 8, 12, 15, 20, 25 · split squat 5, 8, 10, 12 per side (13 rungs)</td></tr>
+<tr><td><code>mobility</code></td><td>3, 5, 7, 10, 12, 15, 20 min (7 rungs)</td></tr>
+<tr><td><code>core</code></td><td>dead bug 5, 8, 10 per side · plank 15, 20, 30, 40, 50, 60 s · side plank 20, 30, 45 s per side (12 rungs)</td></tr>
+</table></div>
+<p>Each variant has a <strong>one-line how-to cue</strong> (e.g. wall push-up: "Hands on the wall at shoulder height, body straight, chest to the wall and back"), authored in Phase 1. Mobility has a fixed six-stretch routine (cat-cow, hip flexor stretch, hamstring stretch, thoracic rotation, calf stretch, child's pose), shown as text with a cue each. The routine is the same at every rung; only the minutes change.</p>
+<h3 id="s3-3">3.3 Zones</h3>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>k</th><th>Zone</th><th>Length (milli-leagues)</th><th>Hold at power ≥ D</th><th>Boss</th><th>Boss power B</th><th>Gold/hour</th></tr>
+<tr><td>1</td><td>Hearthfield</td><td>10000</td><td>0</td><td>Old Boar of the Barley</td><td>55</td><td>2</td></tr>
+<tr><td>2</td><td>Brackenwood</td><td>12000</td><td>50</td><td>The Bracken Wolf</td><td>100</td><td>4</td></tr>
+<tr><td>3</td><td>Greystone Hills</td><td>14000</td><td>90</td><td>Hill Troll</td><td>155</td><td>6</td></tr>
+<tr><td>4</td><td>Fenmire Marsh</td><td>16000</td><td>140</td><td>The Bog Hag</td><td>220</td><td>8</td></tr>
+<tr><td>5</td><td>The Sunken Road</td><td>18000</td><td>200</td><td>Bandit Captain</td><td>310</td><td>10</td></tr>
+<tr><td>6</td><td>Ruins of Calder</td><td>20000</td><td>280</td><td>The Hollow Knight-Captain</td><td>420</td><td>12</td></tr>
+<tr><td>7</td><td>Ironpeak Pass</td><td>22000</td><td>380</td><td>Stone Giant</td><td>550</td><td>14</td></tr>
+<tr><td>8</td><td>The Frostspine</td><td>24000</td><td>500</td><td>Frost Wyrm</td><td>715</td><td>16</td></tr>
+<tr><td>9</td><td>Ashen Reach</td><td>26000</td><td>650</td><td>The Ash Witch</td><td>880</td><td>18</td></tr>
+<tr><td>10</td><td>The Dragon's Lair</td><td>30000</td><td>800</td><td>The Dragon</td><td>1000</td><td>20</td></tr>
+</table></div>
+<h3 id="s3-4">3.4 Item names</h3>
+<p>The name depends on the slot and on the track level <code>L</code> at the time of the drop:</p>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>Slot</th><th>L 1–3</th><th>L 4–6</th><th>L 7–9</th><th>L 10+</th></tr>
+<tr><td>Boots</td><td>Worn Boots</td><td>Leather Boots</td><td>Ranger's Boots</td><td>Windstride Boots</td></tr>
+<tr><td>Weapon</td><td>Wooden Sword</td><td>Iron Sword</td><td>Steel Longsword</td><td>Dragonbane Blade</td></tr>
+<tr><td>Armor</td><td>Padded Vest</td><td>Leather Jerkin</td><td>Mail Shirt</td><td>Plate Hauberk</td></tr>
+<tr><td>Trinket</td><td>Copper Charm</td><td>Silver Amulet</td><td>Moonstone Amulet</td><td>Phoenix Feather</td></tr>
+<tr><td>Shield</td><td>Plank Shield</td><td>Round Shield</td><td>Kite Shield</td><td>Tower Shield</td></tr>
+</table></div>
+<p>Rarity prefix: common → none, rare → "Fine ", epic → "Heroic ".</p>
+<h3 id="s3-5">3.5 Village buildings (Phase 5)</h3>
+<p>Well 50 · Bakery 120 · Smithy 250 · Chapel 400 · Tavern 600 · Watchtower 900 (gold). Each is built once and adds a sprite to the village and a two-sentence story card (text authored in Phase 5). Buildings are cosmetic and never affect power.</p>
+<h2 id="s4">4. Database schema (SQLite DDL — normative)</h2>
+<pre><code>CREATE TABLE settings (                      -- exactly one row, id = 1
+  id               INTEGER PRIMARY KEY CHECK (id = 1),
+  hero_name        TEXT NOT NULL,
+  notify_time      TEXT NOT NULL DEFAULT '08:00',   -- local HH:MM
+  weekly_goal      INTEGER NOT NULL DEFAULT 3 CHECK (weekly_goal BETWEEN 1 AND 7),
+  goal_exceed_run  INTEGER NOT NULL DEFAULT 0,      -- consecutive weeks with active_days &gt; goal
+  equipment_owned  TEXT NOT NULL DEFAULT '[]',      -- JSON array of EquipmentId; v1 never writes it
+  next_track_id    TEXT,                            -- rotation head (§5.2); null before placement
+  disclaimer_seen  INTEGER NOT NULL DEFAULT 0,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+
+CREATE TABLE track_state (
+  track_id          TEXT PRIMARY KEY,               -- content id, e.g. 'push'
+  level             INTEGER NOT NULL,               -- L (§6.1)
+  comeback_pending  INTEGER NOT NULL DEFAULT 0,
+  unlocked_at       TEXT NOT NULL,
+  placed_at         TEXT,                           -- null until placement (§5.3)
+  updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE sessions (
+  id                TEXT PRIMARY KEY,
+  local_date        TEXT NOT NULL,                  -- the day it counts for
+  track_id          TEXT NOT NULL,
+  tier              TEXT NOT NULL CHECK (tier IN ('easy','medium','hard')),
+  rung_index        INTEGER NOT NULL,               -- snapshot of the rung done
+  level_at_session  INTEGER NOT NULL,               -- L when the offer was made
+  feel              TEXT NOT NULL CHECK (feel IN ('easy','right','much')),
+  done_at           TEXT NOT NULL                   -- UTC, when it was logged
+);
+CREATE UNIQUE INDEX idx_sessions_day ON sessions(local_date);
+CREATE INDEX idx_sessions_track ON sessions(track_id, done_at);
+
+CREATE TABLE level_changes (
+  id          TEXT PRIMARY KEY,
+  track_id    TEXT NOT NULL,
+  from_level  INTEGER,                              -- null for placement
+  to_level    INTEGER NOT NULL,
+  reason      TEXT NOT NULL CHECK (reason IN
+                ('placement','promote','fast_track','ease_off','comeback','comeback_return')),
+  session_id  TEXT REFERENCES sessions(id),
+  at          TEXT NOT NULL
+);
+
+CREATE TABLE hero (                          -- exactly one row, id = 1
+  id               INTEGER PRIMARY KEY CHECK (id = 1),
+  conditioning     INTEGER NOT NULL DEFAULT 1120,   -- 0..3360 (§7.1)
+  last_session_at  TEXT,                            -- UTC; drives drain (§7.2)
+  zone             INTEGER NOT NULL DEFAULT 1,
+  position         INTEGER NOT NULL DEFAULT 0,      -- milli-leagues into the zone
+  frontier_zone    INTEGER NOT NULL DEFAULT 1,      -- furthest zone ever reached
+  bosses_cleared   INTEGER NOT NULL DEFAULT 0,      -- highest k whose boss is beaten
+  boss_blocked_k   INTEGER,                         -- set while camped at an unbeaten boss
+  gold             INTEGER NOT NULL DEFAULT 0,
+  tokens           INTEGER NOT NULL DEFAULT 0,
+  sim_at           TEXT NOT NULL                    -- UTC; the simulation has run up to here
+);
+
+CREATE TABLE items (                         -- never deleted
+  id          TEXT PRIMARY KEY,
+  slot        TEXT NOT NULL CHECK (slot IN ('boots','weapon','armor','trinket','shield')),
+  name        TEXT NOT NULL,
+  rarity      TEXT NOT NULL CHECK (rarity IN ('common','rare','epic')),
+  power       INTEGER NOT NULL,
+  tempers     INTEGER NOT NULL DEFAULT 0 CHECK (tempers BETWEEN 0 AND 5),
+  source      TEXT NOT NULL CHECK (source IN ('hard','promotion')),
+  session_id  TEXT NOT NULL REFERENCES sessions(id),
+  equipped    INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL
+);
+
+CREATE TABLE journal (
+  id       TEXT PRIMARY KEY,
+  at       TEXT NOT NULL,                           -- simulated time of the event
+  kind     TEXT NOT NULL CHECK (kind IN ('zone_entered','boss_cleared','boss_blocked',
+             'retreat','gold','promotion','ease_off','comeback','item','unlock','chest')),
+  payload  TEXT NOT NULL,                           -- JSON
+  seen     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE weeks (
+  week_start      TEXT PRIMARY KEY,                 -- local Monday, YYYY-MM-DD
+  goal            INTEGER NOT NULL,                 -- the goal in force that week
+  active_days     INTEGER NOT NULL DEFAULT 0,
+  tier_points     INTEGER NOT NULL DEFAULT 0,       -- easy 1, medium 2, hard 3
+  chest_opened_at TEXT
+);
+
+CREATE TABLE village (                       -- Phase 5
+  building_id  TEXT PRIMARY KEY,
+  built_at     TEXT NOT NULL
+);</code></pre>
+<p>Sessions, level changes, items, journal entries and weeks are history: <strong>nothing deletes them</strong> except Settings → Delete all data. There is no soft delete because v1 has no user-facing delete or undo.</p>
+<h2 id="s5">5. The daily task</h2>
+<h3 id="s5-1">5.1 Offers (exact)</h3>
+<p>For a placed track with level <code>L</code> and ladder <code>R</code>: <code>easy = R[L-1]</code>, <code>medium = R[L]</code>, <code>hard = R[L+1]</code>. <code>L</code> is always clamped to <code>[1, R.length - 2]</code>, so all three rungs exist.</p>
+<p>Offers are computed, never stored. A session stores the rung it used (<code>rung_index</code>) and the level at the time (<code>level_at_session</code>).</p>
+<h3 id="s5-2">5.2 Which track is offered</h3>
+<ul><li><strong>Available tracks</strong> are those that are unlocked, placed and whose <code>requires</code> is a subset of <code>equipment_owned</code> (always true in v1), taken in rotation order (<a href="#s3">§3.1</a>).</li><li>Today's track is <code>settings.next_track_id</code>.</li><li><strong>Completing the track that was due</strong> sets <code>next_track_id</code> to the next available track in rotation order, wrapping around. Completing a swapped track (below) leaves it unchanged.</li><li><strong>Swap:</strong> the Today screen has "Do something else today", which lists the other available tracks. Swapping only changes today's offer.</li><li>A newly unlocked track takes its place in the order once it is placed; the rotation simply reaches it.</li></ul>
+<h3 id="s5-3">5.3 Placement</h3>
+<p>The first time a track becomes available (onboarding for walk/push/legs; an unlock for the others), the user answers: <strong>"Which of these could you do today without straining?"</strong>, a list of every rung plus "None of these yet". The chosen index <code>i</code> gives <code>L = clamp(i, 1, len-2)</code>; "None" gives <code>L = 1</code>. Write <code>track_state.level</code>, <code>placed_at</code>, and a <code>level_changes</code> row with reason <code>placement</code>. Settings can redo placement for a track (with a confirm dialog); that writes another <code>placement</code> row and clears <code>comeback_pending</code>.</p>
+<h3 id="s5-4">5.4 Logging (exact)</h3>
+<ol><li>The Today screen shows three cards (Easy / Medium / Hard) with the rung text and cue. Tapping a card selects it; the choice can change until it's logged.</li><li><strong>"I did it"</strong> records the session: <code>local_date</code> is today (or yesterday, <a href="#s5">§5.5</a>), <code>done_at</code> is now.</li><li>A sheet asks <strong>"How did that feel?"</strong>: <em>Too easy</em> / <em>About right</em> / <em>Too much</em> (<code>easy</code>, <code>right</code>, <code>much</code>). The session row is written when the user answers. Dismissing the sheet without answering writes nothing.</li><li>In one transaction: run the simulation up to now (<a href="#s7">§7.3</a>), insert the session, apply the rewards (<a href="#s8">§8</a>), apply the scaling rules (<a href="#s6">§6</a>), update the week (<a href="#s9">§9.1</a>), advance the rotation (<a href="#s5">§5.2</a>), and write journal entries.</li><li>Show the reward screen (<a href="#s11">§11</a>).</li></ol>
+<p><strong>One session per local day</strong>: the unique index enforces it. Once today is logged, Today shows the logged session and tomorrow's track.</p>
+<h3 id="s5-5">5.5 Logging yesterday</h3>
+<p>If yesterday has no session, Today offers <strong>"Log yesterday"</strong>, using the same flow with <code>local_date</code> = yesterday. The offer uses the current levels and today's rotation head. Effects apply at <code>done_at</code> = now. Nothing earlier than yesterday can be logged.</p>
+<h2 id="s6">6. Scaling rules (exact)</h2>
+<h3 id="s6-1">6.1 The window</h3>
+<p>For a track at level <code>L</code>, the <strong>window</strong> is that track's sessions with <code>level_at_session = L</code> that were logged <strong>after the track's most recent <code>level_changes</code> row</strong>, most recent first, at most 6. A level change empties the window.</p>
+<h3 id="s6-2">6.2 After each session, on that session's track</h3>
+<p>Evaluate in this order, and stop at the first that fires:</p>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>#</th><th>Rule</th><th>Fires when</th><th>Effect</th></tr>
+<tr><td>1</td><td>Fast-track</td><td>The 3 most recent sessions in the window are all <code>hard</code> with feel <code>easy</code></td><td><code>L+1</code>, reason <code>fast_track</code></td></tr>
+<tr><td>2</td><td>Promote</td><td>The window has ≥ 4 <code>hard</code> sessions, and at most 1 of them has feel <code>much</code></td><td><code>L+1</code>, reason <code>promote</code></td></tr>
+<tr><td>3</td><td>Comeback return</td><td><code>comeback_pending = 1</code>, and this session is <code>medium</code> or <code>hard</code> with feel <code>easy</code> or <code>right</code></td><td><code>L+1</code>, reason <code>comeback_return</code></td></tr>
+<tr><td>4</td><td>Ease off</td><td>The window has ≥ 4 <code>easy</code> sessions, or ≥ 2 <code>medium</code> sessions with feel <code>much</code></td><td><code>L-1</code>, reason <code>ease_off</code></td></tr>
+</table></div>
+<p>Clamping (<a href="#s5">§5.1</a>) applies after every rule. <strong>A rule whose clamped result equals the current level writes nothing</strong>: no <code>level_changes</code> row, so the window doesn't reset. Any level change clears <code>comeback_pending</code> on that track.</p>
+<p>A promotion (rules 1–3) also triggers the promotion item drop (<a href="#s8">§8.2</a>) and a celebration on the reward screen ("Your old Hard is now your Medium"). An ease-off is shown in neutral copy ("Recalibrated push to fit where you are"), never as a failure.</p>
+<h3 id="s6-3">6.3 Floor and ceiling</h3>
+<p>The floor is rung 1 (so <code>easy</code> is rung 0). The ceiling is <code>len - 2</code>. At the ceiling, Hard sessions still earn their rewards and drops; a promotion simply has no effect.</p>
+<h3 id="s6-4">6.4 Comeback</h3>
+<p>When the app opens or resumes: if a session exists and the newest session's <code>local_date</code> is <strong>≥ 10 days</strong> before today, and no <code>comeback</code> row has been written since that session, then every placed track gets <code>L-1</code> (clamped) with reason <code>comeback</code> and <code>comeback_pending = 1</code>. Write one <code>comeback</code> journal entry ("Welcome back. Your tasks are a little lighter for now."). This happens at most once per gap. It never touches conditioning, gear or zones; drain has already handled those (<a href="#s7">§7.2</a>).</p>
+<h2 id="s7">7. The hero and the idle simulation</h2>
+<h3 id="s7-1">7.1 Power (exact)</h3>
+<pre><code>base       = Σ over placed tracks of 10 × L
+G          = Σ over equipped items of (power + tempers)
+c          = hero.conditioning              (integer 0..3360)
+power      = Math.round( base × (100 + G) × (3360 + c) / 672000 )</code></pre>
+<p>This is <code>base × (1 + G/100) × (0.5 + 0.5 × c/3360)</code>, written so the product is an integer before the single division. At zero conditioning the hero has half power; at full, full power. Gear multiplies base, so gear alone can't carry the hero.</p>
+<h3 id="s7-2">7.2 Conditioning</h3>
+<ul><li><strong>Gain</strong> per session: easy +112, medium +224, hard +336 (that is 1, 2 and 3 thirtieths of the maximum). Cap at 3360. Starting value 1120.</li><li><strong>Drain:</strong> no drain until 72 hours after <code>last_session_at</code>. After that, −10 per simulated hour (empty after 336 hours, about two weeks), floor 0. Before the first session there is no drain.</li><li>The hero sheet shows conditioning as a bar and its state: "Fresh — drain starts in N days" during the grace period, "Fading" while draining, or "Empty".</li></ul>
+<h3 id="s7-3">7.3 When the simulation runs</h3>
+<p><code>advance(state, until)</code> runs in <strong>whole simulated hours</strong> from <code>hero.sim_at</code>. It steps <code>floor((until − sim_at) / 1 h)</code> times, and <code>sim_at</code> moves forward by exactly that many hours, so the remainder carries over to the next run. It is a pure function in <code>domain</code> and runs: on app start, on <code>resume</code>, when the Hero tab opens, and at the start of logging a session (<a href="#s5">§5.4</a>). There is no cap on how many steps it runs.</p>
+<h3 id="s7-4">7.4 One step (exact order)</h3>
+<p>For a step covering simulated hour <code>[t, t + 1 h)</code>:</p>
+<ol><li><strong>Drain:</strong> if <code>last_session_at</code> is set and <code>t ≥ last_session_at + 72 h</code>, <code>c = max(0, c − 10)</code>.</li><li><strong>Power:</strong> compute <code>power</code> (<a href="#s7">§7.1</a>) with the current <code>c</code>.</li><li><strong>Retreat:</strong> if <code>power &lt; D[zone]</code>, set <code>zone</code> to the highest <code>j &lt; zone</code> with <code>D[j] ≤ power</code> (zone 1 always qualifies, since D₁ = 0), set <code>position = 0</code>, clear <code>boss_blocked_k</code>, and write a <code>retreat</code> journal entry. Skip steps 4–5 for this hour.</li><li><strong>Travel:</strong> if not camped at a boss, then <code>speed = 20 × (5 + L_walk)</code> milli-leagues per hour, ×4 if <code>zone ≤ bosses_cleared</code> (a cleared zone). <code>position += speed</code>.</li><li><strong>End of zone:</strong> if <code>position ≥ length[zone]</code>:<ul><li>If <code>zone ≤ bosses_cleared</code>: when <code>zone &lt; 10</code> and <code>power ≥ D[zone+1]</code>, move to <code>zone + 1</code>, <code>position = 0</code>. Otherwise stay, with <code>position = length[zone]</code>.</li><li>Else (the boss is unbeaten): if <code>power ≥ B[zone]</code>, the boss is beaten: <code>bosses_cleared = zone</code>, <code>boss_cleared</code> journal entry, then when <code>zone &lt; 10</code> move to <code>zone + 1</code> with <code>position = 0</code>. Otherwise camp: <code>position = length[zone]</code>, and if <code>boss_blocked_k ≠ zone</code>, set it and write one <code>boss_blocked</code> entry.</li><li>Entering a zone above <code>frontier_zone</code> sets <code>frontier_zone</code> and writes <code>zone_entered</code>.</li></ul></li><li><strong>Gold:</strong> <code>gold += goldPerHour[zone]</code>, every step, including while camped and after a retreat.</li></ol>
+<p>When re-checking a camped boss, each step re-runs step 5 with the current power, so the boss falls in the first hour that power reaches <code>B</code>. After the Dragon (k = 10) is beaten, the hero stays in zone 10, the hero sheet says <strong>"Living Legend"</strong>, and gold keeps accruing.</p>
+<p>Gold earned in one <code>advance</code> call is written as a single <code>gold</code> journal entry for the total.</p>
+<h3 id="s7-5">7.5 Boss requirement hint</h3>
+<p>While camped at boss <code>k</code>, the Hero tab shows the boss name, <code>B[k]</code>, the current power, and:</p>
+<ul><li>"At full conditioning: P", the power at <code>c = 3360</code>.</li><li>"About N promotions away", where <code>N = ceil((B × 672000 / ((100 + G) × (3360 + c)) − base) / 10)</code> at current gear and conditioning, floor 1.</li></ul>
+<h2 id="s8">8. Rewards (exact)</h2>
+<h3 id="s8-1">8.1 Per session</h3>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>Tier</th><th>Conditioning</th><th>Effort tokens</th><th>Tier points (week)</th><th>Item</th></tr>
+<tr><td>Easy</td><td>+112</td><td>+1</td><td>1</td><td>—</td></tr>
+<tr><td>Medium</td><td>+224</td><td>+2</td><td>2</td><td>—</td></tr>
+<tr><td>Hard</td><td>+336</td><td>+3</td><td>3</td><td>one drop (<a href="#s8">§8.2</a>)</td></tr>
+</table></div>
+<p>Also set <code>last_session_at = done_at</code>.</p>
+<h3 id="s8-2">8.2 Item drops</h3>
+<p>Randomness comes from an injected <code>rng(): number</code> in <code>[0, 1)</code>. The app seeds it from the session id, so the same session always yields the same drop. Tests inject the values directly.</p>
+<ul><li><strong>Hard drop</strong>, for the session track's slot, with <code>L</code> = the level <em>at the session</em>: <code>r = rng()</code>; rarity common if <code>r &lt; 0.70</code>, rare if <code>r &lt; 0.95</code>, else epic. <code>power = Math.round((2 + L) × m)</code>, with m = 1.0 / 1.25 / 1.5 by rarity.</li><li><strong>Promotion drop</strong> (rules 1–3 in <a href="#s6">§6.2</a>), for that track's slot, with <code>L</code> = the <strong>new</strong> level: roll rarity as above, but at least rare. <code>power = max(Math.round((2 + L) × m), e + 1)</code>, where <code>e</code> is the equipped item's <code>power + tempers</code> in that slot (0 if empty). This is the guaranteed upgrade.</li><li>A Hard session that also promotes yields <strong>both</strong> drops: Hard drop first, then promotion.</li><li>The name comes from <a href="#s3">§3.4</a>, using the same <code>L</code>.</li><li><strong>Auto-equip:</strong> a new item is equipped if its <code>power + tempers</code> is strictly greater than the equipped item's (or the slot is empty). The previously equipped item stays in the inventory. The user can also equip any owned item by hand from the Hero tab.</li></ul>
+<h3 id="s8-3">8.3 Tempering</h3>
+<p>Tempering spends effort tokens to give an item +1 power. Cost: <code>3 × (tempers + 1)</code> tokens, so 3, 6, 9, 12, 15. Maximum 5 tempers. <strong>Gold can never pay for it.</strong> Tokens come only from sessions and week chests.</p>
+<h2 id="s9">9. Weeks, goals and unlocks</h2>
+<h3 id="s9-1">9.1 Weekly goal</h3>
+<ul><li>A <strong>week</strong> is Monday–Sunday by local date. Its <code>weeks</code> row is created on first need, with <code>goal</code> = the current <code>settings.weekly_goal</code>.</li><li>Each session adds 1 to <code>active_days</code> and its tier points to <code>tier_points</code>, in the week of its <code>local_date</code>.</li><li><strong>Week chest:</strong> when the app opens in a later week, each earlier week with <code>active_days ≥ goal</code> and no <code>chest_opened_at</code> is presented as a chest. Opening it grants tokens = <code>tier_points</code> and gold = <code>50 × goal</code>, and stamps <code>chest_opened_at</code>. A week that missed its goal shows nothing; there's no "missed" message.</li></ul>
+<h3 id="s9-2">9.2 Goal offer</h3>
+<p>At each week rollover, if the finished week had <code>active_days &gt; goal</code>, increment <code>goal_exceed_run</code>; otherwise reset it to 0. When it reaches 4, offer "You've beaten your goal four weeks running. Raise it to N+1?". Accept sets <code>weekly_goal + 1</code> (max 7); either answer resets <code>goal_exceed_run</code> to 0. The goal can also be changed in Settings at any time.</p>
+<h3 id="s9-3">9.3 Unlocks</h3>
+<p><code>weeksPlayed</code> = the number of finished weeks with <code>active_days ≥ 1</code>. Unplayed weeks don't count, so a lapse never burns content.</p>
+<ul><li><code>weeksPlayed ≥ 2</code> unlocks <strong>mobility</strong>, and <code>≥ 4</code> unlocks <strong>core</strong>: insert <code>track_state</code> (unplaced), write an <code>unlock</code> journal entry, and prompt placement on Today.</li><li>Each unlock adds a stat and an empty gear slot to the hero sheet.</li></ul>
+<h2 id="s10">10. Notifications</h2>
+<ul><li>One local notification per day at <code>notify_time</code>, text: <code>"Today: &lt;track&gt;. Easy &lt;rung&gt; · Medium &lt;rung&gt; · Hard &lt;rung&gt;"</code>.</li><li>Schedule the next 7 days on app start, on resume and after each session, cancelling previously scheduled ones first, so the text reflects current levels.</li><li>Skip today's notification if today is already logged.</li><li>No other notifications, ever: the hero, bosses, drain and chests never notify.</li></ul>
+<h2 id="s11">11. Screens (Ionic tabs; v1 complete list)</h2>
+<p>Tab bar: <strong>Today · Hero · Progress · Settings</strong>. No other top-level navigation.</p>
+<p><strong>First run</strong> — a one-time note: "Living Legend is a game, not medical advice. Start easy, and stop if anything hurts. If you have a health condition, check with a doctor first." (sets <code>disclaimer_seen</code>). Then: hero name, reminder time, and placement for walk, push and legs (<a href="#s5">§5.3</a>).</p>
+<p><strong>Today</strong> — today's track name and the three tier cards (<a href="#s5">§5.1</a>) with cues; "Do something else today" (<a href="#s5">§5.2</a>); "Log yesterday" when it applies (<a href="#s5">§5.5</a>); "I did it" → feel sheet → reward screen. Pending placements (<a href="#s9">§9.3</a>) and chests (<a href="#s9">§9.1</a>) appear here as cards. Once today is logged, Today shows what was done and "Tomorrow: &lt;track&gt;".</p>
+<p><strong>Reward screen</strong> (modal, after logging) — conditioning gained (the bar animates), tokens gained, any item drop as a reveal card, a promotion celebration if one happened, then <strong>"While you were away"</strong>: the unseen journal entries since the last view, newest last, plus total gold. Closing it marks them seen.</p>
+<p><strong>Hero</strong> — the hero canvas (<a href="#s12">§12</a>); power with its breakdown (base, gear ×, conditioning ×); the conditioning bar and its state (<a href="#s7">§7.2</a>); stats per track (L and stat name); equipment slots, each tappable to see the owned items for that slot, equip, and temper (<a href="#s8">§8.3</a>); the zone road (10 zones: cleared ✓, current, frontier, locked) with the boss hint (<a href="#s7">§7.5</a>) when camped; the journal. A <strong>Village</strong> segment appears in Phase 5.</p>
+<p><strong>Progress</strong> — per track: today's Easy/Medium/Hard, the ladder with the current level marked, and the <strong>progress mirror</strong>: one sentence comparing the current offers with the offers from about 8 weeks ago (or since placement, if shorter), for example "8 weeks ago your Hard walk was 12 min. Today's Easy is 15." Then the track's level history from <code>level_changes</code> and the recent weeks (active days against goal).</p>
+<p><strong>Settings</strong> — hero name; reminder time; weekly goal (1–7); redo placement per track (confirm dialog); export data (share a JSON dump of all tables); delete all data (typed confirmation "DELETE"). Nothing else.</p>
+<p><strong>Empty states</strong> — every list names the action that fills it (for example, the journal before any session: "Log your first task and your hero sets out").</p>
+<h2 id="s12">12. The hero canvas</h2>
+<p>One Angular component wrapping a <code>&lt;canvas&gt;</code>. It draws a flat backdrop colour per zone, the road as a horizontal line, the hero at <code>position / length</code> along it, the boss at the end, and a ✓ over the boss if beaten. Placeholder art (simple shapes or a free pixel sprite set with a compatible licence, recorded in <code>DECISIONS.md</code>) is acceptable for all of v1. It is redrawn on state change only; no animation loop is required.</p>
+<h2 id="s13">13. Build phases and acceptance criteria</h2>
+<p><strong>Phase 0 — Scaffold.</strong> Extract <code>libs/shared/sqlite</code> and repoint Meal Planner (<a href="#s2">§2</a>); create the app and the <code>content</code>, <code>domain</code>, <code>data</code> libs; schema <a href="#s4">§4</a> with the migration runner; tab shell renders on web; a Capacitor Android build runs. ✓ when: <code>npm run check</code> is green, Meal Planner's tests included, and the app boots with empty tabs.</p>
+<p><strong>Phase 1 — The daily loop.</strong> Content <a href="#s3">§3.1</a>–3.2; first run and placement; offers, rotation, swap and logging (<a href="#s5">§5</a>); the scaling rules (<a href="#s6">§6</a>); Progress tab. ✓ when: T1, T2 and T3 pass, and a simulated two weeks of logging on the web build promotes and eases off as the rules say.</p>
+<p><strong>Phase 2 — The hero.</strong> Power and conditioning (<a href="#s7">§7.1</a>–7.2); <code>advance</code> (<a href="#s7">§7.3</a>–7.4); zones <a href="#s3">§3.3</a>; journal; Hero tab with the canvas, the zone road and the boss hint; the reward screen's "While you were away". ✓ when: T4–T8 pass, and a 30-day <code>advance</code> runs in under 50 ms on a mid-range phone.</p>
+<p><strong>Phase 3 — Gear.</strong> Drops, auto-equip, manual equip and tempering (<a href="#s8">§8.2</a>–8.3); item names <a href="#s3">§3.4</a>. ✓ when: T9 passes, and items persist across app restarts.</p>
+<p><strong>Phase 4 — Weeks and reminders.</strong> Weeks, chests, goal offer and unlocks (<a href="#s9">§9</a>); notifications (<a href="#s10">§10</a>). ✓ when: T10 and T11 pass, and the reminder fires on a real device.</p>
+<p><strong>Phase 5 — Village and polish.</strong> Village <a href="#s3">§3.5</a>; export and delete-all; empty states; the promotion celebration; the PWA build on the Playtest Hub for a phone playtest. ✓ when: a full loop (place → log Hard → promotion → drop → hero advances → boss falls) works on a device.</p>
+<h2 id="s14">14. Hard prohibitions</h2>
+<ol><li><strong>No LLM or AI-service calls</strong>, not optional, not behind a flag.</li><li><strong>No network at all</strong>: no backend, accounts, analytics, telemetry, ads or crash reporting that leaves the device.</li><li><strong>No health-data integrations or sensors</strong> (Health Connect, HealthKit, step counters, GPS). Entry is manual.</li><li><strong>Nothing raises power except exercise.</strong> No in-app purchases, no energy timers, loot boxes or paid boosts. Gold never buys power or tokens; idle play never drops items.</li><li><strong>Never take earned things away.</strong> Items, cleared bosses, journal and history are permanent. Only conditioning drains; only <a href="#s6">§6</a> changes levels.</li><li><strong>No streak counter and no guilt copy.</strong> Nothing says "you missed", "streak lost" or similar. Ease-offs and comebacks are worded neutrally.</li><li><strong>One notification a day, at most.</strong> The game never notifies on its own account.</li><li><strong>One session per day; no backfill beyond yesterday.</strong></li><li><strong>No medical claims</strong> beyond the first-run note (<a href="#s11">§11</a>).</li><li><strong>No features beyond this spec.</strong> <a href="#s16">§16</a> is future.</li></ol>
+<h2 id="s15">15. Required golden tests (unit tests in <code>domain</code>)</h2>
+<p><strong>T1 — Offers.</strong> Walk at <code>L = 3</code> → easy 10, medium 12, hard 15. Walk at <code>L = 12</code> (ceiling) → 45, 50, 60. Placement on walk choosing index 0 → <code>L = 1</code>; choosing index 13 → <code>L = 12</code>; "None" → <code>L = 1</code>.</p>
+<p><strong>T2 — Scaling.</strong> Push at <code>L = 3</code>, a fresh window each case, sessions oldest first (tier/feel):</p>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>Case</th><th>Sessions</th><th>Expected</th></tr>
+<tr><td>a</td><td>H/right, H/right, M/right, H/much, H/right</td><td>promote to 4 after the 5th, not before</td></tr>
+<tr><td>b</td><td>H/easy, H/easy, H/easy</td><td>fast-track to 4 after the 3rd</td></tr>
+<tr><td>c</td><td>E/right, E/right, M/right, E/right, E/right</td><td>ease off to 2 after the 5th</td></tr>
+<tr><td>d</td><td>M/much, E/right, M/much</td><td>ease off to 2 after the 3rd</td></tr>
+<tr><td>e</td><td>H/right, H/right, H/right, H/much, H/much</td><td>promote to 4 after the 4th; the 5th (at L 4, fresh window) changes nothing; final L 4</td></tr>
+<tr><td>f</td><td>At L 1: E/right ×4</td><td>stays 1; no <code>level_changes</code> row</td></tr>
+<tr><td>g</td><td>3 H/much, then 1 H/right</td><td>no promotion (3 <code>much</code> among 4 Hard)</td></tr>
+</table></div>
+<p><strong>T3 — Comeback and rotation.</strong> The newest session is on 2026-01-01; today 2026-01-10 → no comeback (9 days). Today 2026-01-11 → every placed track −1, pending set, one journal entry; a second app open the same day does nothing more. Next push session M/right → <code>comeback_return</code>, +1. Rotation with walk, push and legs available and the head on legs: completing legs → head walk; completing a swapped push → head stays.</p>
+<p><strong>T4 — Power.</strong> Walk L4, push L3, legs L2 (base 90); equipped items 6 and 5 (G = 11); c = 1680 → power 75. Same with c = 0 → 50. Same with c = 3360 → 100.</p>
+<p><strong>T5 — Drain.</strong> <code>last_session_at</code> = 2026-03-01T12:00Z, c = 3360, <code>sim_at</code> the same instant. After 72 steps: 3360. After 240 steps: 1680. After 408 steps: 0. After 500 steps: 0.</p>
+<p><strong>T6 — Travel and first boss.</strong> Zone 1, position 0, nothing cleared, walk L2 (speed 140). After 71 steps: position 9940. After 72 steps with power 40: camped (position 10000, <code>boss_blocked_k</code> = 1, one <code>boss_blocked</code> entry). After 72 steps with power 60: boss cleared, zone 2, position 0, <code>frontier_zone</code> 2.</p>
+<p><strong>T7 — Retreat and retaking.</strong> (Tests reach a given power by setting levels and conditioning, or by injecting the power function into <code>advance</code>.) Zone 4, position 5000, <code>bosses_cleared</code> = 3, walk L2. A step with power 100 → zone 3, position 0, one <code>retreat</code> entry. Then power 150: zone 3 is cleared (speed 560); after 25 more steps the hero is in zone 4 at position 0.</p>
+<p><strong>T8 — Gold.</strong> 10 steps in zone 3 → +60 gold, written as a single <code>gold</code> entry.</p>
+<p><strong>T9 — Drops.</strong> Hard push session at L3 with rng 0.80 → rare, power <code>round(5 × 1.25)</code> = 6, name "Fine Wooden Sword". A promotion to L4 with rng 0.10 → at least rare: power <code>round(6 × 1.25)</code> = 8, "Fine Iron Sword". The same promotion with an equipped weapon of power 8 + 1 temper (e = 9) → power 10. Auto-equip: the new item replaces a weaker one; with equal power it doesn't.</p>
+<p><strong>T10 — Week chest and goal.</strong> Goal 3; a week with E, H, M sessions → <code>active_days</code> 3, <code>tier_points</code> 6; chest grants 6 tokens and 150 gold. Four consecutive weeks with <code>active_days</code> 4 against goal 3 → offer after the 4th; declining resets the run.</p>
+<p><strong>T11 — Unlocks.</strong> Played weeks: W1 (2 sessions), W2 (0), W3 (1) → after W3, <code>weeksPlayed</code> is 2 and mobility unlocks; core does not.</p>
+<h2 id="s16">16. Explicitly future (do not build, but do not preclude)</h2>
+<ul><li><strong>Equipment setting.</strong> The user lists what they own (dumbbells, a pull-up bar, a resistance band…). <a href="#s5">§5.2</a> already filters by <code>requires ⊆ equipment_owned</code>, and <code>settings.equipment_owned</code> exists. The feature adds the Settings screen, equipment-only tracks (for example <code>pull</code>, with its own stat and slot) and equipment rungs within existing ladders. Rungs that need missing equipment are skipped when building offers.</li><li>Health Connect / HealthKit step import for the walk track.</li><li>iOS.</li><li>Separate combat roles per stat (Stamina speed is the only one in v1).</li><li>Gear sets and set bonuses; regions beyond the Dragon's Lair.</li><li>Multiple sessions per day; a planned-rest-day calendar.</li><li>Social, sharing, cloud backup.</li></ul>
+</main>
+
+<footer>
+  Generated by Claude Code · <a href="../../dashboard.html">Back to dashboard</a>
+</footer>
+
+<script>
+  function toggleTheme(){
+    var next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('md-theme', next); } catch (e) {}
+    syncToggleLabel();
+  }
+  function syncToggleLabel(){
+    var theme = document.documentElement.getAttribute('data-theme') || 'dark';
+    var btn = document.getElementById('themeToggle');
+    if (btn) btn.textContent = theme === 'light' ? '🌙 Dark' : '☀ Light';
+  }
+  syncToggleLabel();
+</script>
+</body>
+</html>

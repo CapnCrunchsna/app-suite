@@ -1,0 +1,675 @@
+# Living Legend — v1 Implementation Specification
+
+**Type:** Plan · **Date:** 2026-12-09 · **Project:** Living Legend
+**Companion:** `../../artifacts/plans/living-legend-concept.md` (design rationale). **If the two conflict, this spec wins.**
+
+This spec lives beside the code it governs (`app-suite/docs/`) and lands in the same commits.
+No code exists yet; Phase 0 (§13) starts it.
+
+## 0. How to use this document
+
+This spec is written for an implementer (human or model) who was not part of the design
+session. Follow it literally.
+
+- Build the phases in §13 **in order**. Do not start a phase before the previous phase's
+  acceptance criteria pass.
+- Anything not listed in this spec is **out of scope**. §14 lists explicit prohibitions and
+  §16 the features that are future: do not build them, but do not preclude them.
+- Where the spec gives exact numbers (ladders, thresholds, formulas, golden tests), implement
+  them exactly. Golden tests in §15 must pass with the exact expected values.
+- If something is genuinely unspecified, choose the **simplest** option consistent with §14,
+  and record the choice in a `DECISIONS.md` at the app root.
+- Package *versions* are not normative (use current stable); package *choices* and the
+  project structure are normative.
+
+### Changes from the concept
+
+The concept was written before the mechanics were worked through. These choices were made
+while writing the spec, and win over the concept:
+
+| Concept said | Spec does | Why |
+|---|---|---|
+| A weekday plan with planned rest days | A **rotation** that advances only when you complete the track due next (§5.2) | A missed day never skips a track, and there's no plan to edit. Rest is any day you don't log; the 3-day drain grace covers it. |
+| Comeback after 10 days without *that track* | Comeback after 10 days without *any* session (§6.4) | With a rotation, an active player can go 10+ days between sessions on one track. |
+| A level never drops below its starting rung | A level never drops below rung 1 | A placement that was too optimistic has to be correctable. |
+| Separate combat roles per stat | **One power number** (§7.1); stats are shown on the hero sheet but don't have separate combat effects yet | Keeps the simulation small and testable. Separate roles are future (§16). |
+| Gear sets | Future (§16) | Not needed to prove the loop. |
+
+## 1. Product summary
+
+A mobile app (Android first, iOS once a Mac is available to build it, plus a PWA build used
+for playtesting on the Playtest Hub). Each day it offers **one bodyweight exercise task at
+three tiers** (Easy / Medium / Hard). The user picks a tier, does it, logs it by hand, and
+taps how it felt. Each activity has a **ladder** of steps, and the user's level on it rises
+when they keep choosing Hard and falls when Easy keeps winning.
+
+The user's effort powers a **hero in an idle RPG** set in classic fantasy. The hero travels a
+road of ten zones on their own, in real time, including while the app is closed. Their power
+comes **only** from exercise: ladder levels, a **conditioning** meter that drains when the
+user stops, and **equipment** that drops on Hard days. When conditioning drains, the hero is
+pushed back to easier zones. Equipment, cleared bosses and history are never lost.
+
+Single user. All data on-device. No accounts, no backend, no network at all, no LLM.
+
+## 2. Workspace and project structure
+
+Nx monorepo, Angular with Ionic standalone components, Capacitor for native builds. Same
+stack and conventions as Meal Planner.
+
+```
+apps/living-legend/             Ionic Angular app + Capacitor config (android/), the
+                                Capacitor adapters (SQLite, notifications), pages, and
+                                components under src/app/components/ (incl. the hero canvas)
+libs/living-legend/content/     Pure TS data: tracks, ladders, cues, zones, item names,
+                                village buildings. No logic.
+libs/living-legend/domain/      Pure TS, no Angular imports: offers, scaling rules, rewards,
+                                power, the idle simulation, weeks, unlocks, rotation
+libs/living-legend/data/        Pure TS: schema, migrations, repositories, written against
+                                the shared SqlDb port
+libs/shared/sqlite/             Pure TS: the SqlDb / SqlExecutor / Clock port and the
+                                migration runner, extracted from Meal Planner (Phase 0)
+```
+
+**Phase 0 extracts the storage port.** Meal Planner's `libs/meal-planner/data/src/lib/sql.ts`
+(the `SqlDb`, `SqlExecutor`, `Clock` port and `bool`) and its migration runner move to
+`libs/shared/sqlite`. Meal Planner is repointed at it, and its tests must stay green. This is
+the extraction its own spec deferred "until a second consumer exists". The Capacitor
+adapter for `SqlDb` in `apps/meal-planner` moves to the shared lib as well if it has no
+Meal-Planner-specific code; otherwise copy it into `apps/living-legend` and record that in
+`DECISIONS.md`.
+
+Key dependencies:
+
+| Purpose | Package |
+|---|---|
+| UI framework | `@angular/*`, `@ionic/angular` (standalone) |
+| Native bridge | `@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, `@capacitor/app` (Back button; `resume` events run the simulation, §7.3) |
+| Storage | `@capacitor-community/sqlite` (+ `jeep-sqlite` for the web build) |
+| Daily reminder | `@capacitor/local-notifications` |
+| Export data (§11) | `@capacitor/filesystem` + `@capacitor/share` |
+| Unit tests | Vitest via Nx defaults (`better-sqlite3` for the `data` lib's port) |
+
+Rules:
+- `content` and `domain` must have **zero** Angular/Ionic/Capacitor imports. Time, randomness
+  and storage are injected.
+- Timestamps: ISO 8601 UTC strings. **Days** are the device's local calendar date as
+  `YYYY-MM-DD`; a week runs Monday to Sunday by local date. IDs: UUID v4 generated on device.
+- Integers wherever the spec gives integer units (positions, conditioning, gold, tokens), so
+  the simulation is exact and the golden tests are byte-exact.
+
+## 3. Content (normative v1 data, in `libs/living-legend/content`)
+
+### 3.1 Tracks
+
+| id | Name | Unit | Stat | Gear slot | Unlocks |
+|---|---|---|---|---|---|
+| `walk` | Walking | minutes of brisk walking | Stamina | Boots | from the start |
+| `push` | Push | total reps, any number of sets | Strength | Weapon | from the start |
+| `legs` | Legs | total reps, any number of sets | Endurance | Armor | from the start |
+| `mobility` | Mobility | minutes of the stretch routine | Agility | Trinket | after 2 played weeks (§9.3) |
+| `core` | Core | reps or seconds, as the rung says | Guard | Shield | after 4 played weeks (§9.3) |
+
+**Rotation order** (§5.2): `walk, push, legs, mobility, core`.
+
+Every track and every rung carries `requires: EquipmentId[]`. **In v1 every value is `[]`**
+(bodyweight only). The field exists so the equipment setting (§16) is a feature to add, not a
+migration.
+
+### 3.2 Ladders
+
+A ladder is an ordered list of rungs; a rung is `{ variant, amount, unit, perSide }`. Index
+from 0.
+
+| Track | Rungs, in order |
+|---|---|
+| `walk` | 5, 8, 10, 12, 15, 18, 20, 25, 30, 35, 40, 45, 50, 60 min (14 rungs) |
+| `push` | wall push-up 5, 8, 12, 15 · incline push-up 5, 8, 12 · knee push-up 5, 8, 12 · push-up 3, 5, 8, 10, 12, 15 (16 rungs) |
+| `legs` | sit-to-stand 5, 8, 12, 15 · squat 8, 12, 15, 20, 25 · split squat 5, 8, 10, 12 per side (13 rungs) |
+| `mobility` | 3, 5, 7, 10, 12, 15, 20 min (7 rungs) |
+| `core` | dead bug 5, 8, 10 per side · plank 15, 20, 30, 40, 50, 60 s · side plank 20, 30, 45 s per side (12 rungs) |
+
+Each variant has a **one-line how-to cue** (e.g. wall push-up: "Hands on the wall at
+shoulder height, body straight, chest to the wall and back"), authored in Phase 1. Mobility
+has a fixed six-stretch routine (cat-cow, hip flexor stretch, hamstring stretch, thoracic
+rotation, calf stretch, child's pose), shown as text with a cue each. The routine is the
+same at every rung; only the minutes change.
+
+### 3.3 Zones
+
+| k | Zone | Length (milli-leagues) | Hold at power ≥ D | Boss | Boss power B | Gold/hour |
+|---|---|---|---|---|---|---|
+| 1 | Hearthfield | 10000 | 0 | Old Boar of the Barley | 55 | 2 |
+| 2 | Brackenwood | 12000 | 50 | The Bracken Wolf | 100 | 4 |
+| 3 | Greystone Hills | 14000 | 90 | Hill Troll | 155 | 6 |
+| 4 | Fenmire Marsh | 16000 | 140 | The Bog Hag | 220 | 8 |
+| 5 | The Sunken Road | 18000 | 200 | Bandit Captain | 310 | 10 |
+| 6 | Ruins of Calder | 20000 | 280 | The Hollow Knight-Captain | 420 | 12 |
+| 7 | Ironpeak Pass | 22000 | 380 | Stone Giant | 550 | 14 |
+| 8 | The Frostspine | 24000 | 500 | Frost Wyrm | 715 | 16 |
+| 9 | Ashen Reach | 26000 | 650 | The Ash Witch | 880 | 18 |
+| 10 | The Dragon's Lair | 30000 | 800 | The Dragon | 1000 | 20 |
+
+### 3.4 Item names
+
+The name depends on the slot and on the track level `L` at the time of the drop:
+
+| Slot | L 1–3 | L 4–6 | L 7–9 | L 10+ |
+|---|---|---|---|---|
+| Boots | Worn Boots | Leather Boots | Ranger's Boots | Windstride Boots |
+| Weapon | Wooden Sword | Iron Sword | Steel Longsword | Dragonbane Blade |
+| Armor | Padded Vest | Leather Jerkin | Mail Shirt | Plate Hauberk |
+| Trinket | Copper Charm | Silver Amulet | Moonstone Amulet | Phoenix Feather |
+| Shield | Plank Shield | Round Shield | Kite Shield | Tower Shield |
+
+Rarity prefix: common → none, rare → "Fine ", epic → "Heroic ".
+
+### 3.5 Village buildings (Phase 5)
+
+Well 50 · Bakery 120 · Smithy 250 · Chapel 400 · Tavern 600 · Watchtower 900 (gold). Each is
+built once and adds a sprite to the village and a two-sentence story card (text authored in
+Phase 5). Buildings are cosmetic and never affect power.
+
+## 4. Database schema (SQLite DDL — normative)
+
+```sql
+CREATE TABLE settings (                      -- exactly one row, id = 1
+  id               INTEGER PRIMARY KEY CHECK (id = 1),
+  hero_name        TEXT NOT NULL,
+  notify_time      TEXT NOT NULL DEFAULT '08:00',   -- local HH:MM
+  weekly_goal      INTEGER NOT NULL DEFAULT 3 CHECK (weekly_goal BETWEEN 1 AND 7),
+  goal_exceed_run  INTEGER NOT NULL DEFAULT 0,      -- consecutive weeks with active_days > goal
+  equipment_owned  TEXT NOT NULL DEFAULT '[]',      -- JSON array of EquipmentId; v1 never writes it
+  next_track_id    TEXT,                            -- rotation head (§5.2); null before placement
+  disclaimer_seen  INTEGER NOT NULL DEFAULT 0,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+
+CREATE TABLE track_state (
+  track_id          TEXT PRIMARY KEY,               -- content id, e.g. 'push'
+  level             INTEGER NOT NULL,               -- L (§6.1)
+  comeback_pending  INTEGER NOT NULL DEFAULT 0,
+  unlocked_at       TEXT NOT NULL,
+  placed_at         TEXT,                           -- null until placement (§5.3)
+  updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE sessions (
+  id                TEXT PRIMARY KEY,
+  local_date        TEXT NOT NULL,                  -- the day it counts for
+  track_id          TEXT NOT NULL,
+  tier              TEXT NOT NULL CHECK (tier IN ('easy','medium','hard')),
+  rung_index        INTEGER NOT NULL,               -- snapshot of the rung done
+  level_at_session  INTEGER NOT NULL,               -- L when the offer was made
+  feel              TEXT NOT NULL CHECK (feel IN ('easy','right','much')),
+  done_at           TEXT NOT NULL                   -- UTC, when it was logged
+);
+CREATE UNIQUE INDEX idx_sessions_day ON sessions(local_date);
+CREATE INDEX idx_sessions_track ON sessions(track_id, done_at);
+
+CREATE TABLE level_changes (
+  id          TEXT PRIMARY KEY,
+  track_id    TEXT NOT NULL,
+  from_level  INTEGER,                              -- null for placement
+  to_level    INTEGER NOT NULL,
+  reason      TEXT NOT NULL CHECK (reason IN
+                ('placement','promote','fast_track','ease_off','comeback','comeback_return')),
+  session_id  TEXT REFERENCES sessions(id),
+  at          TEXT NOT NULL
+);
+
+CREATE TABLE hero (                          -- exactly one row, id = 1
+  id               INTEGER PRIMARY KEY CHECK (id = 1),
+  conditioning     INTEGER NOT NULL DEFAULT 1120,   -- 0..3360 (§7.1)
+  last_session_at  TEXT,                            -- UTC; drives drain (§7.2)
+  zone             INTEGER NOT NULL DEFAULT 1,
+  position         INTEGER NOT NULL DEFAULT 0,      -- milli-leagues into the zone
+  frontier_zone    INTEGER NOT NULL DEFAULT 1,      -- furthest zone ever reached
+  bosses_cleared   INTEGER NOT NULL DEFAULT 0,      -- highest k whose boss is beaten
+  boss_blocked_k   INTEGER,                         -- set while camped at an unbeaten boss
+  gold             INTEGER NOT NULL DEFAULT 0,
+  tokens           INTEGER NOT NULL DEFAULT 0,
+  sim_at           TEXT NOT NULL                    -- UTC; the simulation has run up to here
+);
+
+CREATE TABLE items (                         -- never deleted
+  id          TEXT PRIMARY KEY,
+  slot        TEXT NOT NULL CHECK (slot IN ('boots','weapon','armor','trinket','shield')),
+  name        TEXT NOT NULL,
+  rarity      TEXT NOT NULL CHECK (rarity IN ('common','rare','epic')),
+  power       INTEGER NOT NULL,
+  tempers     INTEGER NOT NULL DEFAULT 0 CHECK (tempers BETWEEN 0 AND 5),
+  source      TEXT NOT NULL CHECK (source IN ('hard','promotion')),
+  session_id  TEXT NOT NULL REFERENCES sessions(id),
+  equipped    INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL
+);
+
+CREATE TABLE journal (
+  id       TEXT PRIMARY KEY,
+  at       TEXT NOT NULL,                           -- simulated time of the event
+  kind     TEXT NOT NULL CHECK (kind IN ('zone_entered','boss_cleared','boss_blocked',
+             'retreat','gold','promotion','ease_off','comeback','item','unlock','chest')),
+  payload  TEXT NOT NULL,                           -- JSON
+  seen     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE weeks (
+  week_start      TEXT PRIMARY KEY,                 -- local Monday, YYYY-MM-DD
+  goal            INTEGER NOT NULL,                 -- the goal in force that week
+  active_days     INTEGER NOT NULL DEFAULT 0,
+  tier_points     INTEGER NOT NULL DEFAULT 0,       -- easy 1, medium 2, hard 3
+  chest_opened_at TEXT
+);
+
+CREATE TABLE village (                       -- Phase 5
+  building_id  TEXT PRIMARY KEY,
+  built_at     TEXT NOT NULL
+);
+```
+
+Sessions, level changes, items, journal entries and weeks are history: **nothing deletes
+them** except Settings → Delete all data. There is no soft delete because v1 has no
+user-facing delete or undo.
+
+## 5. The daily task
+
+### 5.1 Offers (exact)
+
+For a placed track with level `L` and ladder `R`:
+`easy = R[L-1]`, `medium = R[L]`, `hard = R[L+1]`.
+`L` is always clamped to `[1, R.length - 2]`, so all three rungs exist.
+
+Offers are computed, never stored. A session stores the rung it used (`rung_index`) and the
+level at the time (`level_at_session`).
+
+### 5.2 Which track is offered
+
+- **Available tracks** are those that are unlocked, placed and whose `requires` is a subset of
+  `equipment_owned` (always true in v1), taken in rotation order (§3.1).
+- Today's track is `settings.next_track_id`.
+- **Completing the track that was due** sets `next_track_id` to the next available track in
+  rotation order, wrapping around. Completing a swapped track (below) leaves it unchanged.
+- **Swap:** the Today screen has "Do something else today", which lists the other available
+  tracks. Swapping only changes today's offer.
+- A newly unlocked track takes its place in the order once it is placed; the rotation simply
+  reaches it.
+
+### 5.3 Placement
+
+The first time a track becomes available (onboarding for walk/push/legs; an unlock for the
+others), the user answers: **"Which of these could you do today without straining?"**, a list
+of every rung plus "None of these yet". The chosen index `i` gives `L = clamp(i, 1, len-2)`;
+"None" gives `L = 1`. Write `track_state.level`, `placed_at`, and a `level_changes` row with
+reason `placement`. Settings can redo placement for a track (with a confirm dialog); that
+writes another `placement` row and clears `comeback_pending`.
+
+### 5.4 Logging (exact)
+
+1. The Today screen shows three cards (Easy / Medium / Hard) with the rung text and cue.
+   Tapping a card selects it; the choice can change until it's logged.
+2. **"I did it"** records the session: `local_date` is today (or yesterday, §5.5), `done_at`
+   is now.
+3. A sheet asks **"How did that feel?"**: *Too easy* / *About right* / *Too much* (`easy`,
+   `right`, `much`). The session row is written when the user answers. Dismissing the sheet
+   without answering writes nothing.
+4. In one transaction: run the simulation up to now (§7.3), insert the session, apply the
+   rewards (§8), apply the scaling rules (§6), update the week (§9.1), advance the rotation
+   (§5.2), and write journal entries.
+5. Show the reward screen (§11).
+
+**One session per local day**: the unique index enforces it. Once today is logged, Today shows
+the logged session and tomorrow's track.
+
+### 5.5 Logging yesterday
+
+If yesterday has no session, Today offers **"Log yesterday"**, using the same flow with
+`local_date` = yesterday. The offer uses the current levels and today's rotation head. Effects
+apply at `done_at` = now. Nothing earlier than yesterday can be logged.
+
+## 6. Scaling rules (exact)
+
+### 6.1 The window
+
+For a track at level `L`, the **window** is that track's sessions with
+`level_at_session = L` that were logged **after the track's most recent `level_changes`
+row**, most recent first, at most 6. A level change empties the window.
+
+### 6.2 After each session, on that session's track
+
+Evaluate in this order, and stop at the first that fires:
+
+| # | Rule | Fires when | Effect |
+|---|---|---|---|
+| 1 | Fast-track | The 3 most recent sessions in the window are all `hard` with feel `easy` | `L+1`, reason `fast_track` |
+| 2 | Promote | The window has ≥ 4 `hard` sessions, and at most 1 of them has feel `much` | `L+1`, reason `promote` |
+| 3 | Comeback return | `comeback_pending = 1`, and this session is `medium` or `hard` with feel `easy` or `right` | `L+1`, reason `comeback_return` |
+| 4 | Ease off | The window has ≥ 4 `easy` sessions, or ≥ 2 `medium` sessions with feel `much` | `L-1`, reason `ease_off` |
+
+Clamping (§5.1) applies after every rule. **A rule whose clamped result equals the current
+level writes nothing**: no `level_changes` row, so the window doesn't reset. Any level change
+clears `comeback_pending` on that track.
+
+A promotion (rules 1–3) also triggers the promotion item drop (§8.2) and a celebration on the
+reward screen ("Your old Hard is now your Medium"). An ease-off is shown in neutral copy
+("Recalibrated push to fit where you are"), never as a failure.
+
+### 6.3 Floor and ceiling
+
+The floor is rung 1 (so `easy` is rung 0). The ceiling is `len - 2`. At the ceiling, Hard
+sessions still earn their rewards and drops; a promotion simply has no effect.
+
+### 6.4 Comeback
+
+When the app opens or resumes: if a session exists and the newest session's `local_date` is
+**≥ 10 days** before today, and no `comeback` row has been written since that session, then
+every placed track gets `L-1` (clamped) with reason `comeback` and `comeback_pending = 1`.
+Write one `comeback` journal entry ("Welcome back. Your tasks are a little lighter for now.").
+This happens at most once per gap. It never touches conditioning, gear or zones; drain has
+already handled those (§7.2).
+
+## 7. The hero and the idle simulation
+
+### 7.1 Power (exact)
+
+```
+base       = Σ over placed tracks of 10 × L
+G          = Σ over equipped items of (power + tempers)
+c          = hero.conditioning              (integer 0..3360)
+power      = Math.round( base × (100 + G) × (3360 + c) / 672000 )
+```
+
+This is `base × (1 + G/100) × (0.5 + 0.5 × c/3360)`, written so the product is an integer
+before the single division. At zero conditioning the hero has half power; at full, full power.
+Gear multiplies base, so gear alone can't carry the hero.
+
+### 7.2 Conditioning
+
+- **Gain** per session: easy +112, medium +224, hard +336 (that is 1, 2 and 3 thirtieths of
+  the maximum). Cap at 3360. Starting value 1120.
+- **Drain:** no drain until 72 hours after `last_session_at`. After that, −10 per simulated
+  hour (empty after 336 hours, about two weeks), floor 0. Before the first session there is no
+  drain.
+- The hero sheet shows conditioning as a bar and its state: "Fresh — drain starts in N days"
+  during the grace period, "Fading" while draining, or "Empty".
+
+### 7.3 When the simulation runs
+
+`advance(state, until)` runs in **whole simulated hours** from `hero.sim_at`. It steps
+`floor((until − sim_at) / 1 h)` times, and `sim_at` moves forward by exactly that many hours,
+so the remainder carries over to the next run. It is a pure function in `domain` and runs:
+on app start, on `resume`, when the Hero tab opens, and at the start of logging a session
+(§5.4). There is no cap on how many steps it runs.
+
+### 7.4 One step (exact order)
+
+For a step covering simulated hour `[t, t + 1 h)`:
+
+1. **Drain:** if `last_session_at` is set and `t ≥ last_session_at + 72 h`,
+   `c = max(0, c − 10)`.
+2. **Power:** compute `power` (§7.1) with the current `c`.
+3. **Retreat:** if `power < D[zone]`, set `zone` to the highest `j < zone` with
+   `D[j] ≤ power` (zone 1 always qualifies, since D₁ = 0), set `position = 0`, clear
+   `boss_blocked_k`, and write a `retreat` journal entry. Skip steps 4–5 for this hour.
+4. **Travel:** if not camped at a boss, then
+   `speed = 20 × (5 + L_walk)` milli-leagues per hour, ×4 if `zone ≤ bosses_cleared` (a
+   cleared zone). `position += speed`.
+5. **End of zone:** if `position ≥ length[zone]`:
+   - If `zone ≤ bosses_cleared`: when `zone < 10` and `power ≥ D[zone+1]`, move to
+     `zone + 1`, `position = 0`. Otherwise stay, with `position = length[zone]`.
+   - Else (the boss is unbeaten): if `power ≥ B[zone]`, the boss is beaten:
+     `bosses_cleared = zone`, `boss_cleared` journal entry, then when `zone < 10` move to
+     `zone + 1` with `position = 0`. Otherwise camp: `position = length[zone]`, and if
+     `boss_blocked_k ≠ zone`, set it and write one `boss_blocked` entry.
+   - Entering a zone above `frontier_zone` sets `frontier_zone` and writes `zone_entered`.
+6. **Gold:** `gold += goldPerHour[zone]`, every step, including while camped and after a
+   retreat.
+
+When re-checking a camped boss, each step re-runs step 5 with the current power, so the boss
+falls in the first hour that power reaches `B`. After the Dragon (k = 10) is beaten, the hero
+stays in zone 10, the hero sheet says **"Living Legend"**, and gold keeps accruing.
+
+Gold earned in one `advance` call is written as a single `gold` journal entry for the total.
+
+### 7.5 Boss requirement hint
+
+While camped at boss `k`, the Hero tab shows the boss name, `B[k]`, the current power, and:
+
+- "At full conditioning: P", the power at `c = 3360`.
+- "About N promotions away", where `N = ceil((B × 672000 / ((100 + G) × (3360 + c)) − base) / 10)`
+  at current gear and conditioning, floor 1.
+
+## 8. Rewards (exact)
+
+### 8.1 Per session
+
+| Tier | Conditioning | Effort tokens | Tier points (week) | Item |
+|---|---|---|---|---|
+| Easy | +112 | +1 | 1 | — |
+| Medium | +224 | +2 | 2 | — |
+| Hard | +336 | +3 | 3 | one drop (§8.2) |
+
+Also set `last_session_at = done_at`.
+
+### 8.2 Item drops
+
+Randomness comes from an injected `rng(): number` in `[0, 1)`. The app seeds it from the
+session id, so the same session always yields the same drop. Tests inject the values directly.
+
+- **Hard drop**, for the session track's slot, with `L` = the level *at the session*:
+  `r = rng()`; rarity common if `r < 0.70`, rare if `r < 0.95`, else epic.
+  `power = Math.round((2 + L) × m)`, with m = 1.0 / 1.25 / 1.5 by rarity.
+- **Promotion drop** (rules 1–3 in §6.2), for that track's slot, with `L` = the **new** level:
+  roll rarity as above, but at least rare. `power = max(Math.round((2 + L) × m), e + 1)`,
+  where `e` is the equipped item's `power + tempers` in that slot (0 if empty).
+  This is the guaranteed upgrade.
+- A Hard session that also promotes yields **both** drops: Hard drop first, then promotion.
+- The name comes from §3.4, using the same `L`.
+- **Auto-equip:** a new item is equipped if its `power + tempers` is strictly greater than
+  the equipped item's (or the slot is empty). The previously equipped item stays in the
+  inventory. The user can also equip any owned item by hand from the Hero tab.
+
+### 8.3 Tempering
+
+Tempering spends effort tokens to give an item +1 power. Cost: `3 × (tempers + 1)` tokens,
+so 3, 6, 9, 12, 15. Maximum 5 tempers. **Gold can never pay for it.** Tokens come only from
+sessions and week chests.
+
+## 9. Weeks, goals and unlocks
+
+### 9.1 Weekly goal
+
+- A **week** is Monday–Sunday by local date. Its `weeks` row is created on first need, with
+  `goal` = the current `settings.weekly_goal`.
+- Each session adds 1 to `active_days` and its tier points to `tier_points`, in the week of its
+  `local_date`.
+- **Week chest:** when the app opens in a later week, each earlier week with
+  `active_days ≥ goal` and no `chest_opened_at` is presented as a chest. Opening it grants
+  tokens = `tier_points` and gold = `50 × goal`, and stamps `chest_opened_at`. A week that
+  missed its goal shows nothing; there's no "missed" message.
+
+### 9.2 Goal offer
+
+At each week rollover, if the finished week had `active_days > goal`, increment
+`goal_exceed_run`; otherwise reset it to 0. When it reaches 4, offer
+"You've beaten your goal four weeks running. Raise it to N+1?". Accept sets
+`weekly_goal + 1` (max 7); either answer resets `goal_exceed_run` to 0. The goal can also be
+changed in Settings at any time.
+
+### 9.3 Unlocks
+
+`weeksPlayed` = the number of finished weeks with `active_days ≥ 1`. Unplayed weeks don't
+count, so a lapse never burns content.
+
+- `weeksPlayed ≥ 2` unlocks **mobility**, and `≥ 4` unlocks **core**: insert `track_state`
+  (unplaced), write an `unlock` journal entry, and prompt placement on Today.
+- Each unlock adds a stat and an empty gear slot to the hero sheet.
+
+## 10. Notifications
+
+- One local notification per day at `notify_time`, text:
+  `"Today: <track>. Easy <rung> · Medium <rung> · Hard <rung>"`.
+- Schedule the next 7 days on app start, on resume and after each session, cancelling
+  previously scheduled ones first, so the text reflects current levels.
+- Skip today's notification if today is already logged.
+- No other notifications, ever: the hero, bosses, drain and chests never notify.
+
+## 11. Screens (Ionic tabs; v1 complete list)
+
+Tab bar: **Today · Hero · Progress · Settings**. No other top-level navigation.
+
+**First run** — a one-time note: "Living Legend is a game, not medical advice. Start easy,
+and stop if anything hurts. If you have a health condition, check with a doctor first."
+(sets `disclaimer_seen`). Then: hero name, reminder time, and placement for walk, push and
+legs (§5.3).
+
+**Today** — today's track name and the three tier cards (§5.1) with cues; "Do something else
+today" (§5.2); "Log yesterday" when it applies (§5.5); "I did it" → feel sheet → reward
+screen. Pending placements (§9.3) and chests (§9.1) appear here as cards. Once today is
+logged, Today shows what was done and "Tomorrow: <track>".
+
+**Reward screen** (modal, after logging) — conditioning gained (the bar animates), tokens
+gained, any item drop as a reveal card, a promotion celebration if one happened, then
+**"While you were away"**: the unseen journal entries since the last view, newest last, plus
+total gold. Closing it marks them seen.
+
+**Hero** — the hero canvas (§12); power with its breakdown (base, gear ×, conditioning ×);
+the conditioning bar and its state (§7.2); stats per track (L and stat name); equipment slots,
+each tappable to see the owned items for that slot, equip, and temper (§8.3); the zone road
+(10 zones: cleared ✓, current, frontier, locked) with the boss hint (§7.5) when camped; the
+journal. A **Village** segment appears in Phase 5.
+
+**Progress** — per track: today's Easy/Medium/Hard, the ladder with the current level
+marked, and the **progress mirror**: one sentence comparing the current offers with the
+offers from about 8 weeks ago (or since placement, if shorter), for example "8 weeks ago your
+Hard walk was 12 min. Today's Easy is 15." Then the track's level history from
+`level_changes` and the recent weeks (active days against goal).
+
+**Settings** — hero name; reminder time; weekly goal (1–7); redo placement per track (confirm
+dialog); export data (share a JSON dump of all tables); delete all data (typed confirmation
+"DELETE"). Nothing else.
+
+**Empty states** — every list names the action that fills it (for example, the journal before
+any session: "Log your first task and your hero sets out").
+
+## 12. The hero canvas
+
+One Angular component wrapping a `<canvas>`. It draws a flat backdrop colour per zone, the
+road as a horizontal line, the hero at `position / length` along it, the boss at the end,
+and a ✓ over the boss if beaten. Placeholder art (simple shapes or a free pixel sprite set
+with a compatible licence, recorded in `DECISIONS.md`) is acceptable for all of v1. It is
+redrawn on state change only; no animation loop is required.
+
+## 13. Build phases and acceptance criteria
+
+**Phase 0 — Scaffold.** Extract `libs/shared/sqlite` and repoint Meal Planner (§2); create
+the app and the `content`, `domain`, `data` libs; schema §4 with the migration runner; tab
+shell renders on web; a Capacitor Android build runs. ✓ when: `npm run check` is green,
+Meal Planner's tests included, and the app boots with empty tabs.
+
+**Phase 1 — The daily loop.** Content §3.1–3.2; first run and placement; offers, rotation,
+swap and logging (§5); the scaling rules (§6); Progress tab. ✓ when: T1, T2 and T3 pass, and
+a simulated two weeks of logging on the web build promotes and eases off as the rules say.
+
+**Phase 2 — The hero.** Power and conditioning (§7.1–7.2); `advance` (§7.3–7.4); zones §3.3;
+journal; Hero tab with the canvas, the zone road and the boss hint; the reward screen's
+"While you were away". ✓ when: T4–T8 pass, and a 30-day `advance` runs in under 50 ms on a
+mid-range phone.
+
+**Phase 3 — Gear.** Drops, auto-equip, manual equip and tempering (§8.2–8.3); item names
+§3.4. ✓ when: T9 passes, and items persist across app restarts.
+
+**Phase 4 — Weeks and reminders.** Weeks, chests, goal offer and unlocks (§9);
+notifications (§10). ✓ when: T10 and T11 pass, and the reminder fires on a real device.
+
+**Phase 5 — Village and polish.** Village §3.5; export and delete-all; empty states; the
+promotion celebration; the PWA build on the Playtest Hub for a phone playtest. ✓ when: a full
+loop (place → log Hard → promotion → drop → hero advances → boss falls) works on a device.
+
+## 14. Hard prohibitions
+
+1. **No LLM or AI-service calls**, not optional, not behind a flag.
+2. **No network at all**: no backend, accounts, analytics, telemetry, ads or crash
+   reporting that leaves the device.
+3. **No health-data integrations or sensors** (Health Connect, HealthKit, step counters,
+   GPS). Entry is manual.
+4. **Nothing raises power except exercise.** No in-app purchases, no energy timers, loot
+   boxes or paid boosts. Gold never buys power or tokens; idle play never drops items.
+5. **Never take earned things away.** Items, cleared bosses, journal and history are
+   permanent. Only conditioning drains; only §6 changes levels.
+6. **No streak counter and no guilt copy.** Nothing says "you missed", "streak lost" or
+   similar. Ease-offs and comebacks are worded neutrally.
+7. **One notification a day, at most.** The game never notifies on its own account.
+8. **One session per day; no backfill beyond yesterday.**
+9. **No medical claims** beyond the first-run note (§11).
+10. **No features beyond this spec.** §16 is future.
+
+## 15. Required golden tests (unit tests in `domain`)
+
+**T1 — Offers.** Walk at `L = 3` → easy 10, medium 12, hard 15. Walk at `L = 12` (ceiling)
+→ 45, 50, 60. Placement on walk choosing index 0 → `L = 1`; choosing index 13 → `L = 12`;
+"None" → `L = 1`.
+
+**T2 — Scaling.** Push at `L = 3`, a fresh window each case, sessions oldest first
+(tier/feel):
+
+| Case | Sessions | Expected |
+|---|---|---|
+| a | H/right, H/right, M/right, H/much, H/right | promote to 4 after the 5th, not before |
+| b | H/easy, H/easy, H/easy | fast-track to 4 after the 3rd |
+| c | E/right, E/right, M/right, E/right, E/right | ease off to 2 after the 5th |
+| d | M/much, E/right, M/much | ease off to 2 after the 3rd |
+| e | H/right, H/right, H/right, H/much, H/much | promote to 4 after the 4th; the 5th (at L 4, fresh window) changes nothing; final L 4 |
+| f | At L 1: E/right ×4 | stays 1; no `level_changes` row |
+| g | 3 H/much, then 1 H/right | no promotion (3 `much` among 4 Hard) |
+
+**T3 — Comeback and rotation.** The newest session is on 2026-01-01; today 2026-01-10 → no
+comeback (9 days). Today 2026-01-11 → every placed track −1, pending set, one journal
+entry; a second app open the same day does nothing more. Next push session M/right →
+`comeback_return`, +1. Rotation with walk, push and legs available and the head on legs:
+completing legs → head walk; completing a swapped push → head stays.
+
+**T4 — Power.** Walk L4, push L3, legs L2 (base 90); equipped items 6 and 5 (G = 11);
+c = 1680 → power 75. Same with c = 0 → 50. Same with c = 3360 → 100.
+
+**T5 — Drain.** `last_session_at` = 2026-03-01T12:00Z, c = 3360, `sim_at` the same instant.
+After 72 steps: 3360. After 240 steps: 1680. After 408 steps: 0. After 500 steps: 0.
+
+**T6 — Travel and first boss.** Zone 1, position 0, nothing cleared, walk L2 (speed 140).
+After 71 steps: position 9940. After 72 steps with power 40: camped (position 10000,
+`boss_blocked_k` = 1, one `boss_blocked` entry). After 72 steps with power 60: boss cleared,
+zone 2, position 0, `frontier_zone` 2.
+
+**T7 — Retreat and retaking.** (Tests reach a given power by setting levels and conditioning,
+or by injecting the power function into `advance`.) Zone 4, position 5000,
+`bosses_cleared` = 3, walk L2. A step with power 100 → zone 3, position 0, one `retreat` entry. Then power 150: zone 3 is cleared
+(speed 560); after 25 more steps the hero is in zone 4 at position 0.
+
+**T8 — Gold.** 10 steps in zone 3 → +60 gold, written as a single `gold` entry.
+
+**T9 — Drops.** Hard push session at L3 with rng 0.80 → rare, power `round(5 × 1.25)` = 6,
+name "Fine Wooden Sword". A promotion to L4 with rng 0.10 → at least rare: power
+`round(6 × 1.25)` = 8, "Fine Iron Sword". The same promotion with an equipped weapon of power
+8 + 1 temper (e = 9) → power 10. Auto-equip: the new item replaces a weaker one; with equal
+power it doesn't.
+
+**T10 — Week chest and goal.** Goal 3; a week with E, H, M sessions → `active_days` 3,
+`tier_points` 6; chest grants 6 tokens and 150 gold. Four consecutive weeks with
+`active_days` 4 against goal 3 → offer after the 4th; declining resets the run.
+
+**T11 — Unlocks.** Played weeks: W1 (2 sessions), W2 (0), W3 (1) → after W3, `weeksPlayed`
+is 2 and mobility unlocks; core does not.
+
+## 16. Explicitly future (do not build, but do not preclude)
+
+- **Equipment setting.** The user lists what they own (dumbbells, a pull-up bar, a resistance
+  band…). §5.2 already filters by `requires ⊆ equipment_owned`, and `settings.equipment_owned`
+  exists. The feature adds the Settings screen, equipment-only tracks (for example `pull`,
+  with its own stat and slot) and equipment rungs within existing ladders. Rungs that need
+  missing equipment are skipped when building offers.
+- Health Connect / HealthKit step import for the walk track.
+- iOS.
+- Separate combat roles per stat (Stamina speed is the only one in v1).
+- Gear sets and set bonuses; regions beyond the Dragon's Lair.
+- Multiple sessions per day; a planned-rest-day calendar.
+- Social, sharing, cloud backup.
