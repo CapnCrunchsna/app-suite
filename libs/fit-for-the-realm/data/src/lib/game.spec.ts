@@ -1,5 +1,6 @@
 import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
-import { DayAlreadyLoggedError, GameRepo } from './game.js';
+import { hardDrop, heroPower, seededRng } from '@metrum/fit-for-the-realm-domain';
+import { CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
 import { migrate } from './migrations.js';
 
 async function setUp(placements = { walk: 3, push: 3, legs: 3 }) {
@@ -59,9 +60,13 @@ describe('GameRepo — reset progress (§11 Settings)', () => {
     await game.catchUp();
     expect((await game.tracks()).find((t) => t.trackId === 'walk')?.level).toBe(4);
     expect((await game.hero())?.gold).toBeGreaterThan(0);
+    // Four Hard sessions and a promotion: five boots.
+    expect(await game.items()).toHaveLength(5);
 
     await game.resetProgress();
 
+    expect(await game.items()).toEqual([]);
+    expect(await game.gear()).toBe(0);
     expect(await game.settings()).toMatchObject({ heroName: 'Aldric', notifyTime: '07:30', weeklyGoal: 5, nextTrackId: 'walk' });
     const levels = Object.fromEntries((await game.tracks()).map((t) => [t.trackId, t.level]));
     expect(levels).toEqual({ walk: 3, push: 6, legs: 3 });
@@ -168,9 +173,9 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
     expect((await game.journal()).map((e) => e.kind)[0]).toBe('gold');
   });
 
-  it('sums equipped gear as power + tempers (fixture rows until Phase 3 drops items)', async () => {
+  it('sums equipped gear as power + tempers', async () => {
     const { db, game } = await setUp();
-    const { session } = await game.logSession({ localDate: day(1), trackId: 'push', tier: 'hard', feel: 'right' });
+    const { session } = await game.logSession({ localDate: day(1), trackId: 'push', tier: 'medium', feel: 'right' });
     const item = (id: string, power: number, tempers: number, equipped: number) =>
       db.run(
         `INSERT INTO items (id, slot, name, rarity, power, tempers, source, session_id, equipped, created_at)
@@ -181,6 +186,111 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
     await item('b', 4, 1, 1);
     await item('c', 9, 0, 0);
     expect(await game.gear()).toBe(11);
+  });
+});
+
+describe('GameRepo — gear (§8.2–8.3)', () => {
+  it('a Hard session drops for its slot at the session level, seeded by the session id, and auto-equips into an empty slot', async () => {
+    const { db, clock, game } = await setUp();
+    const r = await game.logSession({ localDate: day(1), trackId: 'push', tier: 'hard', feel: 'right' });
+    const expected = hardDrop('push', 3, seededRng(r.session.id));
+    expect(r.drops).toHaveLength(1);
+    expect(r.drops[0].previous).toBeNull();
+    expect(r.drops[0].item).toMatchObject({ ...expected, slot: 'weapon', tempers: 0, sessionId: r.session.id, equipped: true });
+    expect(await game.gear()).toBe(expected.power);
+    // Base 90 at c 1456: without the drop, then with it.
+    expect(r.power).toEqual({ withoutDrops: heroPower(90, 0, 1456), after: heroPower(90, expected.power, 1456) });
+    expect((await game.journal()).find((e) => e.kind === 'item')?.payload).toMatchObject({ name: expected.name, equipped: true });
+    expect(await game.unseenJournal('item')).toEqual([]);
+
+    // Items persist: a new repository over the same database (an app restart) reads them.
+    expect(await new GameRepo(db, clock).items()).toEqual(await game.items());
+  });
+
+  it('Easy and Medium drop nothing', async () => {
+    const { game } = await setUp();
+    expect((await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'easy', feel: 'right' })).drops).toEqual([]);
+    expect((await game.logSession({ localDate: day(2), trackId: 'push', tier: 'medium', feel: 'right' })).drops).toEqual([]);
+    expect(await game.items()).toEqual([]);
+  });
+
+  it('a Hard that promotes drops twice, Hard first, and the promotion drop is the guaranteed upgrade', async () => {
+    const { game } = await setUp();
+    let r = null;
+    for (let i = 1; i <= 4; i++) r = await game.logSession({ localDate: day(i), trackId: 'push', tier: 'hard', feel: 'right' });
+    expect(r?.change).toEqual({ from: 3, to: 4, reason: 'promote' });
+    const [hard, promo] = r?.drops ?? [];
+    expect(hard.item.source).toBe('hard');
+    expect(promo.item).toMatchObject({ source: 'promotion', slot: 'weapon', equipped: true });
+    expect(promo.item.rarity).not.toBe('common');
+    expect(promo.item.name).toMatch(/Iron Sword$/);
+    // It beats whatever the slot held after the Hard drop.
+    const before = promo.previous;
+    expect(before).not.toBeNull();
+    expect(promo.item.power).toBeGreaterThan((before?.power ?? 0) + (before?.tempers ?? 0));
+
+    const items = await game.items();
+    expect(items).toHaveLength(5);
+    expect(items.filter((i) => i.equipped).map((i) => i.id)).toEqual([promo.item.id]);
+  });
+
+  it('a comeback return drops the promotion item too (§8.2: rules 1–3)', async () => {
+    const { game } = await setUp();
+    await game.logSession({ localDate: '2026-01-01', trackId: 'walk', tier: 'medium', feel: 'right' });
+    await game.applyComeback('2026-01-11');
+    const r = await game.logSession({ localDate: '2026-01-11', trackId: 'legs', tier: 'medium', feel: 'right' });
+    expect(r.change?.reason).toBe('comeback_return');
+    expect(r.drops.map((d) => [d.item.source, d.item.slot, d.item.equipped])).toEqual([['promotion', 'armor', true]]);
+  });
+
+  it('auto-equip keeps a stronger item on, and equipping by hand swaps', async () => {
+    const { db, game } = await setUp();
+    const first = (await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'hard', feel: 'right' })).drops[0].item;
+    await db.run('UPDATE items SET power = 50 WHERE id = ?', [first.id]);
+    const second = (await game.logSession({ localDate: day(2), trackId: 'walk', tier: 'hard', feel: 'right' })).drops[0];
+    expect(second.item.equipped).toBe(false);
+    expect(second.previous?.id).toBe(first.id);
+    expect(await game.gear()).toBe(50);
+
+    await game.equip(second.item.id);
+    expect((await game.items()).map((i) => [i.id, i.equipped])).toEqual([
+      [first.id, false],
+      [second.item.id, true],
+    ]);
+    expect(await game.gear()).toBe(second.item.power);
+  });
+
+  it('equipping and tempering run the simulation up to now first, on the old gear', async () => {
+    const { clock, game } = await setUp();
+    const { item } = (await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'hard', feel: 'right' })).drops[0];
+    clock.tick(5 * 3600);
+    await game.equip(item.id);
+    expect((await game.catchUp()).steps).toBe(0);
+    clock.tick(3 * 3600);
+    await game.temper(item.id);
+    expect((await game.catchUp()).steps).toBe(0);
+  });
+
+  it('tempers for 3, 6, 9, 12, 15 tokens, five times at most, and only tokens pay', async () => {
+    const { db, game } = await setUp();
+    const { item } = (await game.logSession({ localDate: day(1), trackId: 'push', tier: 'hard', feel: 'right' })).drops[0];
+    await db.run('UPDATE hero SET tokens = 50, gold = 1000 WHERE id = 1');
+    const spent = [];
+    for (let i = 0; i < 5; i++) spent.push(50 - (await game.temper(item.id)).tokens);
+    expect(spent).toEqual([3, 9, 18, 30, 45]);
+    await expect(game.temper(item.id)).rejects.toBeInstanceOf(CannotTemperError);
+    expect((await game.items())[0].tempers).toBe(5);
+    expect(await game.gear()).toBe(item.power + 5);
+    expect(await game.hero()).toMatchObject({ tokens: 5, gold: 1000 });
+  });
+
+  it('refuses a temper the tokens do not cover, and changes nothing', async () => {
+    const { db, game } = await setUp();
+    const { item } = (await game.logSession({ localDate: day(1), trackId: 'push', tier: 'hard', feel: 'right' })).drops[0];
+    await db.run('UPDATE hero SET tokens = 2 WHERE id = 1');
+    await expect(game.temper(item.id)).rejects.toBeInstanceOf(CannotTemperError);
+    expect((await game.items())[0].tempers).toBe(0);
+    expect((await game.hero())?.tokens).toBe(2);
   });
 });
 

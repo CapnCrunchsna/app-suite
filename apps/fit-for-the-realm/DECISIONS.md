@@ -244,3 +244,69 @@ build's option, not from a session in floors view.
   remembered road point (`ffr.roadSeen`) is cleared with it; the playtest day offset is not.
 - **The reward screen's 3/5 is left to Phase 3**, whose item drop is the reveal §11 already
   puts there.
+
+## Phase 3 — gear (2026-12-11)
+
+### Rules and data
+
+- **The rules are `domain/src/lib/gear.ts`**: `hardDrop`, `promotionDrop`, `rollRarity`,
+  `itemName`, `autoEquips`, `temperCost`. §3.4's names are `ITEM_NAMES` in `content`, with
+  `RARITY_PREFIX` and the `Slot` and `Rarity` types.
+- **The seeded rng is FNV-1a over the session id driving mulberry32** (`seededRng`, in
+  `domain` since it is pure). One stream per session: the Hard drop takes the first roll and
+  the promotion drop the next, so a Medium comeback return's promotion drop takes the first.
+- **The promotion drop's `e` is read after the Hard drop's auto-equip.** §8.2 orders the
+  drops (Hard first) and calls the promotion drop "the guaranteed upgrade"; reading `e`
+  before would let a strong Hard drop leave the promotion item unequipped. Spec §8.2 says so
+  now.
+- **A comeback return gets the promotion drop too**: §8.2 says rules 1–3, and rule 3 is the
+  comeback return.
+- **Drops join `logSession`'s transaction after the scaling rules**, since the promotion drop
+  needs the new level. `LogResult` now carries `drops` (each with the item it
+  was compared against) and `power` (the hero's power after the session without and with the
+  drops, at the same levels and conditioning) for the reveal.
+- **Each drop writes an `item` journal entry marked seen.** The Hero tab's journal keeps the
+  history ("Found a Fine Wooden Sword (power 6), equipped."); the reward screen reveals the
+  drop itself, so "While you were away" doesn't list it a second time.
+- **Equipping and tempering run the simulation up to now first**, in the same transaction.
+  Otherwise the next catch-up would apply the new gear to hours before the change, which is
+  power exercise didn't earn (§14.4). Spec §8.3 says so now.
+- **Any owned item can be tempered**, equipped or not; tempering never auto-equips (only a
+  new drop does, §8.2). There is no unequip: §8.2 only lets the player equip another item.
+- **A refused temper is `CannotTemperError`** (maxed, or too few tokens) and changes nothing;
+  the Hero tab disables the button in both cases, so it only shows on a race.
+
+### Screens
+
+- **The drop is a face-down card that flips when tapped** (650 ms 3D flip, then a glow in the
+  rarity's colour: grey common, blue rare, purple epic). The back pulses amber and says what
+  dropped it ("Your Hard push dropped something", or "A level-up reward"); the face shows the
+  slot glyph, rarity, name, power and the verdict ("Equipped, in place of Worn Boots (3)" or
+  "In your pack: your Iron Sword (8) is stronger"). Once every card is open, "Hero power
+  60 → 63" shows what the gear did. It sits right under the headline, above the conditioning
+  bar, since it is the screen's news. Reduced motion turns the flip and glows off. Onward
+  isn't blocked by an unopened card; the item is already owned.
+- **Slot glyphs are emoji** (🥾 🗡️ 🧥 📿 🛡️), Phase 2's placeholder-art rule applied to
+  items; Phase 5's polish can replace them.
+- **The Hero tab's Equipment card lists one slot per placed track** (§9.3's unlock adds an
+  empty slot), showing the equipped item and its power ("6 + 2" with tempers). Tapping a slot
+  opens its owned items in place, strongest first, each with Equip and "Temper +1 · N tokens".
+  An empty slot says what fills it ("a Hard push task drops one"). The card's subtitle gives
+  the gear power `G`, and the power breakdown's gear factor follows it.
+- **The Hero tab's note on gold and tokens** now says tokens temper gear and gold waits for
+  the village.
+
+### Verified
+
+- **T9 passes**, with data tests for the Hard drop (seeded by the session id, auto-equipped
+  into an empty slot), no drop on Easy or Medium, the double drop on a promotion, the comeback
+  return's drop, auto-equip against a stronger item, equipping by hand, tempering's costs and
+  limits, the catch-up before equip and temper, items read by a fresh repository, and Reset
+  progress clearing items.
+- **On the web build (2026-12-11)**, at 375×812 in playtest mode, on a Phase 2 playtest
+  database: a Hard walk dropped Leather Boots (power 6) on a face-down card that flipped to
+  "Equipped" and "Hero power 86 → 91"; the Hero tab showed gear ×1.06 and the boots slot,
+  and a temper for 3 tokens made it "6 + 1" with the next temper (6) disabled at 0 tokens;
+  both survived a page reload. Three Hard legs days rated *Too easy* gave a common Leather
+  Jerkin "just as strong" left in the pack, then a fast-track with two cards: a common jerkin
+  and a Fine Leather Jerkin (power 9, equipped in place of the first). No console errors.

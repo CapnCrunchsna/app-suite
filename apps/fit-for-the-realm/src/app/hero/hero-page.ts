@@ -1,9 +1,8 @@
 /**
  * The Hero tab (spec §11): the canvas (§12), power with its breakdown, the conditioning
- * bar and its state (§7.2), stats per track, the zone road with the boss hint (§7.5), and
- * the journal. Opening the tab runs the simulation up to now (§7.3).
- *
- * Equipment slots join this page with Phase 3's gear.
+ * bar and its state (§7.2), stats per track, the equipment slots with equip and temper
+ * (§8.2–8.3), the road with the boss hint (§7.5), and the journal. Opening the tab runs the
+ * simulation up to now (§7.3).
  */
 
 import { DecimalPipe } from '@angular/common';
@@ -19,20 +18,24 @@ import { IonHeader } from '@ionic/angular/ion-header';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
-import { LEGEND_TITLE, ROTATION_ORDER, TRACKS, ZONES, type Zone } from '@metrum/fit-for-the-realm-content';
-import type { Hero } from '@metrum/fit-for-the-realm-data';
+import { IonButton } from '@ionic/angular/ion-button';
+import { LEGEND_TITLE, ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type Slot, type Zone } from '@metrum/fit-for-the-realm-content';
+import type { GameRepo, Hero, Item } from '@metrum/fit-for-the-realm-data';
 import {
   basePower,
   bossHint,
   CONDITIONING_MAX,
   conditioningState,
+  effectivePower,
   floorOf,
   powerBreakdown,
+  temperCost,
   type BossHint,
   type PowerBreakdown,
 } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { appClock } from '../platform/playtest';
+import { powerText, RARITY_NAMES, SLOT_GLYPHS } from '../shared/gear-text';
 import { journalText, journalWhen } from '../shared/journal-text';
 import { HeroCanvas } from './hero-canvas';
 
@@ -42,6 +45,14 @@ interface RoadStop {
   readonly zone: Zone;
   readonly mark: RoadMark;
   readonly cleared: boolean;
+}
+
+interface SlotView {
+  readonly slot: Slot;
+  readonly track: string;
+  readonly equipped: Item | null;
+  /** Every owned item for the slot, strongest first. */
+  readonly items: readonly Item[];
 }
 
 interface View {
@@ -55,6 +66,9 @@ interface View {
   readonly conditioningText: string;
   readonly hint: (BossHint & { readonly boss: string; readonly bossPower: number }) | null;
   readonly stats: readonly { readonly id: string; readonly stat: string; readonly track: string; readonly level: number }[];
+  /** `G` (§7.1). */
+  readonly gear: number;
+  readonly slots: readonly SlotView[];
   readonly road: readonly RoadStop[];
   /** Set while the hero waits at the end of a cleared zone for power to hold the next. */
   readonly waitingFor: Zone | null;
@@ -78,6 +92,7 @@ interface View {
     IonCardTitle,
     IonCardSubtitle,
     IonCardContent,
+    IonButton,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -140,7 +155,62 @@ interface View {
               }
             </ul>
             <p class="purse">{{ v.hero.gold }} gold · {{ v.hero.tokens }} effort {{ v.hero.tokens === 1 ? 'token' : 'tokens' }}</p>
-            <p class="later">Gold will build your village, and effort tokens temper your gear, in later builds.</p>
+            <p class="later">Effort tokens temper your gear. Gold will build your village in a later build.</p>
+          </ion-card-content>
+        </ion-card>
+
+        <ion-card class="gear">
+          <ion-card-header>
+            <ion-card-subtitle>Equipment · gear power {{ v.gear }}</ion-card-subtitle>
+          </ion-card-header>
+          <ion-card-content>
+            <ul class="slots">
+              @for (s of v.slots; track s.slot) {
+                <li [class.open]="openSlot() === s.slot">
+                  <button type="button" class="slot" [attr.aria-expanded]="openSlot() === s.slot" (click)="toggle(s.slot)">
+                    <span class="glyph" aria-hidden="true">{{ glyphs[s.slot] }}</span>
+                    <span class="what">
+                      <small>{{ slotNames[s.slot] }} · {{ s.track }}</small>
+                      @if (s.equipped; as e) {
+                        <span class="item-name" [attr.data-rarity]="e.rarity">{{ e.name }}</span>
+                      } @else {
+                        <span class="none">Empty: a Hard {{ s.track.toLowerCase() }} task drops one</span>
+                      }
+                    </span>
+                    <span class="pow">{{ s.equipped ? powerText(s.equipped) : '' }}</span>
+                  </button>
+                  @if (openSlot() === s.slot) {
+                    <ul class="owned">
+                      @for (i of s.items; track i.id) {
+                        <li>
+                          <span class="item-name" [attr.data-rarity]="i.rarity">{{ i.name }}</span>
+                          <small>{{ rarities[i.rarity] }} · power {{ powerText(i) }}{{ i.tempers ? ' (tempered ' + i.tempers + '/5)' : '' }}</small>
+                          <span class="acts">
+                            @if (i.equipped) {
+                              <span class="on">Equipped</span>
+                            } @else {
+                              <ion-button size="small" fill="outline" [disabled]="busy()" (click)="equip(i.id)">Equip</ion-button>
+                            }
+                            @if (temperCost(i.tempers); as cost) {
+                              <ion-button size="small" fill="clear" [disabled]="busy() || v.hero.tokens < cost" (click)="temper(i.id)">
+                                Temper +1 · {{ cost }} tokens
+                              </ion-button>
+                            } @else {
+                              <span class="maxed">Fully tempered</span>
+                            }
+                          </span>
+                        </li>
+                      } @empty {
+                        <li class="none">Log a Hard {{ s.track.toLowerCase() }} task to find your first {{ slotNames[s.slot].toLowerCase() }}.</li>
+                      }
+                    </ul>
+                  }
+                </li>
+              }
+            </ul>
+            @if (gearError(); as e) {
+              <p class="gear-error" role="alert">{{ e }}</p>
+            }
           </ion-card-content>
         </ion-card>
 
@@ -207,6 +277,25 @@ interface View {
     .journal .empty { color: var(--ion-color-medium); border: 0; }
     .hint ion-card-title { color: var(--ion-color-primary); }
     .hint p { margin: 0 0 4px; }
+    .slots, .owned { list-style: none; padding: 0; margin: 0; }
+    .slots > li { border-bottom: 1px solid var(--ion-color-light); }
+    .slots > li:last-child { border-bottom: 0; }
+    .slot { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 2em 1fr auto; gap: 8px; align-items: center; padding: 8px 0; cursor: pointer; }
+    .slot:focus-visible { outline: 2px solid var(--ion-color-primary); }
+    .slot .glyph { font-size: 1.5rem; text-align: center; }
+    .slot .what { display: flex; flex-direction: column; min-width: 0; }
+    .slot small, .owned small { color: var(--ion-color-medium); font-size: 0.78rem; }
+    .slot .pow { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ion-text-color); }
+    .item-name { font-weight: 600; color: var(--ion-text-color); }
+    .item-name[data-rarity='rare'] { color: #2f7de1; }
+    .item-name[data-rarity='epic'] { color: #a04de0; }
+    .none { color: var(--ion-color-medium); font-size: 0.9rem; }
+    .owned { padding: 0 0 8px 2.5em; }
+    .owned li { display: flex; flex-direction: column; padding: 6px 0; border-top: 1px dashed var(--ion-color-light); }
+    .owned .acts { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+    .owned .on { color: var(--ion-color-success); font-weight: 600; font-size: 0.85rem; margin-right: 8px; }
+    .owned .maxed { color: var(--ion-color-medium); font-size: 0.85rem; }
+    .gear-error { color: var(--ion-color-danger); margin: 8px 0 0; }
   `,
 })
 export class HeroPage implements ViewWillEnter {
@@ -216,8 +305,43 @@ export class HeroPage implements ViewWillEnter {
   protected readonly legendTitle = LEGEND_TITLE;
   protected readonly max = CONDITIONING_MAX;
 
+  protected readonly glyphs = SLOT_GLYPHS;
+  protected readonly rarities = RARITY_NAMES;
+  protected readonly slotNames = SLOT_NAMES;
+  protected readonly powerText = powerText;
+  protected readonly temperCost = temperCost;
+  protected readonly openSlot = signal<Slot | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly gearError = signal<string | null>(null);
+
   ionViewWillEnter(): void {
     void this.load();
+  }
+
+  protected toggle(slot: Slot): void {
+    this.openSlot.update((s) => (s === slot ? null : slot));
+  }
+
+  protected equip(itemId: string): Promise<void> {
+    return this.gearAction((game) => game.equip(itemId));
+  }
+
+  protected temper(itemId: string): Promise<void> {
+    return this.gearAction((game) => game.temper(itemId));
+  }
+
+  private async gearAction(act: (game: GameRepo) => Promise<unknown>): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      await act(await this.store.ready());
+      this.gearError.set(null);
+    } catch (error) {
+      this.gearError.set(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.busy.set(false);
+    }
+    await this.load();
   }
 
   protected markIcon(mark: RoadMark): string {
@@ -234,7 +358,14 @@ export class HeroPage implements ViewWillEnter {
       // §7.3: the Hero tab opening is one of the points the simulation runs.
       await this.store.catchUp();
       const game = await this.store.ready();
-      const [settings, hero, tracks, gear, journal] = await Promise.all([game.settings(), game.hero(), game.tracks(), game.gear(), game.journal()]);
+      const [settings, hero, tracks, gear, journal, items] = await Promise.all([
+        game.settings(),
+        game.hero(),
+        game.tracks(),
+        game.gear(),
+        game.journal(),
+        game.items(),
+      ]);
       if (!settings || !hero) {
         this.view.set(null);
         this.failure.set('Finish first run to meet your hero.');
@@ -257,6 +388,13 @@ export class HeroPage implements ViewWillEnter {
         stats: ROTATION_ORDER.flatMap((id) => {
           const t = placed.find((p) => p.trackId === id);
           return t ? [{ id, stat: TRACKS[id].stat, track: TRACKS[id].name, level: t.level }] : [];
+        }),
+        gear,
+        // One slot per placed track (§9.3: an unlock adds an empty slot); strongest first.
+        slots: ROTATION_ORDER.filter((id) => placed.some((p) => p.trackId === id)).map((id) => {
+          const slot = TRACKS[id].slot;
+          const owned = items.filter((i) => i.slot === slot).sort((a, b) => effectivePower(b) - effectivePower(a));
+          return { slot, track: TRACKS[id].name, equipped: owned.find((i) => i.equipped) ?? null, items: owned };
         }),
         road: ZONES.map((z) => ({ zone: z, mark: roadMark(z.k, hero), cleared: z.k <= hero.bossesCleared })),
         floor: floorOf(hero.zone, hero.position),

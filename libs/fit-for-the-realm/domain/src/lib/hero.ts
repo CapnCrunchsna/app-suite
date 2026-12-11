@@ -14,7 +14,7 @@ export const DRAIN_PER_HOUR = 10;
 export const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** §8.1, without the item drop (Phase 3) and the week's tier points (Phase 4). */
+/** §8.1, without the item drop (`gear.ts`) and the week's tier points (Phase 4). */
 export const SESSION_REWARDS: Readonly<Record<Tier, { readonly conditioning: number; readonly tokens: number }>> = {
   easy: { conditioning: 112, tokens: 1 },
   medium: { conditioning: 224, tokens: 2 },

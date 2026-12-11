@@ -3,13 +3,18 @@
  * cues, zones, item names, village buildings. Pure data, no logic, no imports.
  *
  * Phase 1 authors §3.1–3.2: the five tracks, their ladders and the how-to cues. Phase 2
- * adds the zones (§3.3). Item names and the village arrive with the phases that use them.
+ * adds the zones (§3.3), Phase 3 the item names (§3.4). The village arrives with Phase 5.
  */
 
 export type TrackId = 'walk' | 'push' | 'legs' | 'mobility' | 'core';
 
 /** v1 is bodyweight only, so every `requires` is empty; the type is the future setting's seam (§16). */
 export type EquipmentId = string;
+
+/** A gear slot (§3.1, §3.4); each track fills one. */
+export type Slot = 'boots' | 'weapon' | 'armor' | 'trinket' | 'shield';
+
+export type Rarity = 'common' | 'rare' | 'epic';
 
 export type RungUnit = 'min' | 'reps' | 's';
 
@@ -35,7 +40,7 @@ export interface Track {
   /** How the unit is done, shown under the offers. */
   readonly unitNote: string;
   readonly stat: string;
-  readonly slot: 'boots' | 'weapon' | 'armor' | 'trinket' | 'shield';
+  readonly slot: Slot;
   /** Finished played weeks needed (§9.3); 0 means from the start. */
   readonly unlockWeeks: number;
   readonly requires: readonly EquipmentId[];
@@ -192,5 +197,29 @@ export const ZONES: readonly Zone[] = [
 /** The hero sheet's title once the Dragon has fallen (§7.4). */
 export const LEGEND_TITLE = 'Legend of the Realm';
 
+/**
+ * §3.4: item names by slot and by the track level at the drop, in four bands
+ * (L 1–3, 4–6, 7–9, 10+).
+ */
+export const ITEM_NAMES: Readonly<Record<Slot, readonly [string, string, string, string]>> = {
+  boots: ['Worn Boots', 'Leather Boots', "Ranger's Boots", 'Windstride Boots'],
+  weapon: ['Wooden Sword', 'Iron Sword', 'Steel Longsword', 'Dragonbane Blade'],
+  armor: ['Padded Vest', 'Leather Jerkin', 'Mail Shirt', 'Plate Hauberk'],
+  trinket: ['Copper Charm', 'Silver Amulet', 'Moonstone Amulet', 'Phoenix Feather'],
+  shield: ['Plank Shield', 'Round Shield', 'Kite Shield', 'Tower Shield'],
+};
+
+/** §3.4 rarity prefix. */
+export const RARITY_PREFIX: Readonly<Record<Rarity, string>> = { common: '', rare: 'Fine ', epic: 'Heroic ' };
+
+/** Slot names for the hero sheet. */
+export const SLOT_NAMES: Readonly<Record<Slot, string>> = {
+  boots: 'Boots',
+  weapon: 'Weapon',
+  armor: 'Armor',
+  trinket: 'Trinket',
+  shield: 'Shield',
+};
+
 /** The spec phase this lib's data is complete through. */
-export const CONTENT_PHASE = 2;
+export const CONTENT_PHASE = 3;

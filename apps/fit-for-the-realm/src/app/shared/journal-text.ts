@@ -29,6 +29,10 @@ export function journalText(entry: JournalEntry): string {
       return `Fell back to ${zoneAt(p['to'])?.name ?? 'safer ground'} to regroup.`;
     case 'gold':
       return `Gathered ${String(p['amount'])} gold on the road.`;
+    case 'item': {
+      const found = p['source'] === 'promotion' ? 'Earned with a level up:' : 'Found';
+      return `${found} ${String(p['name'])} (power ${String(p['power'])})${p['equipped'] ? ', equipped' : ''}.`;
+    }
     default:
       return typeof p['message'] === 'string' ? p['message'] : entry.kind;
   }

@@ -7,27 +7,36 @@
  * row changes, never through `this.db` from inside a transaction callback (the shared
  * port's rule: on the phone that would hang).
  *
- * Logging's remaining steps (§5.4 step 4: item drops, the week) belong to Phases 3–4 and
- * are added there, inside the same transaction.
+ * Phase 3 adds the item drops to logging's transaction, and equipping and tempering by hand.
+ * The week (§5.4 step 4) joins the same transaction in Phase 4.
  */
 
-import { STARTING_TRACKS, TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
+import { STARTING_TRACKS, TRACKS, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
   advance,
+  autoEquips,
   availableTracks,
   basePower,
   clampLevel,
   comebackDue,
   dueTrack,
+  effectivePower,
   evaluateScaling,
   gainConditioning,
   hardDaysToPromote,
+  hardDrop,
   headAfterSession,
   heroPower,
+  isPromotion,
   offersFor,
   placementLevel,
+  promotionDrop,
+  seededRng,
   SESSION_REWARDS,
+  temperCost,
   type ChangeReason,
+  type DropSource,
+  type NewItem,
   type Feel,
   type HeroState,
   type LevelChange,
@@ -117,15 +126,46 @@ export function heroNameOf(raw: string): string {
     .join(' ');
 }
 
+/** An `items` row (§4). */
+export interface Item {
+  readonly id: string;
+  readonly slot: Slot;
+  readonly name: string;
+  readonly rarity: Rarity;
+  readonly power: number;
+  readonly tempers: number;
+  readonly source: DropSource;
+  readonly sessionId: string;
+  readonly equipped: boolean;
+  readonly createdAt: string;
+}
+
+/** One item a session dropped (§8.2), and what auto-equip did with it. */
+export interface Drop {
+  readonly item: Item;
+  /** The item equipped in the slot just before this drop, if any. */
+  readonly previous: Item | null;
+}
+
 export interface LogResult {
   readonly session: Session;
   readonly change: LevelChange | null;
   readonly nextTrackId: TrackId | null;
-  /** §8.1, without the drop and the week (Phases 3–4). */
+  /** §8.1, without the week (Phase 4). */
   readonly rewards: { readonly conditioningBefore: number; readonly conditioningAfter: number; readonly tokens: number };
+  /** §8.2: the Hard drop, then the promotion drop; empty for an Easy or Medium that didn't promote. */
+  readonly drops: readonly Drop[];
+  /**
+   * The hero's power after this session, without and with its drops (same levels and
+   * conditioning), so the reward screen can say what the gear did.
+   */
+  readonly power: { readonly withoutDrops: number; readonly after: number };
   /** The catch-up that ran before the session (§5.4 step 4). */
   readonly simulated: Simulated;
 }
+
+/** Tempering refused: the item is at five tempers, or the tokens don't cover the cost (§8.3). */
+export class CannotTemperError extends Error {}
 
 /** A session in a day that already has one (§5.4: one session per local day). */
 export class DayAlreadyLoggedError extends Error {
@@ -400,11 +440,70 @@ export class GameRepo {
         await insertChange(tx, this.clock, input.trackId, change.from, change.to, change.reason, session.id, now);
       }
 
+      // §8.2: the Hard drop at the session's level, then the promotion drop at the new one,
+      // from one rng seeded by the session id. The promotion's guaranteed upgrade compares
+      // against the slot as the Hard drop left it.
+      const gearBefore = await gearIn(tx);
+      const rng = seededRng(session.id);
+      const drops: Drop[] = [];
+      if (input.tier === 'hard') drops.push(await dropItem(tx, this.clock, hardDrop(input.trackId, track.level, rng), session.id, now));
+      if (change && isPromotion(change.reason)) {
+        const slot = TRACKS[input.trackId].slot;
+        const e = await equippedIn(tx, slot);
+        drops.push(await dropItem(tx, this.clock, promotionDrop(input.trackId, change.to, e ? effectivePower(e) : 0, rng), session.id, now));
+      }
+      const placed = await tx.all<{ level: number }>('SELECT level FROM track_state WHERE placed_at IS NOT NULL');
+      const base = basePower(placed.map((t) => t.level));
+      const power = {
+        withoutDrops: heroPower(base, gearBefore, rewards.conditioningAfter),
+        after: heroPower(base, await gearIn(tx), rewards.conditioningAfter),
+      };
+
       const settings = await readSettings(tx);
       const available = await availableIn(tx, settings);
       const next = headAfterSession(settings?.nextTrackId ?? null, input.trackId, available);
       await tx.run('UPDATE settings SET next_track_id = ?, updated_at = ? WHERE id = 1', [next, now]);
-      return { session, change, nextTrackId: next, rewards, simulated };
+      return { session, change, nextTrackId: next, rewards, drops, power, simulated };
+    });
+  }
+
+  /** Every item owned (§4: never deleted), by slot, oldest first. */
+  async items(): Promise<Item[]> {
+    const rows = await this.db.all<ItemRow>('SELECT * FROM items ORDER BY slot, created_at, rowid');
+    return rows.map(toItem);
+  }
+
+  /**
+   * Equips an owned item by hand (§8.2), in place of whatever the slot held. The simulation
+   * first runs up to now, so the hours before the change keep the gear they had.
+   */
+  async equip(itemId: string): Promise<Item> {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      await simulate(tx, this.clock, now);
+      const item = await itemIn(tx, itemId);
+      await tx.run('UPDATE items SET equipped = 0 WHERE slot = ? AND equipped = 1', [item.slot]);
+      await tx.run('UPDATE items SET equipped = 1 WHERE id = ?', [itemId]);
+      return { ...item, equipped: true };
+    });
+  }
+
+  /**
+   * Tempers an owned item (§8.3): +1 power for `3 × (tempers + 1)` effort tokens, five times
+   * at most. Only tokens pay; gold never does. Runs the simulation up to now first, as `equip`.
+   */
+  async temper(itemId: string): Promise<{ readonly item: Item; readonly tokens: number }> {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      await simulate(tx, this.clock, now);
+      const item = await itemIn(tx, itemId);
+      const cost = temperCost(item.tempers);
+      if (cost === null) throw new CannotTemperError(`${item.name} is fully tempered`);
+      const [hero] = await tx.all<{ tokens: number }>('SELECT tokens FROM hero WHERE id = 1');
+      if (!hero || hero.tokens < cost) throw new CannotTemperError(`Tempering costs ${cost} effort tokens`);
+      await tx.run('UPDATE hero SET tokens = tokens - ? WHERE id = 1', [cost]);
+      await tx.run('UPDATE items SET tempers = tempers + 1 WHERE id = ?', [itemId]);
+      return { item: { ...item, tempers: item.tempers + 1 }, tokens: hero.tokens - cost };
     });
   }
 
@@ -424,7 +523,7 @@ export class GameRepo {
     return r ? toHero(r) : null;
   }
 
-  /** `G` (§7.1): the equipped items' power plus tempers. Always 0 until Phase 3 drops items. */
+  /** `G` (§7.1): the equipped items' power plus tempers. */
   async gear(): Promise<number> {
     return gearIn(this.db);
   }
@@ -502,6 +601,66 @@ const toEntry = (r: JournalRow): JournalEntry => ({ id: r.id, at: r.at, kind: r.
 async function gearIn(ex: SqlExecutor): Promise<number> {
   const [r] = await ex.all<{ g: number }>('SELECT COALESCE(SUM(power + tempers), 0) AS g FROM items WHERE equipped = 1');
   return r?.g ?? 0;
+}
+
+interface ItemRow {
+  id: string;
+  slot: Slot;
+  name: string;
+  rarity: Rarity;
+  power: number;
+  tempers: number;
+  source: DropSource;
+  session_id: string;
+  equipped: number;
+  created_at: string;
+}
+
+const toItem = (r: ItemRow): Item => ({
+  id: r.id,
+  slot: r.slot,
+  name: r.name,
+  rarity: r.rarity,
+  power: r.power,
+  tempers: r.tempers,
+  source: r.source,
+  sessionId: r.session_id,
+  equipped: r.equipped === 1,
+  createdAt: r.created_at,
+});
+
+async function itemIn(ex: SqlExecutor, itemId: string): Promise<Item> {
+  const [r] = await ex.all<ItemRow>('SELECT * FROM items WHERE id = ?', [itemId]);
+  if (!r) throw new Error(`No item ${itemId}`);
+  return toItem(r);
+}
+
+async function equippedIn(ex: SqlExecutor, slot: Slot): Promise<Item | null> {
+  const [r] = await ex.all<ItemRow>('SELECT * FROM items WHERE slot = ? AND equipped = 1 ORDER BY rowid DESC LIMIT 1', [slot]);
+  return r ? toItem(r) : null;
+}
+
+/**
+ * Stores a drop and auto-equips it if it beats the slot (§8.2); the item it replaces stays
+ * owned. Writes an `item` journal entry, already seen: the reward screen reveals the drop
+ * itself, so "While you were away" doesn't list it twice.
+ */
+async function dropItem(ex: SqlExecutor, clock: Clock, drop: NewItem, sessionId: string, now: string): Promise<Drop> {
+  const previous = await equippedIn(ex, drop.slot);
+  const equipped = autoEquips(drop.power, previous ? effectivePower(previous) : null);
+  if (equipped) await ex.run('UPDATE items SET equipped = 0 WHERE slot = ? AND equipped = 1', [drop.slot]);
+  const item: Item = { ...drop, id: clock.newId(), tempers: 0, sessionId, equipped, createdAt: now };
+  await ex.run(
+    `INSERT INTO items (id, slot, name, rarity, power, tempers, source, session_id, equipped, created_at)
+     VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+    [item.id, item.slot, item.name, item.rarity, item.power, item.source, sessionId, equipped ? 1 : 0, now],
+  );
+  await ex.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, 'item', ?, 1)", [
+    clock.newId(),
+    now,
+    JSON.stringify({ itemId: item.id, name: item.name, rarity: item.rarity, power: item.power, slot: item.slot, source: item.source, equipped }),
+  ]);
+  return { item, previous };
 }
 
 /**

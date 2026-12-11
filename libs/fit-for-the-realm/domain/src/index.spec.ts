@@ -1,5 +1,5 @@
 /**
- * Golden tests T1–T8 (fit-for-the-realm-spec.md §15). The numbers are the spec's; if one
+ * Golden tests T1–T9 (fit-for-the-realm-spec.md §15). The numbers are the spec's; if one
  * of these fails, the code is wrong, not the test.
  */
 
@@ -32,6 +32,13 @@ import {
   type Tier,
   type Feel,
   type WindowSession,
+  autoEquips,
+  hardDrop,
+  itemName,
+  promotionDrop,
+  rollRarity,
+  seededRng,
+  temperCost,
 } from './index.js';
 
 const label = (trackId: TrackId, level: number) => offersFor(trackId, level).map((o) => rungLabelAt(trackId, o.rungIndex));
@@ -314,6 +321,64 @@ describe('T8 — gold', () => {
   it('earns in the zone the hero ends the hour in, including after a retreat', () => {
     const r = steps(hero({ zone: 4, bossesCleared: 3, frontierZone: 4 }), fixed(100), 1);
     expect(r.state.gold).toBe(6);
+  });
+});
+
+describe('T9 — drops', () => {
+  const fixed = (...values: number[]) => () => values.shift() ?? 0;
+
+  it('a Hard push session at L3 with rng 0.80 drops a Fine Wooden Sword of power 6', () => {
+    expect(hardDrop('push', 3, fixed(0.8))).toEqual({ slot: 'weapon', name: 'Fine Wooden Sword', rarity: 'rare', power: 6, source: 'hard' });
+  });
+
+  it('a promotion to L4 with rng 0.10 is at least rare: a Fine Iron Sword of power 8', () => {
+    expect(promotionDrop('push', 4, 0, fixed(0.1))).toEqual({ slot: 'weapon', name: 'Fine Iron Sword', rarity: 'rare', power: 8, source: 'promotion' });
+  });
+
+  it('the same promotion over an equipped weapon of 8 + 1 temper (e = 9) gives power 10', () => {
+    expect(promotionDrop('push', 4, 9, fixed(0.1)).power).toBe(10);
+  });
+
+  it('auto-equips over a weaker item or an empty slot, not over an equal one', () => {
+    expect(autoEquips(6, 5)).toBe(true);
+    expect(autoEquips(6, null)).toBe(true);
+    expect(autoEquips(6, 6)).toBe(false);
+    expect(autoEquips(5, 6)).toBe(false);
+  });
+
+  it('rolls rarity at 0.70 and 0.95, and names by band and prefix (§3.4)', () => {
+    expect([0, 0.69, 0.7, 0.94, 0.95, 0.99].map((r) => rollRarity(r))).toEqual(['common', 'common', 'rare', 'rare', 'epic', 'epic']);
+    expect(rollRarity(0.5, true)).toBe('rare');
+    expect(rollRarity(0.97, true)).toBe('epic');
+    expect([1, 3, 4, 6, 7, 9, 10, 12].map((l) => itemName('boots', l, 'common'))).toEqual([
+      'Worn Boots',
+      'Worn Boots',
+      'Leather Boots',
+      'Leather Boots',
+      "Ranger's Boots",
+      "Ranger's Boots",
+      'Windstride Boots',
+      'Windstride Boots',
+    ]);
+    expect(itemName('trinket', 10, 'epic')).toBe('Heroic Phoenix Feather');
+    expect(hardDrop('legs', 7, fixed(0.99))).toMatchObject({ slot: 'armor', name: 'Heroic Mail Shirt', power: 14 });
+  });
+
+  it('tempers for 3, 6, 9, 12, 15 tokens, five times at most (§8.3)', () => {
+    expect([0, 1, 2, 3, 4, 5].map(temperCost)).toEqual([3, 6, 9, 12, 15, null]);
+  });
+
+  it('seeds the rng from the session id: the same id rolls the same values, in [0, 1)', () => {
+    const a = seededRng('session-1');
+    const b = seededRng('session-1');
+    const rolls = Array.from({ length: 1000 }, () => a());
+    expect(rolls.slice(0, 5)).toEqual(Array.from({ length: 5 }, () => b()));
+    expect(rolls.every((r) => r >= 0 && r < 1)).toBe(true);
+    expect(seededRng('session-2')()).not.toBe(rolls[0]);
+    // Roughly the §8.2 split over many seeds: about 70% common.
+    const common = Array.from({ length: 2000 }, (_, i) => rollRarity(seededRng(`s${i}`)())).filter((r) => r === 'common').length;
+    expect(common / 2000).toBeGreaterThan(0.65);
+    expect(common / 2000).toBeLessThan(0.75);
   });
 });
 

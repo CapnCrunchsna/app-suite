@@ -1,19 +1,19 @@
 /**
  * The reward screen (spec §11), shown after logging: conditioning gained with the bar
- * animating, tokens gained, the promotion celebration or a neutral recalibration, then
- * "While you were away": the unseen journal entries, newest last, plus gold. The caller
- * marks the entries seen when it closes.
- *
- * Item drops join it with Phase 3's gear.
+ * animating, tokens gained, the promotion celebration or a neutral recalibration, each item
+ * drop as a face-down card the player taps to reveal (§8.2), then "While you were away":
+ * the unseen journal entries, newest last, plus gold. The caller marks the entries seen when
+ * it closes.
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal, type AfterViewInit } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonContent } from '@ionic/angular/ion-content';
 import { ModalController } from '@ionic/angular/modal-controller';
-import { TRACKS } from '@metrum/fit-for-the-realm-content';
-import type { JournalEntry, LogResult, RoadPoint } from '@metrum/fit-for-the-realm-data';
+import { SLOT_NAMES, TRACKS } from '@metrum/fit-for-the-realm-content';
+import type { Drop, JournalEntry, LogResult, RoadPoint } from '@metrum/fit-for-the-realm-data';
 import { CONDITIONING_MAX, floorOf, rungLabelAt, type Tier } from '@metrum/fit-for-the-realm-domain';
+import { powerText, RARITY_NAMES, SLOT_GLYPHS } from '../shared/gear-text';
 import { journalText } from '../shared/journal-text';
 
 const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -32,6 +32,39 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
           <p class="outlook">{{ o }}</p>
         }
       </section>
+
+      @if (result().drops.length) {
+        <section class="drops">
+          @for (d of result().drops; track d.item.id) {
+            <button
+              type="button"
+              class="drop"
+              [class.open]="isOpen(d.item.id)"
+              [attr.data-rarity]="d.item.rarity"
+              [attr.aria-label]="isOpen(d.item.id) ? d.item.name : 'Reveal the drop'"
+              (click)="reveal(d.item.id)"
+            >
+              <span class="inner">
+                <span class="face back" aria-hidden="true">
+                  <span class="seal">✦</span>
+                  <strong>{{ d.item.source === 'promotion' ? 'A level-up reward' : 'Your Hard ' + trackName().toLowerCase() + ' dropped something' }}</strong>
+                  <small>Tap to reveal</small>
+                </span>
+                <span class="face front">
+                  <span class="glyph" aria-hidden="true">{{ glyphs[d.item.slot] }}</span>
+                  <span class="rarity">{{ rarities[d.item.rarity] }} {{ slotNames[d.item.slot].toLowerCase() }}</span>
+                  <strong class="name">{{ d.item.name }}</strong>
+                  <span class="power">Power {{ d.item.power }}</span>
+                  <span class="verdict">{{ verdict(d) }}</span>
+                </span>
+              </span>
+            </button>
+          }
+          @if (allOpen() && result().power.after > result().power.withoutDrops) {
+            <p class="power-up">Hero power {{ result().power.withoutDrops }} → <strong>{{ result().power.after }}</strong></p>
+          }
+        </section>
+      }
 
       <section class="gains">
         <div class="row">
@@ -86,6 +119,41 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
     .away li { padding: 6px 0; border-bottom: 1px solid var(--ion-color-light); }
     .away .quiet { color: var(--ion-color-medium); }
     .away .gold { font-weight: 600; border: 0; }
+
+    /* The drop reveal: a face-down card that flips to the item, its rarity in the glow. */
+    .drops { display: grid; gap: 12px; margin: 8px 0 20px; }
+    .drop { --rarity: #8a8f98; all: unset; display: block; cursor: pointer; perspective: 900px; height: 172px; -webkit-tap-highlight-color: transparent; }
+    .drop[data-rarity='rare'] { --rarity: #2f7de1; }
+    .drop[data-rarity='epic'] { --rarity: #a04de0; }
+    .drop:focus-visible .face { outline: 3px solid var(--ion-color-primary); outline-offset: 2px; }
+    .inner { position: relative; display: block; height: 100%; transform-style: preserve-3d; transition: transform 650ms cubic-bezier(0.2, 0.8, 0.3, 1.2); }
+    .drop.open .inner { transform: rotateY(180deg); }
+    .face {
+      position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      border-radius: 14px; padding: 12px; text-align: center; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    }
+    .back { background: radial-gradient(circle at 50% 35%, #f59e0b, #92400e); color: #fff8eb; animation: beckon 1.6s ease-in-out infinite; }
+    .back .seal { font-size: 2.6rem; line-height: 1; }
+    .back strong { font-size: 1.05rem; }
+    .back small { opacity: 0.85; text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.72rem; }
+    .front {
+      transform: rotateY(180deg); background: var(--ion-background-color, #fff); border: 2px solid var(--rarity);
+      box-shadow: 0 0 0 0 var(--rarity);
+    }
+    .drop.open .front { animation: glow 1.2s ease-out 0.45s both; }
+    .front .glyph { font-size: 2.4rem; line-height: 1.1; }
+    .front .rarity { color: var(--rarity); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.75rem; }
+    .front .name { font-size: 1.25rem; color: var(--ion-text-color); }
+    .front .power { font-weight: 700; color: var(--ion-text-color); }
+    .front .verdict { color: var(--ion-color-medium); font-size: 0.85rem; }
+    .power-up { text-align: center; margin: 0; font-size: 1.05rem; }
+    .power-up strong { color: var(--ion-color-primary); font-size: 1.3rem; }
+    @keyframes beckon { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); } 50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); } }
+    @keyframes glow { 0% { box-shadow: 0 0 0 0 var(--rarity); } 40% { box-shadow: 0 0 22px 6px var(--rarity); } 100% { box-shadow: 0 0 10px 0 var(--rarity); } }
+    @media (prefers-reduced-motion: reduce) {
+      .inner { transition: none; }
+      .back, .drop.open .front { animation: none; }
+    }
   `,
 })
 export class RewardModal implements AfterViewInit {
@@ -134,6 +202,29 @@ export class RewardModal implements AfterViewInit {
     const b = place(to);
     return a === b ? `Your hero is still at ${b}.` : `Your hero went from ${a} to ${b}.`;
   });
+
+  protected readonly glyphs = SLOT_GLYPHS;
+  protected readonly rarities = RARITY_NAMES;
+  protected readonly slotNames = SLOT_NAMES;
+  protected readonly trackName = computed(() => TRACKS[this.result().session.trackId].name);
+  private readonly opened = signal<ReadonlySet<string>>(new Set());
+  protected readonly allOpen = computed(() => this.result().drops.every((d) => this.opened().has(d.item.id)));
+
+  protected isOpen(id: string): boolean {
+    return this.opened().has(id);
+  }
+
+  protected reveal(id: string): void {
+    if (!this.opened().has(id)) this.opened.update((s) => new Set([...s, id]));
+  }
+
+  protected verdict(d: Drop): string {
+    const prev = d.previous;
+    if (d.item.equipped) return prev ? `Equipped, in place of ${prev.name} (${powerText(prev)})` : 'Equipped';
+    if (!prev) return 'In your pack';
+    const than = prev.power + prev.tempers > d.item.power ? 'is stronger' : 'is just as strong';
+    return `In your pack: your ${prev.name} (${powerText(prev)}) ${than}`;
+  }
 
   ngAfterViewInit(): void {
     // Let the bar paint at the old value first, so the width transition runs.

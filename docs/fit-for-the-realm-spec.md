@@ -478,17 +478,23 @@ session id, so the same session always yields the same drop. Tests inject the va
   roll rarity as above, but at least rare. `power = max(Math.round((2 + L) × m), e + 1)`,
   where `e` is the equipped item's `power + tempers` in that slot (0 if empty).
   This is the guaranteed upgrade.
-- A Hard session that also promotes yields **both** drops: Hard drop first, then promotion.
+- A Hard session that also promotes yields **both** drops: Hard drop first, then promotion,
+  from the same seeded `rng` in that order. The promotion drop's `e` is read after the Hard
+  drop's auto-equip, so it beats whatever the slot holds by then.
 - The name comes from §3.4, using the same `L`.
 - **Auto-equip:** a new item is equipped if its `power + tempers` is strictly greater than
   the equipped item's (or the slot is empty). The previously equipped item stays in the
   inventory. The user can also equip any owned item by hand from the Hero tab.
+- Each drop writes an `item` journal entry, already seen: the reward screen reveals it.
 
 ### 8.3 Tempering
 
 Tempering spends effort tokens to give an item +1 power. Cost: `3 × (tempers + 1)` tokens,
 so 3, 6, 9, 12, 15. Maximum 5 tempers. **Gold can never pay for it.** Tokens come only from
-sessions and week chests.
+sessions and week chests. Any owned item can be tempered, equipped or not.
+
+Equipping by hand and tempering first run the simulation up to now (§7.3), so the hours
+before the change keep the gear they had.
 
 ## 9. Weeks, goals and unlocks
 
@@ -546,14 +552,17 @@ Done and the optional feel (§5.4) → reward screen. Pending placements (§9.3)
 logged, Today shows what was done and "Tomorrow: <track>".
 
 **Reward screen** (modal, after logging) — conditioning gained (the bar animates), tokens
-gained, any item drop as a reveal card, a promotion celebration if one happened or else the
+gained, each item drop as a **reveal card** (face down until tapped, then flipping to the
+item's slot, rarity, name and power and whether it was equipped; once every card is open,
+the hero's power without and with the drops), a promotion celebration if one happened or else the
 promotion outlook for the track just logged, then **"While you were away"**: how far the hero
 went since the last reward screen closed, the unseen journal entries since the last view,
 newest last, plus total gold. Closing it marks them seen.
 
 **Hero** — the hero canvas (§12); power with its breakdown (base, gear ×, conditioning ×);
 the conditioning bar and its state (§7.2); stats per track (L and stat name); equipment slots,
-each tappable to see the owned items for that slot, equip, and temper (§8.3); the hero's
+one per placed track, each tappable to see the owned items for that slot, equip, and temper
+(§8.3); the hero's
 floor (§3.3); the road (10 zones with their floor ranges: cleared ✓, current, frontier,
 locked) with the boss hint (§7.5) when camped; the journal. A **Village** segment appears in Phase 5.
 
@@ -603,7 +612,8 @@ mid-range phone. Done 2026-12-10: T4–T8 pass, and a 30-day catch-up, SQLite wr
 took 6 ms on the laptop's web build (not yet timed on a phone; the app logs each run's time).
 
 **Phase 3 — Gear.** Drops, auto-equip, manual equip and tempering (§8.2–8.3); item names
-§3.4. ✓ when: T9 passes, and items persist across app restarts.
+§3.4. ✓ when: T9 passes, and items persist across app restarts. Done 2026-12-11: T9 passes,
+with data tests for drops, equip and temper, and items survived a reload of the web build.
 
 **Phase 4 — Weeks and reminders.** Weeks, chests, goal offer and unlocks (§9);
 notifications (§10). ✓ when: T10 and T11 pass, and the reminder fires on a real device.
