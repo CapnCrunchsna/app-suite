@@ -257,6 +257,44 @@ export class GameRepo {
     });
   }
 
+  /**
+   * Reset progress (§11 Settings): back to the end of first run, keeping the settings (hero
+   * name, reminder, weekly goal) and each starting track's most recent placement. Everything
+   * earned since goes, in one transaction: sessions, level changes, items, journal, weeks,
+   * the village, unlocked tracks, and the hero, who starts again at floor 1. The rotation head
+   * returns to the first starting track.
+   */
+  async resetProgress(): Promise<void> {
+    const now = this.clock.now();
+    await this.db.transaction(async (tx) => {
+      if (!(await readSettings(tx))) throw new Error('First run has not happened yet');
+      const baseline = new Map<TrackId, number>();
+      for (const trackId of STARTING_TRACKS) {
+        const [p] = await tx.all<{ to_level: number }>(
+          "SELECT to_level FROM level_changes WHERE track_id = ? AND reason = 'placement' ORDER BY at DESC, rowid DESC LIMIT 1",
+          [trackId],
+        );
+        if (p) baseline.set(trackId, p.to_level);
+      }
+      for (const table of ['items', 'level_changes', 'sessions', 'journal', 'weeks', 'village', 'hero', 'track_state']) {
+        await tx.run(`DELETE FROM ${table}`);
+      }
+      await tx.run('INSERT INTO hero (id, sim_at) VALUES (1, ?)', [now]);
+      for (const trackId of STARTING_TRACKS) {
+        const level = baseline.get(trackId);
+        await tx.run('INSERT INTO track_state (track_id, level, placed_at, unlocked_at, updated_at) VALUES (?, ?, ?, ?, ?)', [
+          trackId,
+          level ?? 1,
+          level === undefined ? null : now,
+          now,
+          now,
+        ]);
+        if (level !== undefined) await insertChange(tx, this.clock, trackId, null, level, 'placement', null, now);
+      }
+      await tx.run('UPDATE settings SET next_track_id = ?, goal_exceed_run = 0, updated_at = ? WHERE id = 1', [STARTING_TRACKS[0], now]);
+    });
+  }
+
   async tracks(): Promise<TrackState[]> {
     const rows = await this.db.all<TrackRow>('SELECT * FROM track_state');
     return rows.map(toTrack);

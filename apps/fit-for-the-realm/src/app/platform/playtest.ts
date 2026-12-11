@@ -43,23 +43,6 @@ export function resetDayOffset(): void {
   storage()?.removeItem(OFFSET);
 }
 
-const ROAD_VIEW = 'ffr.roadView';
-
-/**
- * How the Hero tab and the reward screen show the road: the spec's ten named zones, or the
- * same road as floors, ten to a zone with the boss on every tenth (a playtest option from
- * the Phase 2 playtest; DECISIONS.md). Zones outside playtest mode.
- */
-export type RoadView = 'zones' | 'floors';
-
-export function roadView(): RoadView {
-  return isPlaytest() && storage()?.getItem(ROAD_VIEW) === 'floors' ? 'floors' : 'zones';
-}
-
-export function setRoadView(view: RoadView): void {
-  storage()?.setItem(ROAD_VIEW, view);
-}
-
 const ROAD_SEEN = 'ffr.roadSeen';
 
 /**
@@ -77,6 +60,11 @@ export function lastRoadSeen(): { zone: number; position: number } | null {
 
 export function rememberRoadSeen(point: { zone: number; position: number }): void {
   storage()?.setItem(ROAD_SEEN, JSON.stringify(point));
+}
+
+/** Reset progress starts the road over, so the next reward screen measures from the start. */
+export function forgetRoadSeen(): void {
+  storage()?.removeItem(ROAD_SEEN);
 }
 
 /** The Playtest Hub's page: the app is served from `<hub>/fit-for-the-realm/`, one folder down. */

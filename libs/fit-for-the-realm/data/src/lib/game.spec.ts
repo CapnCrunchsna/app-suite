@@ -46,6 +46,46 @@ describe('GameRepo — first run and placement (§5.3, §11)', () => {
   });
 });
 
+describe('GameRepo — reset progress (§11 Settings)', () => {
+  it('goes back to the end of first run, keeping the settings and the latest placements', async () => {
+    const { db, clock, game } = await setUp();
+    await game.updateSettings({ weeklyGoal: 5 });
+    await game.place('push', 6);
+    for (let i = 1; i <= 4; i++) {
+      clock.tick(86_400);
+      await game.logSession({ localDate: day(i), trackId: 'walk', tier: 'hard', feel: 'right' });
+    }
+    clock.tick(5 * 86_400);
+    await game.catchUp();
+    expect((await game.tracks()).find((t) => t.trackId === 'walk')?.level).toBe(4);
+    expect((await game.hero())?.gold).toBeGreaterThan(0);
+
+    await game.resetProgress();
+
+    expect(await game.settings()).toMatchObject({ heroName: 'Aldric', notifyTime: '07:30', weeklyGoal: 5, nextTrackId: 'walk' });
+    const levels = Object.fromEntries((await game.tracks()).map((t) => [t.trackId, t.level]));
+    expect(levels).toEqual({ walk: 3, push: 6, legs: 3 });
+    expect((await game.tracks()).every((t) => t.placedAt !== null)).toBe(true);
+    expect((await game.levelChanges('walk')).map((c) => [c.reason, c.toLevel])).toEqual([['placement', 3]]);
+    expect(await game.sessions()).toEqual([]);
+    expect(await game.journal()).toEqual([]);
+    expect(await game.hero()).toMatchObject({ zone: 1, position: 0, gold: 0, tokens: 0, bossesCleared: 0, conditioning: 1120, lastSessionAt: null });
+    expect(await db.all('SELECT * FROM weeks')).toEqual([]);
+
+    // Today can be logged again, and the rules start from a fresh window.
+    const r = await game.logSession({ localDate: day(4), trackId: 'walk', tier: 'hard', feel: 'right' });
+    expect(r.session.levelAtSession).toBe(3);
+    expect(r.change).toBeNull();
+  });
+
+  it('refuses before first run', async () => {
+    const db = nodeSqliteDb();
+    const clock = testClock();
+    await migrate(db, clock);
+    await expect(new GameRepo(db, clock).resetProgress()).rejects.toThrow();
+  });
+});
+
 describe('GameRepo — logging (§5.4, §6.2)', () => {
   it('stores the rung snapshot, advances the rotation, and allows one session a day', async () => {
     const { game } = await setUp();

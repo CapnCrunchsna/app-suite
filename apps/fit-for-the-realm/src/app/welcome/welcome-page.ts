@@ -38,7 +38,7 @@ type Step = 'intro' | 'hero' | TrackId;
         @case ('intro') {
           <div class="welcome">
             <p class="tagline">Strength Earned. Legends Forged.</p>
-            <p>Each day brings one task at three levels: Easy, Medium and Hard. Do one, say how it felt, and your tasks grow with you.</p>
+            <p>Each day brings one task at three levels: Easy, Medium and Hard. Do one, tap Done, and your tasks grow with you.</p>
             <p class="note">{{ disclaimer }}</p>
           </div>
         }

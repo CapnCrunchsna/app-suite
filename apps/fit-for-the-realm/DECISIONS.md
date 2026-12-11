@@ -214,3 +214,33 @@ placement and promotion pace "about right", and the hero as clearly tied to the 
   screen. The simulation and its golden tests are unchanged; whether floors replace zones,
   and whether the road continues past the Dragon, are left to the next ask.
 - **Logging exercise outside the three choices** is recorded as future work in spec §16.
+
+### After the Phase 2 follow-up playtest (2026-12-11)
+
+The follow-up ask (`2026-12-10-fit-for-the-realm-p2-followup`) rated the outlook line 4/5 and
+the reward screen 3/5 again; the logging taps were "better, still a bit much". Decisions:
+floors, ten a zone; the road past the Dragon is decided after Phase 3; Phase 3 gear is next,
+as planned. Only the first protocol step was played, so floors were chosen from the last
+build's option, not from a session in floors view.
+
+- **Floors replace the zones view outright.** The playtest toggle and `RoadView` are gone;
+  the Hero tab always shows "Floor N · <zone>", the canvas always draws the ten markers, the
+  road lists each zone's floor range, and the reward screen says "from floor A to floor B".
+  The zones stay as the backdrop, the boss and the road's ten rows, and the simulation is
+  untouched. Spec §3.3, §11 and §12 changed in place.
+- **Done logs *About right*; the feel became optional.** Asked what was still too much, the
+  playtester picked "too much on screen" and "answering the feel at all", and said the feel
+  "appears to serve no purpose". It does (fast-track, promotion, ease-off all read it), so it
+  stays, as two small buttons beside Done with one line saying what they do. The cue shows
+  only on the selected card, and the outlook moved into the Hard card's subtitle ("Hard ·
+  about 3 more to level up"). Spec §5.4 and §11 changed in place.
+- **Reset progress** (the playtester's request) is in Settings for every build, not only
+  playtest mode, behind a typed "RESET" like Delete all data. It goes back to the end of first
+  run: the settings row stays (name, reminder, goal; the rotation head and the goal-exceed
+  run reset), each starting track keeps its latest placement as a fresh `placement` row,
+  and every other table is emptied, the hero row rewritten with `sim_at` = now. Unlocked
+  tracks (Phase 4) go too, since an unlock is progress. Spec §4, §11 and §14.5 now name it
+  as the player's own exception to "never take earned things away". The reward screen's
+  remembered road point (`ffr.roadSeen`) is cleared with it; the playtest day offset is not.
+- **The reward screen's 3/5 is left to Phase 3**, whose item drop is the reveal §11 already
+  puts there.

@@ -46,7 +46,7 @@ export interface AdvanceResult {
   readonly steps: number;
 }
 
-/** The floors view of the road (a playtest option, DECISIONS.md): each zone is ten floors, its boss on the tenth. */
+/** How the road is shown (spec §3.3): each zone is ten floors, its boss on the tenth. */
 export const FLOORS_PER_ZONE = 10;
 
 /** The floor a hero at `position` in zone `zone` is on, from 1; a hero at a boss is on the zone's last floor. */

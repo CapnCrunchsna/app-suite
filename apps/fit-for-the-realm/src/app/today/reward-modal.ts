@@ -11,10 +11,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal, ty
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonContent } from '@ionic/angular/ion-content';
 import { ModalController } from '@ionic/angular/modal-controller';
-import { TRACKS, ZONES } from '@metrum/fit-for-the-realm-content';
+import { TRACKS } from '@metrum/fit-for-the-realm-content';
 import type { JournalEntry, LogResult, RoadPoint } from '@metrum/fit-for-the-realm-data';
 import { CONDITIONING_MAX, floorOf, rungLabelAt, type Tier } from '@metrum/fit-for-the-realm-domain';
-import type { RoadView } from '../platform/playtest';
 import { journalText } from '../shared/journal-text';
 
 const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -103,7 +102,6 @@ export class RewardModal implements AfterViewInit {
   /** Where the hero was when the last reward screen closed, and where they are now. */
   readonly roadFrom = input<RoadPoint | null>(null);
   readonly roadTo = input<RoadPoint | null>(null);
-  readonly road = input<RoadView>('zones');
 
   protected readonly max = CONDITIONING_MAX;
   private readonly animated = signal(false);
@@ -130,8 +128,7 @@ export class RewardModal implements AfterViewInit {
     const from = this.roadFrom();
     const to = this.roadTo();
     if (!to) return null;
-    const place = (p: RoadPoint) =>
-      this.road() === 'floors' ? `floor ${floorOf(p.zone, p.position)}` : `${ZONES[p.zone - 1].name} (${Math.round((100 * p.position) / ZONES[p.zone - 1].length)}%)`;
+    const place = (p: RoadPoint) => `floor ${floorOf(p.zone, p.position)}`;
     if (!from) return `Your hero is at ${place(to)}.`;
     const a = place(from);
     const b = place(to);

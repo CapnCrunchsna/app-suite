@@ -1,6 +1,6 @@
 /**
- * The Settings tab (spec §11): hero name, reminder time, weekly goal and redo placement.
- * Export and Delete all data arrive in Phase 5. In playtest mode (the Playtest Hub) a
+ * The Settings tab (spec §11): hero name, reminder time, weekly goal, redo placement and
+ * reset progress. Export and Delete all data arrive in Phase 5. In playtest mode (the Playtest Hub) a
  * Playtest section moves the calendar forward so the daily loop can be played quickly.
  *
  * Every field saves as soon as it holds a valid value, as in Meal Planner.
@@ -8,6 +8,7 @@
 
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import type { ViewWillEnter } from '@ionic/angular';
+import { AlertController } from '@ionic/angular/alert-controller';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonContent } from '@ionic/angular/ion-content';
@@ -27,7 +28,7 @@ import type { Settings, TrackState } from '@metrum/fit-for-the-realm-data';
 import { addIcons } from 'ionicons';
 import { addOutline, removeOutline } from 'ionicons/icons';
 import { Store } from '../data/store';
-import { dayOffset, hubUrl, isPlaytest, resetDayOffset, roadView, setRoadView, skipDays, today, type RoadView } from '../platform/playtest';
+import { dayOffset, forgetRoadSeen, hubUrl, isPlaytest, resetDayOffset, skipDays, today } from '../platform/playtest';
 import { eventValue } from '../shared/events';
 import { PlacementModal } from './placement-modal';
 
@@ -77,6 +78,18 @@ import { PlacementModal } from './placement-modal';
           }
         </ion-list>
 
+        <ion-list lines="full">
+          <ion-list-header><ion-label>Start over</ion-label></ion-list-header>
+          <ion-item button (click)="resetProgress()">
+            <ion-label color="danger">Reset progress<p>Back to the start: floor 1, no history. Keeps your hero's name, these settings and your placements.</p></ion-label>
+          </ion-item>
+          @if (resetDone()) {
+            <ion-item lines="none">
+              <ion-note class="ion-text-wrap" role="status">Progress reset. Your hero is back at floor 1.</ion-note>
+            </ion-item>
+          }
+        </ion-list>
+
         @if (playtest) {
           <ion-list lines="full">
             <ion-list-header><ion-label>Playtest</ion-label></ion-list-header>
@@ -87,9 +100,6 @@ import { PlacementModal } from './placement-modal';
             <ion-item button (click)="skip(1)"><ion-label>Skip to tomorrow</ion-label></ion-item>
             <ion-item button (click)="skip(10)"><ion-label>Skip 10 days<p>Tries the comeback, the drain and a hero who kept walking</p></ion-label></ion-item>
             <ion-item button [disabled]="!offset()" (click)="resetDate()"><ion-label>Back to the real date</ion-label></ion-item>
-            <ion-item button (click)="toggleRoad()">
-              <ion-label>Road view: {{ road() === 'floors' ? 'floors' : 'zones' }}<p>{{ road() === 'floors' ? 'Ten floors a zone, a boss every tenth. Tap for the ten zones.' : 'The ten named zones. Tap to try floors, a boss every tenth.' }}</p></ion-label>
-            </ion-item>
             <ion-item lines="none">
               <ion-note class="ion-text-wrap">Only in the Playtest Hub. Moving back to the real date keeps what you logged on later days, so today may already be done, and the hero waits until the real clock reaches where they got to.</ion-note>
             </ion-item>
@@ -107,6 +117,7 @@ import { PlacementModal } from './placement-modal';
 export class SettingsPage implements ViewWillEnter {
   private readonly store = inject(Store);
   private readonly modals = inject(ModalController);
+  private readonly alerts = inject(AlertController);
 
   protected readonly playtest = isPlaytest();
   protected readonly settings = signal<Settings | null>(null);
@@ -114,7 +125,7 @@ export class SettingsPage implements ViewWillEnter {
   protected readonly failure = signal<string | null>(null);
   protected readonly date = signal(today());
   protected readonly offset = signal(dayOffset());
-  protected readonly road = signal<RoadView>(roadView());
+  protected readonly resetDone = signal(false);
   protected readonly hub = this.playtest ? hubUrl() : '';
 
   constructor() {
@@ -159,9 +170,28 @@ export class SettingsPage implements ViewWillEnter {
     this.refreshDate();
   }
 
-  protected toggleRoad(): void {
-    setRoadView(this.road() === 'floors' ? 'zones' : 'floors');
-    this.road.set(roadView());
+  /** Typed confirmation, as Delete all data has: nothing earned comes back. */
+  protected async resetProgress(): Promise<void> {
+    const alert = await this.alerts.create({
+      header: 'Reset progress?',
+      message: 'Your hero goes back to floor 1, and every session, level-up, item and journal entry is cleared. Your name, settings and placements stay. This can’t be undone. Type RESET to confirm.',
+      inputs: [{ name: 'confirm', type: 'text', placeholder: 'RESET', attributes: { autocapitalize: 'characters' } }],
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        { text: 'Reset', role: 'destructive', handler: (v: { confirm?: string }) => (v.confirm ?? '').trim().toUpperCase() === 'RESET' },
+      ],
+    });
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+    if (role !== 'destructive') return;
+    try {
+      await (await this.store.ready()).resetProgress();
+      forgetRoadSeen();
+      this.resetDone.set(true);
+      await this.load();
+    } catch (error) {
+      this.failure.set(error instanceof Error ? error.message : String(error));
+    }
   }
 
   protected resetDate(): void {

@@ -32,7 +32,7 @@ import {
   type PowerBreakdown,
 } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
-import { appClock, roadView } from '../platform/playtest';
+import { appClock } from '../platform/playtest';
 import { journalText, journalWhen } from '../shared/journal-text';
 import { HeroCanvas } from './hero-canvas';
 
@@ -58,8 +58,7 @@ interface View {
   readonly road: readonly RoadStop[];
   /** Set while the hero waits at the end of a cleared zone for power to hold the next. */
   readonly waitingFor: Zone | null;
-  /** The floors view (a playtest option): ten floors a zone, a boss every tenth. */
-  readonly floors: boolean;
+  /** The road in floors: ten a zone, the boss on every tenth. */
   readonly floor: number;
   readonly journal: readonly { readonly id: string; readonly when: string; readonly text: string }[];
 }
@@ -98,21 +97,13 @@ interface View {
           }
         </header>
 
-        <ffr-hero-canvas [zone]="v.hero.zone" [position]="v.hero.position" [bossBeaten]="v.hero.zone <= v.hero.bossesCleared" [camped]="v.camped" [floors]="v.floors" />
+        <ffr-hero-canvas [zone]="v.hero.zone" [position]="v.hero.position" [bossBeaten]="v.hero.zone <= v.hero.bossesCleared" [camped]="v.camped" />
         <p class="where">
-          @if (v.floors) {
-            <strong>Floor {{ v.floor }}</strong> · {{ v.zone.name }}
-          } @else {
-            <strong>{{ v.zone.name }}</strong>
-          }
+          <strong>Floor {{ v.floor }}</strong> · {{ v.zone.name }}
           @if (v.camped) {
             · camped before {{ v.zone.boss }}
           } @else if (v.waitingFor; as next) {
             · at the border; {{ next.name }} needs power {{ next.holdAt }}
-          } @else {
-            @if (!v.floors) {
-              · {{ (100 * v.hero.position) / v.zone.length | number: '1.0-0' }}% of the way
-            }
           }
         </p>
 
@@ -161,9 +152,7 @@ interface View {
                 <li [class]="r.mark">
                   <span class="mark" aria-hidden="true">{{ markIcon(r.mark) }}</span>
                   <span class="zone">
-                    @if (v.floors) {
-                      <small>{{ (r.zone.k - 1) * 10 + 1 }}–{{ r.zone.k * 10 }}</small>
-                    }
+                    <small>{{ (r.zone.k - 1) * 10 + 1 }}–{{ r.zone.k * 10 }}</small>
                     {{ r.zone.name }}
                   </span>
                   <span class="note">{{ markText(r) }}</span>
@@ -270,7 +259,6 @@ export class HeroPage implements ViewWillEnter {
           return t ? [{ id, stat: TRACKS[id].stat, track: TRACKS[id].name, level: t.level }] : [];
         }),
         road: ZONES.map((z) => ({ zone: z, mark: roadMark(z.k, hero), cleared: z.k <= hero.bossesCleared })),
-        floors: roadView() === 'floors',
         floor: floorOf(hero.zone, hero.position),
         waitingFor:
           hero.zone <= hero.bossesCleared && hero.zone < ZONES.length && hero.position >= zone.length ? ZONES[hero.zone] : null,

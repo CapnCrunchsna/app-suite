@@ -1,7 +1,7 @@
 /**
- * The Today tab (spec §5, §11): today's track and its three tiers, "Do something else
- * today", "Log yesterday", and the one-tap "how did it feel" buttons that log it, with the
- * outlook for the track's next level.
+ * The Today tab (spec §5, §11): today's track and its three tiers (the Hard card carrying
+ * the outlook for the track's next level), "Do something else today", "Log yesterday", and
+ * Done, with the optional Too easy / Too much beside it.
  *
  * Logging ends on the reward screen (`RewardModal`), which marks the journal seen.
  */
@@ -25,7 +25,7 @@ import { TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
 import { DayAlreadyLoggedError, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
 import { addDays, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
-import { isPlaytest, lastRoadSeen, rememberRoadSeen, roadView, today } from '../platform/playtest';
+import { isPlaytest, lastRoadSeen, rememberRoadSeen, today } from '../platform/playtest';
 import { RewardModal } from './reward-modal';
 
 interface View {
@@ -41,9 +41,9 @@ interface View {
 }
 
 const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+/** The optional answers beside Done, which logs `right` (§5.4). */
 const FEELS: readonly { feel: Feel; text: string }[] = [
   { feel: 'easy', text: 'Too easy' },
-  { feel: 'right', text: 'About right' },
   { feel: 'much', text: 'Too much' },
 ];
 
@@ -84,21 +84,31 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
               @for (offer of offers(); track offer.tier) {
                 <ion-card button class="tier" [class.selected]="selected() === offer.tier" (click)="selected.set(offer.tier)">
                   <ion-card-header>
-                    <ion-card-subtitle>{{ tierName(offer.tier) }}</ion-card-subtitle>
+                    <ion-card-subtitle>
+                      {{ tierName(offer.tier) }}
+                      @if (offer.tier === 'hard' && outlookText(id); as o) {
+                        <span class="outlook">· {{ o }}</span>
+                      }
+                    </ion-card-subtitle>
                     <ion-card-title>{{ label(id, offer) }}</ion-card-title>
                   </ion-card-header>
-                  <ion-card-content>{{ cue(id, offer) }}</ion-card-content>
+                  @if (selected() === offer.tier) {
+                    <ion-card-content>{{ cue(id, offer) }}</ion-card-content>
+                  }
                 </ion-card>
               }
-              @if (outlookText(id); as o) {
-                <p class="outlook">{{ o }}</p>
+              <ion-button expand="block" class="done" [disabled]="!selected() || busy()" (click)="didIt(date, id, 'right')">
+                {{ selected() ? 'Done' : 'Pick one, then Done' }}
+              </ion-button>
+              @if (selected()) {
+                <div class="feel">
+                  <span>Felt off?</span>
+                  @for (f of feels; track f.feel) {
+                    <ion-button fill="clear" size="small" [disabled]="busy()" (click)="didIt(date, id, f.feel)">{{ f.text }}</ion-button>
+                  }
+                </div>
+                <p class="feel-why">Optional. Too easy levels you up sooner; too much slows that down, or eases the tasks off.</p>
               }
-              <p class="feel-prompt">{{ selected() ? 'Done? Tap how it felt.' : 'Pick a task. Once it’s done, tap how it felt.' }}</p>
-              <div class="feel">
-                @for (f of feels; track f.feel) {
-                  <ion-button [fill]="f.feel === 'right' ? 'solid' : 'outline'" [disabled]="!selected() || busy()" (click)="didIt(date, id, f.feel)">{{ f.text }}</ion-button>
-                }
-              </div>
               <div class="links">
                 @if (v.available.length > 1) {
                   <ion-button fill="clear" size="small" (click)="swap(v)">Do something else today</ion-button>
@@ -138,10 +148,11 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .mode { text-transform: uppercase; font-size: 0.8rem; letter-spacing: 0.06em; color: var(--ion-color-primary); }
     .tier { margin: 0 0 12px; border: 2px solid transparent; }
     .tier.selected { border-color: var(--ion-color-primary); }
-    .outlook { margin: 4px 0 8px; color: var(--ion-color-primary); font-weight: 600; }
-    .feel-prompt { margin: 8px 0 4px; color: var(--ion-color-medium); text-align: center; }
-    .feel { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; }
-    .feel ion-button { margin: 0; }
+    .tier ion-card-header { padding-top: 12px; padding-bottom: 12px; }
+    .outlook { color: var(--ion-color-primary); font-weight: 600; text-transform: none; letter-spacing: 0; }
+    .done { margin-top: 4px; }
+    .feel { display: flex; align-items: center; justify-content: center; gap: 2px; color: var(--ion-color-medium); }
+    .feel-why { margin: 0 0 4px; font-size: 0.8rem; color: var(--ion-color-medium); text-align: center; }
     .links { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
     .yesterday { margin-top: 24px; }
     .playtest-date { padding: 0 12px; font-size: 0.8rem; color: var(--ion-color-medium); }
@@ -257,10 +268,10 @@ export class TodayPage implements ViewWillEnter {
   protected outlookText(id: TrackId): string | null {
     const n = this.view()?.outlooks[id];
     if (n === null || n === undefined) return null;
-    return `About ${n} more Hard ${n === 1 ? 'day' : 'days'} to level up ${TRACKS[id].name.toLowerCase()}.`;
+    return `about ${n} more to level up`;
   }
 
-  /** §5.4 steps 2–3 in one tap: the feel buttons log the selected tier (DECISIONS.md, Phase 2). */
+  /** §5.4: Done logs the selected tier as `right`; Too easy / Too much log it with that feel. */
   protected async didIt(date: string, trackId: TrackId, feel: Feel): Promise<void> {
     const tier = this.selected();
     if (!tier || this.busy()) return;
@@ -295,7 +306,6 @@ export class TodayPage implements ViewWillEnter {
         outlook,
         roadFrom: lastRoadSeen() ?? result.simulated.from,
         roadTo,
-        road: roadView(),
       },
     });
     await modal.present();

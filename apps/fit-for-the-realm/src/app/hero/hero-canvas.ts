@@ -1,12 +1,14 @@
 /**
  * The hero canvas (spec §12): a flat backdrop per zone, the road, the hero at
- * `position / length` along it, the boss at the end, and a ✓ over the boss once beaten.
+ * `position / length` along it, marked in ten floors, the boss at the end (the tenth), and a
+ * ✓ over the boss once beaten.
  * Placeholder art drawn from simple shapes. Redrawn when an input or the size changes;
  * there is no animation loop.
  */
 
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, viewChild } from '@angular/core';
 import { ZONES } from '@metrum/fit-for-the-realm-content';
+import { floorOf } from '@metrum/fit-for-the-realm-domain';
 
 @Component({
   selector: 'ffr-hero-canvas',
@@ -22,16 +24,14 @@ export class HeroCanvas {
   readonly position = input.required<number>();
   readonly bossBeaten = input(false);
   readonly camped = input(false);
-  /** Marks the road in ten floors, for the floors view. */
-  readonly floors = input(false);
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
 
   protected readonly label = computed(() => {
     const z = ZONES[this.zone() - 1];
-    const pct = Math.round((100 * this.position()) / z.length);
-    if (this.camped()) return `Your hero is camped before ${z.boss} at the end of ${z.name}.`;
-    return `Your hero is ${pct}% of the way through ${z.name}${this.bossBeaten() ? ', whose boss is beaten' : ''}.`;
+    const floor = floorOf(this.zone(), this.position());
+    if (this.camped()) return `Your hero is camped on floor ${floor}, before ${z.boss}, in ${z.name}.`;
+    return `Your hero is on floor ${floor}, in ${z.name}${this.bossBeaten() ? ', whose boss is beaten' : ''}.`;
   });
 
   constructor() {
@@ -47,7 +47,6 @@ export class HeroCanvas {
     const progress = Math.max(0, Math.min(1, this.position() / zone.length));
     const beaten = this.bossBeaten();
     const camped = this.camped();
-    const floors = this.floors();
 
     const w = el.clientWidth;
     const h = el.clientHeight;
@@ -74,11 +73,9 @@ export class HeroCanvas {
     const bossX = w - 34;
     const startX = 20;
     const endX = bossX - 30;
-    if (floors) {
-      // Ten floor markers along the road; the boss holds the tenth.
-      ctx.fillStyle = 'rgba(75, 54, 33, 0.7)';
-      for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(startX + (i * (endX - startX)) / 10) - 1, roadY - 6, 2, 18);
-    }
+    // Ten floor markers along the road; the boss holds the tenth.
+    ctx.fillStyle = 'rgba(75, 54, 33, 0.7)';
+    for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(startX + (i * (endX - startX)) / 10) - 1, roadY - 6, 2, 18);
     ctx.fillStyle = beaten ? 'rgba(59, 47, 47, 0.45)' : '#3b2f2f';
     ctx.beginPath();
     ctx.moveTo(bossX - 18, roadY);
