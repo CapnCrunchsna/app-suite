@@ -181,3 +181,36 @@ change, it was changed in place.
   conditioning to Empty, retreated the hero to Hearthfield with the boss still ✓, and applied
   the comeback after the catch-up. A 30-day catch-up took 6 ms, SQLite writes included. No
   console errors. Not yet timed on a phone.
+
+### After the Phase 2 phone playtest (2026-12-10)
+
+The playtest (feedback ask `2026-12-10-fit-for-the-realm-phase-2`) rated drain, boss pacing,
+placement and promotion pace "about right", and the hero as clearly tied to the exercise
+(5/5). The reward screen got 3/5, the daily pull 2/5, and the feel question was annoying.
+
+- **The feel answer is the logging tap.** "I did it" and its sheet became three buttons under
+  the cards (*Too easy* / **About right** / *Too much*), enabled once a card is selected. Same
+  data, one tap fewer; the spec's §5.4 changed in place.
+- **The promotion outlook is on Today and on the reward screen**: "About N more Hard days to
+  level up push", from `hardDaysToPromote` (domain), which counts the Hard/*About right*
+  sessions that would fire rule 2 with the window sliding. "I didn't see anything about
+  promotion": at three tracks in rotation a promotion takes about two weeks, so a week's play
+  showed none, and nothing said how close one was. "About" because fast-track or a "Too much"
+  changes it. §11 changed in place.
+- **The reward screen says how far the hero went** since the last reward screen closed
+  ("from Hearthfield (12%) to Brackenwood (8%)", or floors). The point it was closed at is
+  kept in localStorage (`ffr.roadSeen`), not the database: it is presentation memory, and a
+  missing one falls back to where the logging catch-up started.
+- **Hero names are capitalised per word**, by the keyboard (`autocapitalize="words"`) and on
+  save (`heroNameOf` in the data layer), at first run and in Settings.
+- **The Hero tab says what gold and tokens are for** ("Gold will build your village, and
+  effort tokens temper your gear, in later builds"), since nothing spends them yet.
+- **Playtest mode links back to the Playtest Hub** from Settings › Playtest (`../index.html`
+  against the page's base, since the hub serves the app one folder down).
+- **The floors view is a playtest option, not a decision.** The playtester suggested
+  "continual floor levels with a boss every 10". Settings › Playtest › *Road view* shows the
+  same road as floors: each zone is ten floors with its boss on the tenth (`floorOf`), on the
+  Hero tab (floor counter, ten markers on the canvas, floor ranges on the road) and the reward
+  screen. The simulation and its golden tests are unchanged; whether floors replace zones,
+  and whether the road continues past the Dragon, are left to the next ask.
+- **Logging exercise outside the three choices** is recorded as future work in spec §16.

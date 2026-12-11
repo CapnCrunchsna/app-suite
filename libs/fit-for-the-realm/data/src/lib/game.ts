@@ -21,12 +21,12 @@ import {
   dueTrack,
   evaluateScaling,
   gainConditioning,
+  hardDaysToPromote,
   headAfterSession,
   heroPower,
   offersFor,
   placementLevel,
   SESSION_REWARDS,
-  type AdvanceResult,
   type ChangeReason,
   type Feel,
   type HeroState,
@@ -97,6 +97,24 @@ export interface Hero extends HeroState {
 export interface Simulated {
   readonly steps: number;
   readonly events: readonly SimEvent[];
+  /** Where the hero was before the run and after it; equal when it ran no steps. */
+  readonly from: RoadPoint | null;
+  readonly to: RoadPoint | null;
+}
+
+export interface RoadPoint {
+  readonly zone: number;
+  readonly position: number;
+}
+
+/** "aldric the bold" → "Aldric The Bold": each word's first letter capitalised, spaces collapsed. */
+export function heroNameOf(raw: string): string {
+  return raw
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toLocaleUpperCase() + w.slice(1))
+    .join(' ');
 }
 
 export interface LogResult {
@@ -201,7 +219,7 @@ export class GameRepo {
 
   async updateSettings(change: Partial<Pick<Settings, 'heroName' | 'notifyTime' | 'weeklyGoal'>>): Promise<Settings> {
     const fields: [string, string | number | undefined][] = [
-      ['hero_name', change.heroName],
+      ['hero_name', change.heroName === undefined ? undefined : heroNameOf(change.heroName) || undefined],
       ['notify_time', change.notifyTime],
       ['weekly_goal', change.weeklyGoal === undefined ? undefined : Math.max(1, Math.min(7, Math.round(change.weeklyGoal)))],
     ];
@@ -229,7 +247,7 @@ export class GameRepo {
       await tx.run(
         `INSERT INTO settings (id, hero_name, notify_time, disclaimer_seen, next_track_id, created_at, updated_at)
          VALUES (1, ?, ?, 1, ?, ?, ?)`,
-        [input.heroName.trim() || 'Hero', input.notifyTime, STARTING_TRACKS[0], now, now],
+        [heroNameOf(input.heroName) || 'Hero', input.notifyTime, STARTING_TRACKS[0], now, now],
       );
       await tx.run('INSERT INTO hero (id, sim_at) VALUES (1, ?)', [now]);
       for (const trackId of STARTING_TRACKS) {
@@ -337,13 +355,7 @@ export class GameRepo {
       // §6.1: the window — this track, at this level, logged after its most recent level
       // change. A change is stamped with the `done_at` of the session that caused it, so
       // the strict `>` leaves that session out of the next window.
-      const window = await tx.all<WindowSession>(
-        `SELECT tier, feel FROM sessions
-         WHERE track_id = ? AND level_at_session = ?
-           AND done_at > COALESCE((SELECT MAX(at) FROM level_changes WHERE track_id = ?), '')
-         ORDER BY done_at DESC LIMIT ?`,
-        [input.trackId, track.level, input.trackId, WINDOW_SIZE],
-      );
+      const window = await windowOf(tx, input.trackId, track.level);
       const change = evaluateScaling(input.trackId, track.level, window, track.comebackPending);
       if (change) {
         await tx.run('UPDATE track_state SET level = ?, comeback_pending = 0, updated_at = ? WHERE track_id = ?', [change.to, now, input.trackId]);
@@ -354,8 +366,18 @@ export class GameRepo {
       const available = await availableIn(tx, settings);
       const next = headAfterSession(settings?.nextTrackId ?? null, input.trackId, available);
       await tx.run('UPDATE settings SET next_track_id = ?, updated_at = ? WHERE id = 1', [next, now]);
-      return { session, change, nextTrackId: next, rewards, simulated: { steps: simulated?.steps ?? 0, events: simulated?.events ?? [] } };
+      return { session, change, nextTrackId: next, rewards, simulated };
     });
+  }
+
+  /**
+   * Hard sessions rated "About right" still needed for this track's next level (§6.2 rule 2,
+   * with the window sliding), or null at the ceiling or for an unplaced track.
+   */
+  async promotionOutlook(trackId: TrackId): Promise<number | null> {
+    const [row] = await this.db.all<TrackRow>('SELECT * FROM track_state WHERE track_id = ?', [trackId]);
+    if (!row?.placed_at) return null;
+    return hardDaysToPromote(trackId, row.level, await windowOf(this.db, trackId, row.level));
   }
 
   /** Null until first run has written the hero. */
@@ -375,10 +397,7 @@ export class GameRepo {
    */
   async catchUp(): Promise<Simulated> {
     const now = this.clock.now();
-    return this.db.transaction(async (tx) => {
-      const r = await simulate(tx, this.clock, now);
-      return { steps: r?.steps ?? 0, events: r?.events ?? [] };
-    });
+    return this.db.transaction((tx) => simulate(tx, this.clock, now));
   }
 
   /** The whole journal, newest first, at most `limit` entries. */
@@ -449,21 +468,23 @@ async function gearIn(ex: SqlExecutor): Promise<number> {
 
 /**
  * §7.3: advances the hero from `sim_at` to `until` on the current levels, gear and
- * conditioning, then writes the hero row and one journal row per event. Null before
- * first run.
+ * conditioning, then writes the hero row and one journal row per event. Before first run
+ * there is no hero, and nothing runs.
  */
-async function simulate(ex: SqlExecutor, clock: Clock, until: string): Promise<AdvanceResult | null> {
+async function simulate(ex: SqlExecutor, clock: Clock, until: string): Promise<Simulated> {
   const [row] = await ex.all<HeroRow>('SELECT * FROM hero WHERE id = 1');
-  if (!row) return null;
+  if (!row) return { steps: 0, events: [], from: null, to: null };
+  const from = { zone: row.zone, position: row.position };
   const tracks = await ex.all<TrackRow>('SELECT * FROM track_state');
   const base = basePower(tracks.filter((t) => t.placed_at !== null).map((t) => t.level));
   const gear = await gearIn(ex);
   const walkLevel = tracks.find((t) => t.track_id === 'walk')?.level ?? 1;
 
   const result = advance(toHero(row), { walkLevel, power: (c) => heroPower(base, gear, c) }, until);
-  if (result.steps === 0) return result;
-
   const s = result.state;
+  const outcome = { steps: result.steps, events: result.events, from, to: { zone: s.zone, position: s.position } };
+  if (result.steps === 0) return outcome;
+
   await ex.run(
     `UPDATE hero SET conditioning = ?, zone = ?, position = ?, frontier_zone = ?, bosses_cleared = ?,
        boss_blocked_k = ?, gold = ?, sim_at = ? WHERE id = 1`,
@@ -472,7 +493,22 @@ async function simulate(ex: SqlExecutor, clock: Clock, until: string): Promise<A
   for (const { kind, at, ...payload } of result.events) {
     await ex.run('INSERT INTO journal (id, at, kind, payload) VALUES (?, ?, ?, ?)', [clock.newId(), at, kind, JSON.stringify(payload)]);
   }
-  return result;
+  return outcome;
+}
+
+/**
+ * §6.1: the window — this track, at this level, logged after its most recent level change,
+ * newest first, at most 6. A change is stamped with the `done_at` of the session that caused
+ * it, so the strict `>` leaves that session out of the next window.
+ */
+function windowOf(ex: SqlExecutor, trackId: TrackId, level: number): Promise<WindowSession[]> {
+  return ex.all<WindowSession>(
+    `SELECT tier, feel FROM sessions
+     WHERE track_id = ? AND level_at_session = ?
+       AND done_at > COALESCE((SELECT MAX(at) FROM level_changes WHERE track_id = ?), '')
+     ORDER BY done_at DESC LIMIT ?`,
+    [trackId, level, trackId, WINDOW_SIZE],
+  );
 }
 
 async function readSettings(ex: SqlExecutor): Promise<Settings | null> {

@@ -43,6 +43,47 @@ export function resetDayOffset(): void {
   storage()?.removeItem(OFFSET);
 }
 
+const ROAD_VIEW = 'ffr.roadView';
+
+/**
+ * How the Hero tab and the reward screen show the road: the spec's ten named zones, or the
+ * same road as floors, ten to a zone with the boss on every tenth (a playtest option from
+ * the Phase 2 playtest; DECISIONS.md). Zones outside playtest mode.
+ */
+export type RoadView = 'zones' | 'floors';
+
+export function roadView(): RoadView {
+  return isPlaytest() && storage()?.getItem(ROAD_VIEW) === 'floors' ? 'floors' : 'zones';
+}
+
+export function setRoadView(view: RoadView): void {
+  storage()?.setItem(ROAD_VIEW, view);
+}
+
+const ROAD_SEEN = 'ffr.roadSeen';
+
+/**
+ * Where the hero was when the last reward screen closed, so the next one can say how far
+ * they went. Presentation memory only, so it lives with the device, not in the database.
+ */
+export function lastRoadSeen(): { zone: number; position: number } | null {
+  try {
+    const v = JSON.parse(storage()?.getItem(ROAD_SEEN) ?? 'null') as { zone?: unknown; position?: unknown } | null;
+    return v && typeof v.zone === 'number' && typeof v.position === 'number' ? { zone: v.zone, position: v.position } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberRoadSeen(point: { zone: number; position: number }): void {
+  storage()?.setItem(ROAD_SEEN, JSON.stringify(point));
+}
+
+/** The Playtest Hub's page: the app is served from `<hub>/fit-for-the-realm/`, one folder down. */
+export function hubUrl(): string {
+  return new URL('../index.html', document.baseURI).href;
+}
+
 /** The app's "now": real time, plus the playtest offset when playtest mode is on. */
 export function nowDate(): Date {
   return new Date(Date.now() + dayOffset() * DAY_MS);

@@ -12,7 +12,9 @@ import {
   bossHint,
   comebackDue,
   conditioningState,
+  floorOf,
   gainConditioning,
+  hardDaysToPromote,
   gearSum,
   heroPower,
   travelSpeed,
@@ -312,6 +314,31 @@ describe('T8 — gold', () => {
   it('earns in the zone the hero ends the hour in, including after a retreat', () => {
     const r = steps(hero({ zone: 4, bossesCleared: 3, frontierZone: 4 }), fixed(100), 1);
     expect(r.state.gold).toBe(6);
+  });
+});
+
+describe('promotion outlook', () => {
+  const H = (feel: Feel = 'right'): WindowSession => ({ tier: 'hard', feel });
+  const M: WindowSession = { tier: 'medium', feel: 'right' };
+
+  it('counts the Hard days still needed, with the window sliding', () => {
+    expect(hardDaysToPromote('push', 3, [])).toBe(4);
+    expect(hardDaysToPromote('push', 3, [H(), M, H()])).toBe(2);
+    // Two "Too much" Hard days hold it back until one slides out of the window of 6.
+    expect(hardDaysToPromote('push', 3, [H('much'), H('much'), M, M])).toBe(5);
+  });
+
+  it('is null at the ceiling', () => {
+    expect(hardDaysToPromote('walk', 12, [])).toBeNull();
+  });
+});
+
+describe('floors view', () => {
+  it('splits each zone into ten floors, the boss on the tenth', () => {
+    expect(floorOf(1, 0)).toBe(1);
+    expect(floorOf(1, 9999)).toBe(10);
+    expect(floorOf(1, 10000)).toBe(10);
+    expect(floorOf(3, 7000)).toBe(26);
   });
 });
 

@@ -45,7 +45,7 @@ type Step = 'intro' | 'hero' | TrackId;
         @case ('hero') {
           <ion-list lines="full">
             <ion-item>
-              <ion-input label="Your hero's name" labelPlacement="stacked" [value]="name()" maxlength="30" (ionInput)="name.set(value($event))" />
+              <ion-input label="Your hero's name" labelPlacement="stacked" autocapitalize="words" [value]="name()" maxlength="30" (ionInput)="name.set(value($event))" />
             </ion-item>
             <ion-item>
               <ion-input label="Daily reminder" labelPlacement="stacked" type="time" [value]="time()" (ionInput)="time.set(value($event))" />

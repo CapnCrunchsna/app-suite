@@ -313,11 +313,12 @@ writes another `placement` row and clears `comeback_pending`.
 
 1. The Today screen shows three cards (Easy / Medium / Hard) with the rung text and cue.
    Tapping a card selects it; the choice can change until it's logged.
-2. **"I did it"** records the session: `local_date` is today (or yesterday, §5.5), `done_at`
-   is now.
-3. A sheet asks **"How did that feel?"**: *Too easy* / *About right* / *Too much* (`easy`,
-   `right`, `much`). The session row is written when the user answers. Dismissing the sheet
-   without answering writes nothing.
+2. Under the cards, three buttons answer **how it felt** and log it in one tap: *Too easy* /
+   *About right* / *Too much* (`easy`, `right`, `much`), enabled once a card is selected.
+   The session is recorded with `local_date` today (or yesterday, §5.5) and `done_at` now.
+3. Nothing is written until one of them is tapped. (Until the Phase 2 playtest this was an
+   "I did it" button followed by a "How did that feel?" sheet; the playtest found the second
+   step annoying, so the answer became the logging tap.)
 4. In one transaction: run the simulation up to now (§7.3), insert the session, apply the
    rewards (§8), apply the scaling rules (§6), update the week (§9.1), advance the rotation
    (§5.2), and write journal entries.
@@ -529,15 +530,18 @@ and stop if anything hurts. If you have a health condition, check with a doctor 
 (sets `disclaimer_seen`). Then: hero name, reminder time, and placement for walk, push and
 legs (§5.3).
 
-**Today** — today's track name and the three tier cards (§5.1) with cues; "Do something else
-today" (§5.2); "Log yesterday" when it applies (§5.5); "I did it" → feel sheet → reward
+**Today** — today's track name and the three tier cards (§5.1) with cues; the **promotion
+outlook** ("About N more Hard days to level up push": the Hard sessions rated *About right*
+that would fire §6.2 rule 2, with the window sliding; absent at the ceiling); "Do something
+else today" (§5.2); "Log yesterday" when it applies (§5.5); the feel buttons (§5.4) → reward
 screen. Pending placements (§9.3) and chests (§9.1) appear here as cards. Once today is
 logged, Today shows what was done and "Tomorrow: <track>".
 
 **Reward screen** (modal, after logging) — conditioning gained (the bar animates), tokens
-gained, any item drop as a reveal card, a promotion celebration if one happened, then
-**"While you were away"**: the unseen journal entries since the last view, newest last, plus
-total gold. Closing it marks them seen.
+gained, any item drop as a reveal card, a promotion celebration if one happened or else the
+promotion outlook for the track just logged, then **"While you were away"**: how far the hero
+went since the last reward screen closed, the unseen journal entries since the last view,
+newest last, plus total gold. Closing it marks them seen.
 
 **Hero** — the hero canvas (§12); power with its breakdown (base, gear ×, conditioning ×);
 the conditioning bar and its state (§7.2); stats per track (L and stat name); equipment slots,
@@ -683,4 +687,7 @@ is 2 and mobility unlocks; core does not.
 - Separate combat roles per stat (Stamina speed is the only one in v1).
 - Gear sets and set bonuses; regions beyond the Dragon's Lair.
 - Multiple sessions per day; a planned-rest-day calendar.
+- **Logging other exercise** (from the Phase 2 playtest): a way to record a workout outside
+  the day's three choices (a run, a class, a hike) with some equivalence to Easy, Medium or
+  Hard. Not designed yet; §5.4's one session a day and §6's window are what it must fit.
 - Social, sharing, cloud backup.

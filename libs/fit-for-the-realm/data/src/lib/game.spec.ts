@@ -23,6 +23,16 @@ describe('GameRepo — first run and placement (§5.3, §11)', () => {
     expect((await game.levelChanges('push')).map((c) => c.reason)).toEqual(['placement']);
   });
 
+  it('capitalises each word of the hero name, at first run and in Settings', async () => {
+    const db = nodeSqliteDb();
+    const clock = testClock();
+    await migrate(db, clock);
+    const game = new GameRepo(db, clock);
+    await game.firstRun({ heroName: '  aldric   the bold ', notifyTime: '07:30', placements: {} });
+    expect((await game.settings())?.heroName).toBe('Aldric The Bold');
+    expect((await game.updateSettings({ heroName: 'mara of the vale' })).heroName).toBe('Mara Of The Vale');
+  });
+
   it('refuses a second first run', async () => {
     const { game } = await setUp();
     await expect(game.firstRun({ heroName: 'x', notifyTime: '08:00', placements: {} })).rejects.toThrow();
@@ -63,6 +73,16 @@ describe('GameRepo — logging (§5.4, §6.2)', () => {
     expect((await game.tracks()).find((t) => t.trackId === 'push')?.level).toBe(4);
   });
 
+  it('gives the promotion outlook from the window, and resets it on a level up', async () => {
+    const { game } = await setUp();
+    expect(await game.promotionOutlook('push')).toBe(4);
+    await game.logSession({ localDate: day(1), trackId: 'push', tier: 'hard', feel: 'right' });
+    await game.logSession({ localDate: day(2), trackId: 'push', tier: 'medium', feel: 'right' });
+    expect(await game.promotionOutlook('push')).toBe(3);
+    for (const d of [3, 4, 5]) await game.logSession({ localDate: day(d), trackId: 'push', tier: 'hard', feel: 'right' });
+    expect(await game.promotionOutlook('push')).toBe(4);
+  });
+
   it('T2 c against the database: eases off after four Easy', async () => {
     const { game } = await setUp();
     const tiers = ['easy', 'easy', 'medium', 'easy', 'easy'] as const;
@@ -79,7 +99,7 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
     const { clock, game } = await setUp();
     clock.tick(10 * HOUR);
     const r = await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'hard', feel: 'right' });
-    expect(r.simulated.steps).toBe(10);
+    expect(r.simulated).toMatchObject({ steps: 10, from: { zone: 1, position: 0 }, to: { zone: 1, position: 1600 } });
     expect(r.rewards).toEqual({ conditioningBefore: 1120, conditioningAfter: 1456, tokens: 3 });
     const hero = await game.hero();
     expect(hero).toMatchObject({ conditioning: 1456, tokens: 3, lastSessionAt: r.session.doneAt, gold: 20 });

@@ -1,6 +1,7 @@
 /**
  * The Today tab (spec §5, §11): today's track and its three tiers, "Do something else
- * today", "Log yesterday", and "I did it" → "How did that feel?".
+ * today", "Log yesterday", and the one-tap "how did it feel" buttons that log it, with the
+ * outlook for the track's next level.
  *
  * Logging ends on the reward screen (`RewardModal`), which marks the journal seen.
  */
@@ -24,7 +25,7 @@ import { TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
 import { DayAlreadyLoggedError, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
 import { addDays, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
-import { isPlaytest, today } from '../platform/playtest';
+import { isPlaytest, lastRoadSeen, rememberRoadSeen, roadView, today } from '../platform/playtest';
 import { RewardModal } from './reward-modal';
 
 interface View {
@@ -35,10 +36,12 @@ interface View {
   readonly todaySession: Session | null;
   readonly yesterdayOpen: boolean;
   readonly comebacks: readonly JournalEntry[];
+  /** Hard days to the next level per available track; null at the ceiling. */
+  readonly outlooks: Readonly<Partial<Record<TrackId, number | null>>>;
 }
 
 const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
-const FEELS: { feel: Feel; text: string }[] = [
+const FEELS: readonly { feel: Feel; text: string }[] = [
   { feel: 'easy', text: 'Too easy' },
   { feel: 'right', text: 'About right' },
   { feel: 'much', text: 'Too much' },
@@ -87,7 +90,15 @@ const FEELS: { feel: Feel; text: string }[] = [
                   <ion-card-content>{{ cue(id, offer) }}</ion-card-content>
                 </ion-card>
               }
-              <ion-button expand="block" [disabled]="!selected() || busy()" (click)="didIt(date, id)">I did it</ion-button>
+              @if (outlookText(id); as o) {
+                <p class="outlook">{{ o }}</p>
+              }
+              <p class="feel-prompt">{{ selected() ? 'Done? Tap how it felt.' : 'Pick a task. Once it’s done, tap how it felt.' }}</p>
+              <div class="feel">
+                @for (f of feels; track f.feel) {
+                  <ion-button [fill]="f.feel === 'right' ? 'solid' : 'outline'" [disabled]="!selected() || busy()" (click)="didIt(date, id, f.feel)">{{ f.text }}</ion-button>
+                }
+              </div>
               <div class="links">
                 @if (v.available.length > 1) {
                   <ion-button fill="clear" size="small" (click)="swap(v)">Do something else today</ion-button>
@@ -127,6 +138,10 @@ const FEELS: { feel: Feel; text: string }[] = [
     .mode { text-transform: uppercase; font-size: 0.8rem; letter-spacing: 0.06em; color: var(--ion-color-primary); }
     .tier { margin: 0 0 12px; border: 2px solid transparent; }
     .tier.selected { border-color: var(--ion-color-primary); }
+    .outlook { margin: 4px 0 8px; color: var(--ion-color-primary); font-weight: 600; }
+    .feel-prompt { margin: 8px 0 4px; color: var(--ion-color-medium); text-align: center; }
+    .feel { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; }
+    .feel ion-button { margin: 0; }
     .links { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
     .yesterday { margin-top: 24px; }
     .playtest-date { padding: 0 12px; font-size: 0.8rem; color: var(--ion-color-medium); }
@@ -139,6 +154,7 @@ export class TodayPage implements ViewWillEnter {
   private readonly modals = inject(ModalController);
 
   protected readonly playtest = isPlaytest();
+  protected readonly feels = FEELS;
   protected readonly view = signal<View | null>(null);
   protected readonly failure = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -238,22 +254,20 @@ export class TodayPage implements ViewWillEnter {
     await sheet.present();
   }
 
-  protected async didIt(date: string, trackId: TrackId): Promise<void> {
-    const tier = this.selected();
-    if (!tier) return;
-    const sheet = await this.sheets.create({
-      header: 'How did that feel?',
-      buttons: [...FEELS.map(({ feel, text }) => ({ text, data: feel })), { text: 'Cancel', role: 'cancel' }],
-    });
-    await sheet.present();
-    const { data, role } = await sheet.onDidDismiss<Feel>();
-    // Dismissing without answering writes nothing (§5.4 step 3).
-    if (role === 'cancel' || role === 'backdrop' || !data) return;
+  protected outlookText(id: TrackId): string | null {
+    const n = this.view()?.outlooks[id];
+    if (n === null || n === undefined) return null;
+    return `About ${n} more Hard ${n === 1 ? 'day' : 'days'} to level up ${TRACKS[id].name.toLowerCase()}.`;
+  }
 
+  /** §5.4 steps 2–3 in one tap: the feel buttons log the selected tier (DECISIONS.md, Phase 2). */
+  protected async didIt(date: string, trackId: TrackId, feel: Feel): Promise<void> {
+    const tier = this.selected();
+    if (!tier || this.busy()) return;
     this.busy.set(true);
     try {
       const game = await this.store.ready();
-      const r = await game.logSession({ localDate: date, trackId, tier, feel: data });
+      const r = await game.logSession({ localDate: date, trackId, tier, feel });
       this.selected.set(null);
       this.swapped.set(null);
       this.loggingYesterday.set(false);
@@ -269,14 +283,25 @@ export class TodayPage implements ViewWillEnter {
   /** §11 reward screen; closing it marks "While you were away" seen. */
   private async showRewards(result: LogResult, yesterday: boolean): Promise<void> {
     const game = await this.store.ready();
-    const [away, hero] = await Promise.all([game.unseenJournal(), game.hero()]);
+    const [away, hero, outlook] = await Promise.all([game.unseenJournal(), game.hero(), game.promotionOutlook(result.session.trackId)]);
+    const roadTo = hero ? { zone: hero.zone, position: hero.position } : null;
     const modal = await this.modals.create({
       component: RewardModal,
-      componentProps: { result, yesterday, away, purse: hero?.gold ?? 0 },
+      componentProps: {
+        result,
+        yesterday,
+        away,
+        purse: hero?.gold ?? 0,
+        outlook,
+        roadFrom: lastRoadSeen() ?? result.simulated.from,
+        roadTo,
+        road: roadView(),
+      },
     });
     await modal.present();
     await modal.onDidDismiss();
     await game.markSeen(away.map((e) => e.id));
+    if (roadTo) rememberRoadSeen(roadTo);
     await this.load();
   }
 
@@ -292,6 +317,7 @@ export class TodayPage implements ViewWillEnter {
         game.sessionOn(addDays(date, -1)),
         game.unseenJournal('comeback'),
       ]);
+      const outlooks = Object.fromEntries(await Promise.all(available.map(async (id) => [id, await game.promotionOutlook(id)] as const)));
       if (this.view() && this.view()?.date !== date) {
         // The day changed under the page (midnight, or a playtest skip): start the day fresh.
         this.swapped.set(null);
@@ -306,6 +332,7 @@ export class TodayPage implements ViewWillEnter {
         todaySession,
         yesterdayOpen: yesterdaySession === null,
         comebacks,
+        outlooks,
       });
       this.failure.set(null);
     } catch (error) {

@@ -68,5 +68,23 @@ export function evaluateScaling(
   return null;
 }
 
+/**
+ * The promotion outlook shown on Today and the reward screen: how many more Hard sessions
+ * rated "About right" on this track, at this level, would fire rule 2 (≥ 4 Hard in the
+ * window, at most 1 "Too much"). Null at the ceiling, where a promotion has no effect.
+ *
+ * @param windowNewestFirst the track's current window (§6.1), newest first
+ */
+export function hardDaysToPromote(trackId: TrackId, level: number, windowNewestFirst: readonly WindowSession[]): number | null {
+  if (clampLevel(trackId, level + 1) === level) return null;
+  let w = windowNewestFirst.slice(0, WINDOW_SIZE);
+  for (let k = 1; k <= WINDOW_SIZE; k++) {
+    w = [{ tier: 'hard' as const, feel: 'right' as const }, ...w].slice(0, WINDOW_SIZE);
+    const hard = w.filter((s) => s.tier === 'hard');
+    if (hard.length >= 4 && hard.filter((s) => s.feel === 'much').length <= 1) return k;
+  }
+  return WINDOW_SIZE;
+}
+
 export const isPromotion = (reason: ChangeReason): boolean =>
   reason === 'promote' || reason === 'fast_track' || reason === 'comeback_return';

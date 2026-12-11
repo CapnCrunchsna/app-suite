@@ -27,7 +27,7 @@ import type { Settings, TrackState } from '@metrum/fit-for-the-realm-data';
 import { addIcons } from 'ionicons';
 import { addOutline, removeOutline } from 'ionicons/icons';
 import { Store } from '../data/store';
-import { dayOffset, isPlaytest, resetDayOffset, skipDays, today } from '../platform/playtest';
+import { dayOffset, hubUrl, isPlaytest, resetDayOffset, roadView, setRoadView, skipDays, today, type RoadView } from '../platform/playtest';
 import { eventValue } from '../shared/events';
 import { PlacementModal } from './placement-modal';
 
@@ -48,7 +48,7 @@ import { PlacementModal } from './placement-modal';
         <ion-list lines="full">
           <ion-list-header><ion-label>Your hero</ion-label></ion-list-header>
           <ion-item>
-            <ion-input label="Name" labelPlacement="fixed" maxlength="30" [value]="s.heroName" (ionChange)="saveName($event)" />
+            <ion-input label="Name" labelPlacement="fixed" autocapitalize="words" maxlength="30" [value]="s.heroName" (ionChange)="saveName($event)" />
           </ion-item>
           <ion-item>
             <ion-input label="Reminder" labelPlacement="fixed" type="time" [value]="s.notifyTime" (ionChange)="saveTime($event)" />
@@ -80,12 +80,16 @@ import { PlacementModal } from './placement-modal';
         @if (playtest) {
           <ion-list lines="full">
             <ion-list-header><ion-label>Playtest</ion-label></ion-list-header>
+            <ion-item [href]="hub" target="_self" detail="true"><ion-label>Back to the Playtest Hub</ion-label></ion-item>
             <ion-item>
               <ion-label>Game date<p>{{ date() }}{{ offset() ? ' (' + offset() + ' days ahead)' : '' }}</p></ion-label>
             </ion-item>
             <ion-item button (click)="skip(1)"><ion-label>Skip to tomorrow</ion-label></ion-item>
             <ion-item button (click)="skip(10)"><ion-label>Skip 10 days<p>Tries the comeback, the drain and a hero who kept walking</p></ion-label></ion-item>
             <ion-item button [disabled]="!offset()" (click)="resetDate()"><ion-label>Back to the real date</ion-label></ion-item>
+            <ion-item button (click)="toggleRoad()">
+              <ion-label>Road view: {{ road() === 'floors' ? 'floors' : 'zones' }}<p>{{ road() === 'floors' ? 'Ten floors a zone, a boss every tenth. Tap for the ten zones.' : 'The ten named zones. Tap to try floors, a boss every tenth.' }}</p></ion-label>
+            </ion-item>
             <ion-item lines="none">
               <ion-note class="ion-text-wrap">Only in the Playtest Hub. Moving back to the real date keeps what you logged on later days, so today may already be done, and the hero waits until the real clock reaches where they got to.</ion-note>
             </ion-item>
@@ -110,6 +114,8 @@ export class SettingsPage implements ViewWillEnter {
   protected readonly failure = signal<string | null>(null);
   protected readonly date = signal(today());
   protected readonly offset = signal(dayOffset());
+  protected readonly road = signal<RoadView>(roadView());
+  protected readonly hub = this.playtest ? hubUrl() : '';
 
   constructor() {
     addIcons({ addOutline, removeOutline });
@@ -151,6 +157,11 @@ export class SettingsPage implements ViewWillEnter {
     skipDays(days);
     await this.store.onOpen();
     this.refreshDate();
+  }
+
+  protected toggleRoad(): void {
+    setRoadView(this.road() === 'floors' ? 'zones' : 'floors');
+    this.road.set(roadView());
   }
 
   protected resetDate(): void {

@@ -26,12 +26,13 @@ import {
   bossHint,
   CONDITIONING_MAX,
   conditioningState,
+  floorOf,
   powerBreakdown,
   type BossHint,
   type PowerBreakdown,
 } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
-import { appClock } from '../platform/playtest';
+import { appClock, roadView } from '../platform/playtest';
 import { journalText, journalWhen } from '../shared/journal-text';
 import { HeroCanvas } from './hero-canvas';
 
@@ -57,6 +58,9 @@ interface View {
   readonly road: readonly RoadStop[];
   /** Set while the hero waits at the end of a cleared zone for power to hold the next. */
   readonly waitingFor: Zone | null;
+  /** The floors view (a playtest option): ten floors a zone, a boss every tenth. */
+  readonly floors: boolean;
+  readonly floor: number;
   readonly journal: readonly { readonly id: string; readonly when: string; readonly text: string }[];
 }
 
@@ -94,15 +98,21 @@ interface View {
           }
         </header>
 
-        <ffr-hero-canvas [zone]="v.hero.zone" [position]="v.hero.position" [bossBeaten]="v.hero.zone <= v.hero.bossesCleared" [camped]="v.camped" />
+        <ffr-hero-canvas [zone]="v.hero.zone" [position]="v.hero.position" [bossBeaten]="v.hero.zone <= v.hero.bossesCleared" [camped]="v.camped" [floors]="v.floors" />
         <p class="where">
-          <strong>{{ v.zone.name }}</strong>
+          @if (v.floors) {
+            <strong>Floor {{ v.floor }}</strong> · {{ v.zone.name }}
+          } @else {
+            <strong>{{ v.zone.name }}</strong>
+          }
           @if (v.camped) {
             · camped before {{ v.zone.boss }}
           } @else if (v.waitingFor; as next) {
             · at the border; {{ next.name }} needs power {{ next.holdAt }}
           } @else {
-            · {{ (100 * v.hero.position) / v.zone.length | number: '1.0-0' }}% of the way
+            @if (!v.floors) {
+              · {{ (100 * v.hero.position) / v.zone.length | number: '1.0-0' }}% of the way
+            }
           }
         </p>
 
@@ -139,6 +149,7 @@ interface View {
               }
             </ul>
             <p class="purse">{{ v.hero.gold }} gold · {{ v.hero.tokens }} effort {{ v.hero.tokens === 1 ? 'token' : 'tokens' }}</p>
+            <p class="later">Gold will build your village, and effort tokens temper your gear, in later builds.</p>
           </ion-card-content>
         </ion-card>
 
@@ -149,7 +160,12 @@ interface View {
               @for (r of v.road; track r.zone.k) {
                 <li [class]="r.mark">
                   <span class="mark" aria-hidden="true">{{ markIcon(r.mark) }}</span>
-                  <span class="zone">{{ r.zone.name }}</span>
+                  <span class="zone">
+                    @if (v.floors) {
+                      <small>{{ (r.zone.k - 1) * 10 + 1 }}–{{ r.zone.k * 10 }}</small>
+                    }
+                    {{ r.zone.name }}
+                  </span>
                   <span class="note">{{ markText(r) }}</span>
                 </li>
               }
@@ -183,6 +199,8 @@ interface View {
     ion-card { margin: 12px 0; }
     .power { font-size: 2.2rem; }
     .breakdown, .state, .purse { margin: 0 0 8px; }
+    .later { margin: 0; color: var(--ion-color-medium); font-size: 0.85rem; }
+    .road .zone small { color: var(--ion-color-medium); font-variant-numeric: tabular-nums; margin-right: 4px; }
     .bar { height: 10px; border-radius: 5px; background: var(--ion-color-light); overflow: hidden; margin-bottom: 6px; }
     .fill { height: 100%; background: var(--ion-color-primary); }
     .stats { list-style: none; padding: 0; margin: 8px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
@@ -252,6 +270,8 @@ export class HeroPage implements ViewWillEnter {
           return t ? [{ id, stat: TRACKS[id].stat, track: TRACKS[id].name, level: t.level }] : [];
         }),
         road: ZONES.map((z) => ({ zone: z, mark: roadMark(z.k, hero), cleared: z.k <= hero.bossesCleared })),
+        floors: roadView() === 'floors',
+        floor: floorOf(hero.zone, hero.position),
         waitingFor:
           hero.zone <= hero.bossesCleared && hero.zone < ZONES.length && hero.position >= zone.length ? ZONES[hero.zone] : null,
         journal: journal.map((j) => ({ id: j.id, when: journalWhen(j.at), text: journalText(j) })),

@@ -46,6 +46,16 @@ export interface AdvanceResult {
   readonly steps: number;
 }
 
+/** The floors view of the road (a playtest option, DECISIONS.md): each zone is ten floors, its boss on the tenth. */
+export const FLOORS_PER_ZONE = 10;
+
+/** The floor a hero at `position` in zone `zone` is on, from 1; a hero at a boss is on the zone's last floor. */
+export function floorOf(zone: number, position: number): number {
+  const length = ZONES[zone - 1].length;
+  const within = Math.min(FLOORS_PER_ZONE - 1, Math.floor((position * FLOORS_PER_ZONE) / length));
+  return (zone - 1) * FLOORS_PER_ZONE + within + 1;
+}
+
 /** `speed = 20 × (5 + L_walk)` milli-leagues per hour, ×4 in a cleared zone. */
 export function travelSpeed(walkLevel: number, clearedZone: boolean): number {
   return 20 * (5 + walkLevel) * (clearedZone ? 4 : 1);

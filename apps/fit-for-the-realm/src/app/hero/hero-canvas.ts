@@ -22,6 +22,8 @@ export class HeroCanvas {
   readonly position = input.required<number>();
   readonly bossBeaten = input(false);
   readonly camped = input(false);
+  /** Marks the road in ten floors, for the floors view. */
+  readonly floors = input(false);
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
 
@@ -45,6 +47,7 @@ export class HeroCanvas {
     const progress = Math.max(0, Math.min(1, this.position() / zone.length));
     const beaten = this.bossBeaten();
     const camped = this.camped();
+    const floors = this.floors();
 
     const w = el.clientWidth;
     const h = el.clientHeight;
@@ -69,6 +72,13 @@ export class HeroCanvas {
 
     // The boss at the end of the road.
     const bossX = w - 34;
+    const startX = 20;
+    const endX = bossX - 30;
+    if (floors) {
+      // Ten floor markers along the road; the boss holds the tenth.
+      ctx.fillStyle = 'rgba(75, 54, 33, 0.7)';
+      for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(startX + (i * (endX - startX)) / 10) - 1, roadY - 6, 2, 18);
+    }
     ctx.fillStyle = beaten ? 'rgba(59, 47, 47, 0.45)' : '#3b2f2f';
     ctx.beginPath();
     ctx.moveTo(bossX - 18, roadY);
@@ -91,8 +101,7 @@ export class HeroCanvas {
     }
 
     // The hero, `position / length` along the road short of the boss.
-    const startX = 20;
-    const heroX = Math.round(startX + progress * (bossX - 30 - startX));
+    const heroX = Math.round(startX + progress * (endX - startX));
     if (camped) {
       ctx.fillStyle = '#7c5a3a';
       ctx.beginPath();
