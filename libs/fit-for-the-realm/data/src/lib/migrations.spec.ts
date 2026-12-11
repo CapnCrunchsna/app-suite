@@ -62,6 +62,31 @@ describe('migrate', () => {
     expect(hero).toMatchObject({ conditioning: 1120, zone: 1, position: 0, frontier_zone: 1, bosses_cleared: 0, gold: 0, tokens: 0 });
   });
 
+  it('migration 2 rebuilds weeks from earlier sessions, by local Monday, at the current goal', async () => {
+    const db = nodeSqliteDb();
+    const clock = testClock();
+    await migrate(db, clock, MIGRATIONS.slice(0, 1));
+    await db.run("INSERT INTO settings (id, hero_name, weekly_goal, created_at, updated_at) VALUES (1, 'A', 4, 'x', 'x')");
+    const sessions: [string, string][] = [
+      ['2026-12-06', 'hard'], // Sunday: the week of 30 Nov
+      ['2026-12-07', 'easy'], // Monday
+      ['2026-12-09', 'medium'],
+      ['2026-12-13', 'hard'], // Sunday
+    ];
+    for (const [i, [date, tier]] of sessions.entries()) {
+      await db.run(
+        "INSERT INTO sessions (id, local_date, track_id, tier, rung_index, level_at_session, feel, done_at) VALUES (?, ?, 'walk', ?, 0, 1, 'right', 'x')",
+        [`s${i}`, date, tier],
+      );
+    }
+    await migrate(db, clock);
+    expect(await db.all('SELECT week_start, goal, active_days, tier_points, chest_opened_at FROM weeks ORDER BY week_start')).toEqual([
+      { week_start: '2026-11-30', goal: 4, active_days: 1, tier_points: 3, chest_opened_at: null },
+      { week_start: '2026-12-07', goal: 4, active_days: 3, tier_points: 6, chest_opened_at: null },
+    ]);
+    expect(await db.all('SELECT weeks_closed_through FROM settings')).toEqual([{ weeks_closed_through: null }]);
+  });
+
   it('allows one session per local day', async () => {
     const db = nodeSqliteDb();
     await migrate(db, testClock());

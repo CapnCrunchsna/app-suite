@@ -6,6 +6,7 @@ import { IonRouterOutlet } from '@ionic/angular/ion-router-outlet';
 import { Platform } from '@ionic/angular/platform';
 import { Database } from './data/database';
 import { Store } from './data/store';
+import { Reminders } from './platform/reminders';
 
 @Component({
   selector: 'ffr-root',
@@ -21,13 +22,16 @@ export class App {
       .then((version) => console.info(`Database ready at schema version ${version}`))
       .catch((error) => console.error('Could not open the database', error));
 
-    // §7.3 and §6.4: the simulation catches up and a comeback is checked when the app opens
-    // and whenever it comes back to the front.
+    // §7.3, §6.4 and §9: the simulation catches up, a comeback is checked and finished weeks
+    // close when the app opens and whenever it comes back to the front; then §10's reminders
+    // are scheduled afresh, so their text follows the current levels.
     const store = inject(Store);
-    void store.onOpen();
+    const reminders = inject(Reminders);
+    const open = () => void store.onOpen().then(() => reminders.reschedule());
+    open();
     // visibilitychange fires in Android's WebView on resume as well as in a browser tab.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void store.onOpen();
+      if (document.visibilityState === 'visible') open();
     });
 
     if (Capacitor.isNativePlatform()) {

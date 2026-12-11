@@ -310,3 +310,92 @@ build's option, not from a session in floors view.
   both survived a page reload. Three Hard legs days rated *Too easy* gave a common Leather
   Jerkin "just as strong" left in the pack, then a fast-track with two cards: a common jerkin
   and a Fine Leather Jerkin (power 9, equipped in place of the first). No console errors.
+
+## Phase 4 — weeks and reminders (2026-12-11)
+
+### Rules and data
+
+- **The rules are `domain/src/lib/weeks.ts` and `reminders.ts`**: `weekStartOf`,
+  `addSession`, `lastClosedWeek`, `chestReward`, `nextGoalRun`, `goalOfferDue`,
+  `weeksPlayed`, `unlocksDue` and `reminderSchedule`. The data layer applies them.
+- **A week closes once no session can still join it**: from the Tuesday after, or from the
+  Monday if its Sunday is logged. §9 said "when the app opens in a later week", but §5.5 lets
+  Sunday be logged on Monday, and a chest opened or a goal run counted before that would miss
+  the session. A player who leaves Sunday open sees the chest on Tuesday; one who logged
+  Sunday sees it on Monday. Spec §9 changed in place.
+- **Each rollover is applied once, through a new `settings.weeks_closed_through`** (migration
+  2): the newest closed week. §4 had no marker, and recounting the goal run from history would
+  need one for the last answer anyway. Before the first rollover it is null, and closing starts
+  from the oldest week on record. Spec §4 changed in place.
+- **Migration 2 rebuilds `weeks` from the sessions**, at the current goal, since Phases 1–3
+  logged sessions without weeks. A playtest database gets its past weeks, their chests and its
+  unlocks on the first open of this build.
+- **The rollover runs on app open and resume** (after the catch-up and the comeback) **and after
+  each session**, where a Sunday logged on Monday can close last week. A week with no row closes
+  as unplayed: it resets the goal run and doesn't count toward `weeksPlayed`.
+- **The week's row joins `logSession`'s transaction** (§5.4 step 4) as an upsert, created with
+  the goal in force.
+- **A changed goal applies from the current week**: Settings and the goal offer's Raise also
+  update this week's row if it has one. Otherwise a goal raised on a Tuesday, after Monday's
+  session made the row, would only count from next week. Spec §9.1 says so now.
+- **The goal offer stands until answered** (`goal_exceed_run ≥ 4`), and is never made at goal
+  7, which can't be beaten.
+- **Opening a chest writes a `chest` journal entry, already seen**, as an item drop does: the
+  player opened it on Today, so "While you were away" doesn't repeat it. An `unlock` entry is
+  left unseen, so the reward screen lists it.
+- **Unlocks insert the track at level 1, unplaced**; placement then works as §5.3 says, and
+  the track joins the rotation, the hero's stats and the equipment slots once placed.
+
+### Reminders
+
+- **`@capacitor/local-notifications` 8.3**, driven by `platform/reminders.ts` on app start,
+  on resume, after each session, after first run, and after a change to the reminder time, a
+  placement or a reset. Each run cancels every pending notification, then schedules ids 1–7.
+- **Native only.** The web build (Playtest Hub) schedules nothing, and Settings says the
+  reminder comes from the installed app: a browser could only fire them while the page is
+  open, and a permission prompt there would test nothing the phone does.
+- **Inexact alarms** (`isExactNotification: false`, `allowWhileIdle`). The plugin's default
+  opens Android's "Alarms & reminders" screen on every schedule until exact alarms are
+  allowed, which would mean on every app open; a daily nudge can be a few minutes late.
+- **The permission is asked when first run ends** (the plugin asks on its first `schedule` on
+  Android 13+), right after the player picked a reminder time; an existing install asks on its
+  first open of this build. Settings says so if notifications are off.
+- **Later days follow the rotation**: each day's reminder names the track the rotation would
+  reach if every earlier day did the track that was due. A swap or a missed day is corrected at
+  the next reschedule, which the next app open does. Spec §10 says so now.
+- **The text is split at its full stop**: "Today: Walking" as the title, "Easy 10 min · Medium
+  12 min · Hard 15 min" as the body. Android shows the app's name above it already. Spec §10
+  says so now.
+- **The status-bar icon is a white sword vector** (`res/drawable/ic_stat_ffr.xml`), the
+  plugin's `smallIcon`, tinted amber; without one Android draws a plain square.
+
+### Screens
+
+- **Today's cards sit above the task**: the goal offer (Raise to N+1 / Keep N); one card per
+  waiting chest ("Week of 2 Mar", "4 active days, goal 3", Open the chest, then "+12 effort
+  tokens · +150 gold" until dismissed); and one per unplaced track ("New track: Mobility. Your
+  hero gains Agility and an empty trinket slot", Place Mobility). Placing there skips the redo
+  dialog's confirm, since there is no level to reset.
+- **Progress lists the recent weeks** (the newest eight on record): "3 of 3 days", with a ✓ for
+  a goal met and nothing for one not met (§14.6). A week with no session has no row and isn't
+  listed.
+- **Today waits for the opening checks** (`Store.settled`) before reading, so a chest or an
+  unlock found by this open shows at once.
+
+### Verified
+
+- **T10 and T11 pass**, with data tests for the week in the logging transaction, closing
+  (Tuesday, or Monday once Sunday is logged), a chest paid once, the goal offer accepted (this
+  week's row takes the new goal) and declined, an unplayed week resetting the run, the unlock
+  inserted unplaced and joining the rotation once placed, a goal changed in Settings, migration
+  2's backfill, and Reset progress clearing a week, an opened chest and an unlocked track.
+- **On the web build (2026-12-11)**, at 375×812 in playtest mode, on the Phase 3 playtest
+  database: migration 2 rebuilt its week (Dec 21, 4 of 3 days); with that Sunday logged, the
+  chest showed on Monday and paid +17 tokens and +150 gold; a second played week unlocked
+  Mobility on Today ("gains Agility and an empty trinket slot"), placed without a confirm, in
+  the swap list and on the Hero tab, with "Mobility unlocked" in "While you were away"; four
+  weeks of four days brought "Raise it to 4?" on the Tuesday after, and Raise set the goal to 4
+  and the run to 0; Progress listed the weeks. Settings shows the web note in place of the
+  reminder. No console errors from the app (the only errors were "overlay does not exist",
+  from the test script clicking Onward again on a closing modal).
+- **Not yet on a device**: the reminder firing, its permission prompt and its icon.

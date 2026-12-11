@@ -18,6 +18,7 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { DISCLAIMER, STARTING_TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
 import { Store } from '../data/store';
+import { Reminders } from '../platform/reminders';
 import { eventValue } from '../shared/events';
 import { PlacementList, toChoice } from '../shared/placement-list';
 
@@ -51,7 +52,7 @@ type Step = 'intro' | 'hero' | TrackId;
               <ion-input label="Daily reminder" labelPlacement="stacked" type="time" [value]="time()" (ionInput)="time.set(value($event))" />
             </ion-item>
             <ion-item lines="none">
-              <ion-note class="ion-text-wrap">One reminder a day, at this time, with that day's task. It starts in a later build.</ion-note>
+              <ion-note class="ion-text-wrap">One reminder a day, at this time, with that day's task. On your phone, the app asks to send notifications once you begin.</ion-note>
             </ion-item>
           </ion-list>
         }
@@ -89,6 +90,7 @@ type Step = 'intro' | 'hero' | TrackId;
 export class WelcomePage {
   private readonly store = inject(Store);
   private readonly router = inject(Router);
+  private readonly reminders = inject(Reminders);
 
   private readonly steps: readonly Step[] = ['intro', 'hero', ...STARTING_TRACKS];
   protected readonly disclaimer = DISCLAIMER;
@@ -137,6 +139,8 @@ export class WelcomePage {
       const game = await this.store.ready();
       const placements = Object.fromEntries(Object.entries(this.placements()).map(([id, v]) => [id, toChoice(v as number)]));
       await game.firstRun({ heroName: this.name().trim(), notifyTime: this.time(), placements });
+      // §10: the first schedule, which on Android 13+ asks for the notification permission.
+      void this.reminders.reschedule();
       await this.router.navigateByUrl('/today', { replaceUrl: true });
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : String(error));

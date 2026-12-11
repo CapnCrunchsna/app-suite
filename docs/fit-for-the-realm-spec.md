@@ -189,6 +189,7 @@ CREATE TABLE settings (                      -- exactly one row, id = 1
   notify_time      TEXT NOT NULL DEFAULT '08:00',   -- local HH:MM
   weekly_goal      INTEGER NOT NULL DEFAULT 3 CHECK (weekly_goal BETWEEN 1 AND 7),
   goal_exceed_run  INTEGER NOT NULL DEFAULT 0,      -- consecutive weeks with active_days > goal
+  weeks_closed_through TEXT,                       -- newest closed week (§9.1); null before the first
   equipment_owned  TEXT NOT NULL DEFAULT '[]',      -- JSON array of EquipmentId; v1 never writes it
   next_track_id    TEXT,                            -- rotation head (§5.2); null before placement
   disclaimer_seen  INTEGER NOT NULL DEFAULT 0,
@@ -504,14 +505,20 @@ before the change keep the gear they had.
   `goal` = the current `settings.weekly_goal`.
 - Each session adds 1 to `active_days` and its tier points to `tier_points`, in the week of its
   `local_date`.
-- **Week chest:** when the app opens in a later week, each earlier week with
-  `active_days ≥ goal` and no `chest_opened_at` is presented as a chest. Opening it grants
+- A week is **closed** once no session can still join it: from the Tuesday after, or from the
+  Monday if its Sunday is logged (§5.5 lets yesterday be logged). Closing is checked on app
+  open, on resume and after each session; each week's rollover (§9.2–9.3) is applied once,
+  tracked by `settings.weeks_closed_through`. A week with no row closes as unplayed.
+- A goal changed in Settings, or by the goal offer, is in force from the current week on: that
+  week's row takes it too.
+- **Week chest:** each closed week with `active_days ≥ goal` and no `chest_opened_at` is
+  presented as a chest on Today. Opening it grants
   tokens = `tier_points` and gold = `50 × goal`, and stamps `chest_opened_at`. A week that
   missed its goal shows nothing; there's no "missed" message.
 
 ### 9.2 Goal offer
 
-At each week rollover, if the finished week had `active_days > goal`, increment
+When a week closes (its rollover), if it had `active_days > goal`, increment
 `goal_exceed_run`; otherwise reset it to 0. When it reaches 4, offer
 "You've beaten your goal four weeks running. Raise it to N+1?". Accept sets
 `weekly_goal + 1` (max 7); either answer resets `goal_exceed_run` to 0. The goal can also be
@@ -519,7 +526,7 @@ changed in Settings at any time.
 
 ### 9.3 Unlocks
 
-`weeksPlayed` = the number of finished weeks with `active_days ≥ 1`. Unplayed weeks don't
+`weeksPlayed` = the number of closed weeks with `active_days ≥ 1`. Unplayed weeks don't
 count, so a lapse never burns content.
 
 - `weeksPlayed ≥ 2` unlocks **mobility**, and `≥ 4` unlocks **core**: insert `track_state`
@@ -529,7 +536,9 @@ count, so a lapse never burns content.
 ## 10. Notifications
 
 - One local notification per day at `notify_time`, text:
-  `"Today: <track>. Easy <rung> · Medium <rung> · Hard <rung>"`.
+  `"Today: <track>. Easy <rung> · Medium <rung> · Hard <rung>"`, the part before the full stop
+  as its title and the offers as its body. Each later day names the track the rotation would
+  reach if every day before it did the track that was due.
 - Schedule the next 7 days on app start, on resume and after each session, cancelling
   previously scheduled ones first, so the text reflects current levels.
 - Skip today's notification if today is already logged.
@@ -617,6 +626,8 @@ with data tests for drops, equip and temper, and items survived a reload of the 
 
 **Phase 4 — Weeks and reminders.** Weeks, chests, goal offer and unlocks (§9);
 notifications (§10). ✓ when: T10 and T11 pass, and the reminder fires on a real device.
+T10 and T11 pass (2026-12-11), with data tests for the week, chests, the goal offer and
+unlocks; the reminder is not yet confirmed on a device.
 
 **Phase 5 — Village and polish.** Village §3.5; export and delete-all; empty states; the
 promotion celebration; the PWA build on the Playtest Hub for a phone playtest. ✓ when: a full

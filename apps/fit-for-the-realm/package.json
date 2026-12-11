@@ -8,6 +8,7 @@
     "@capacitor/android": "^8.5.2",
     "@capacitor/app": "^8.1.1",
     "@capacitor/core": "^8.5.2",
+    "@capacitor/local-notifications": "^8.3.1",
     "@metrum/fit-for-the-realm-content": "0.0.1",
     "@metrum/fit-for-the-realm-data": "0.0.1",
     "@metrum/fit-for-the-realm-domain": "0.0.1",

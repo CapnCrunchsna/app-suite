@@ -4,6 +4,9 @@
  * Done, with the optional Too easy / Too much beside it.
  *
  * Logging ends on the reward screen (`RewardModal`), which marks the journal seen.
+ *
+ * Above the task, as cards (§11): the goal offer (§9.2), each week chest waiting (§9.1) and
+ * each newly unlocked track waiting for placement (§9.3).
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -21,11 +24,13 @@ import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ModalController } from '@ionic/angular/modal-controller';
-import { TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
-import { DayAlreadyLoggedError, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
-import { addDays, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier } from '@metrum/fit-for-the-realm-domain';
+import { ROTATION_ORDER, SLOT_NAMES, TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
+import { DayAlreadyLoggedError, type GoalOffer, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
+import { addDays, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier, type Week } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { isPlaytest, lastRoadSeen, rememberRoadSeen, today } from '../platform/playtest';
+import { localInstant, Reminders } from '../platform/reminders';
+import { PlacementModal } from '../settings/placement-modal';
 import { RewardModal } from './reward-modal';
 
 interface View {
@@ -38,6 +43,11 @@ interface View {
   readonly comebacks: readonly JournalEntry[];
   /** Hard days to the next level per available track; null at the ceiling. */
   readonly outlooks: Readonly<Partial<Record<TrackId, number | null>>>;
+  /** Unlocked tracks waiting for their first placement (§9.3), in rotation order. */
+  readonly unplaced: readonly TrackId[];
+  /** Closed weeks whose chest waits (§9.1). */
+  readonly chests: readonly Week[];
+  readonly goalOffer: GoalOffer | null;
 }
 
 const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -69,6 +79,51 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
             <ion-card-content>
               <p>{{ entry.payload['message'] }}</p>
               <ion-button size="small" fill="clear" (click)="dismiss(entry.id)">OK</ion-button>
+            </ion-card-content>
+          </ion-card>
+        }
+
+        @if (v.goalOffer; as g) {
+          <ion-card color="light">
+            <ion-card-content>
+              <p>You've beaten your goal four weeks running. Raise it to {{ g.raiseTo }}?</p>
+              <div class="card-actions">
+                <ion-button size="small" (click)="answerGoal(true)">Raise to {{ g.raiseTo }}</ion-button>
+                <ion-button size="small" fill="clear" (click)="answerGoal(false)">Keep {{ g.goal }}</ion-button>
+              </div>
+            </ion-card-content>
+          </ion-card>
+        }
+        @if (opened(); as o) {
+          <ion-card class="chest opened">
+            <ion-card-header>
+              <ion-card-subtitle>Chest opened</ion-card-subtitle>
+              <ion-card-title>+{{ o.tokens }} effort tokens · +{{ o.gold }} gold</ion-card-title>
+            </ion-card-header>
+            <ion-card-content><ion-button size="small" fill="clear" (click)="opened.set(null)">OK</ion-button></ion-card-content>
+          </ion-card>
+        }
+        @for (w of v.chests; track w.weekStart) {
+          <ion-card class="chest">
+            <ion-card-header>
+              <ion-card-subtitle>Week chest</ion-card-subtitle>
+              <ion-card-title>Week of {{ weekName(w.weekStart) }}</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <p>{{ w.activeDays }} active days, goal {{ w.goal }}.</p>
+              <ion-button size="small" [disabled]="busy()" (click)="openChest(w.weekStart)">Open the chest</ion-button>
+            </ion-card-content>
+          </ion-card>
+        }
+        @for (id of v.unplaced; track id) {
+          <ion-card class="unlock">
+            <ion-card-header>
+              <ion-card-subtitle>New track</ion-card-subtitle>
+              <ion-card-title>{{ trackName(id) }}</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <p>{{ unlockNote(id) }}</p>
+              <ion-button size="small" (click)="place(id)">Place {{ trackName(id) }}</ion-button>
             </ion-card-content>
           </ion-card>
         }
@@ -157,12 +212,17 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .yesterday { margin-top: 24px; }
     .playtest-date { padding: 0 12px; font-size: 0.8rem; color: var(--ion-color-medium); }
     .error { color: var(--ion-color-danger); }
+    .card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+    .chest { border-left: 4px solid var(--ion-color-primary); }
+    .chest.opened ion-card-title { font-size: 1.1rem; }
+    .unlock { border-left: 4px solid var(--ion-color-success); }
   `,
 })
 export class TodayPage implements ViewWillEnter {
   private readonly store = inject(Store);
   private readonly sheets = inject(ActionSheetController);
   private readonly modals = inject(ModalController);
+  private readonly reminders = inject(Reminders);
 
   protected readonly playtest = isPlaytest();
   protected readonly feels = FEELS;
@@ -170,6 +230,8 @@ export class TodayPage implements ViewWillEnter {
   protected readonly failure = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly selected = signal<Tier | null>(null);
+  /** The chest just opened, shown until dismissed. */
+  protected readonly opened = signal<{ readonly tokens: number; readonly gold: number } | null>(null);
   /** A track swapped in for today only (§5.2); not stored. */
   private readonly swapped = signal<{ date: string; trackId: TrackId } | null>(null);
   /** Set while logging yesterday (§5.5). */
@@ -228,6 +290,47 @@ export class TodayPage implements ViewWillEnter {
     return rungLabelAt(s.trackId, s.rungIndex);
   }
 
+  /** "Week of 2 Mar" in the device's locale. */
+  protected weekName(weekStart: string): string {
+    return localInstant(weekStart, '12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  }
+
+  protected unlockNote(id: TrackId): string {
+    const t = TRACKS[id];
+    return `Your hero gains ${t.stat} and an empty ${SLOT_NAMES[t.slot].toLowerCase()} slot. Place it to add it to the rotation.`;
+  }
+
+  /** §9.3: the unlocked track's first placement (§5.3). */
+  protected async place(trackId: TrackId): Promise<void> {
+    const modal = await this.modals.create({ component: PlacementModal, componentProps: { trackId, first: true } });
+    await modal.present();
+    const { data, role } = await modal.onDidDismiss<number | null>();
+    if (role !== 'confirm' || data === undefined) return;
+    await (await this.store.ready()).place(trackId, data);
+    void this.reminders.reschedule();
+    await this.load();
+  }
+
+  /** §9.1: tokens = the week's tier points, gold = 50 × its goal. */
+  protected async openChest(weekStart: string): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      this.opened.set(await (await this.store.ready()).openChest(weekStart));
+      await this.load();
+    } catch (error) {
+      this.failure.set(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** §9.2: either answer resets the run; accepting raises the goal from this week. */
+  protected async answerGoal(accept: boolean): Promise<void> {
+    await (await this.store.ready()).answerGoalOffer(accept, today());
+    await this.load();
+  }
+
   protected logYesterday(): void {
     this.selected.set(null);
     this.loggingYesterday.set(true);
@@ -279,6 +382,9 @@ export class TodayPage implements ViewWillEnter {
     try {
       const game = await this.store.ready();
       const r = await game.logSession({ localDate: date, trackId, tier, feel });
+      // A Sunday logged on Monday can close last week (§9), and today's reminder is now moot (§10).
+      await game.closeWeeks(today());
+      void this.reminders.reschedule();
       this.selected.set(null);
       this.swapped.set(null);
       this.loggingYesterday.set(false);
@@ -318,14 +424,17 @@ export class TodayPage implements ViewWillEnter {
   private async load(): Promise<void> {
     try {
       const game = await this.store.ready();
+      await this.store.settled();
       const date = today();
-      const [due, tracks, available, todaySession, yesterdaySession, comebacks] = await Promise.all([
+      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer] = await Promise.all([
         game.dueTrack(),
         game.tracks(),
         game.available(),
         game.sessionOn(date),
         game.sessionOn(addDays(date, -1)),
         game.unseenJournal('comeback'),
+        game.chests(),
+        game.goalOffer(),
       ]);
       const outlooks = Object.fromEntries(await Promise.all(available.map(async (id) => [id, await game.promotionOutlook(id)] as const)));
       if (this.view() && this.view()?.date !== date) {
@@ -343,6 +452,9 @@ export class TodayPage implements ViewWillEnter {
         yesterdayOpen: yesterdaySession === null,
         comebacks,
         outlooks,
+        unplaced: ROTATION_ORDER.filter((id) => tracks.some((t) => t.trackId === id && t.placedAt === null)),
+        chests,
+        goalOffer,
       });
       this.failure.set(null);
     } catch (error) {

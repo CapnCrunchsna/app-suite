@@ -1,5 +1,5 @@
 /**
- * Golden tests T1–T9 (fit-for-the-realm-spec.md §15). The numbers are the spec's; if one
+ * Golden tests T1–T11 (fit-for-the-realm-spec.md §15). The numbers are the spec's; if one
  * of these fails, the code is wrong, not the test.
  */
 
@@ -39,6 +39,20 @@ import {
   rollRarity,
   seededRng,
   temperCost,
+  addSession,
+  chestReward,
+  chestWaiting,
+  emptyWeek,
+  goalOfferDue,
+  lastClosedWeek,
+  nextGoalRun,
+  reminderSchedule,
+  reminderText,
+  unlocksDue,
+  weekStartOf,
+  weeksBetween,
+  weeksPlayed,
+  type Week,
 } from './index.js';
 
 const label = (trackId: TrackId, level: number) => offersFor(trackId, level).map((o) => rungLabelAt(trackId, o.rungIndex));
@@ -382,8 +396,103 @@ describe('T9 — drops', () => {
   });
 });
 
+describe('T10 — week chest and goal', () => {
+  it('a goal-3 week with E, H, M has 3 active days and 6 tier points; its chest grants 6 tokens and 150 gold', () => {
+    let week: Week = emptyWeek('2026-03-02', 3);
+    for (const tier of ['easy', 'hard', 'medium'] as const) week = addSession(week, tier);
+    expect(week).toMatchObject({ activeDays: 3, tierPoints: 6 });
+    expect(chestWaiting(week)).toBe(true);
+    expect(chestReward(week)).toEqual({ tokens: 6, gold: 150 });
+    expect(chestWaiting({ ...week, chestOpenedAt: '2026-03-09T08:00:00Z' })).toBe(false);
+    expect(chestWaiting({ ...week, activeDays: 2 })).toBe(false);
+  });
+
+  it('four weeks running of 4 active days against goal 3 bring the offer after the 4th; declining resets the run', () => {
+    let run = 0;
+    const offers: boolean[] = [];
+    for (let i = 0; i < 4; i++) {
+      run = nextGoalRun(run, { goal: 3, activeDays: 4 });
+      offers.push(goalOfferDue(run, 3));
+    }
+    expect(offers).toEqual([false, false, false, true]);
+    // Either answer resets the run to 0.
+    run = 0;
+    expect(goalOfferDue(run, 3)).toBe(false);
+    expect(goalOfferDue(nextGoalRun(run, { goal: 3, activeDays: 4 }), 3)).toBe(false);
+  });
+
+  it('a week that only meets the goal, or has no row, resets the run; goal 7 is never offered', () => {
+    expect(nextGoalRun(3, { goal: 3, activeDays: 3 })).toBe(0);
+    expect(nextGoalRun(3, null)).toBe(0);
+    expect(goalOfferDue(4, 7)).toBe(false);
+  });
+});
+
+describe('T11 — unlocks', () => {
+  it('W1 (2 sessions), W2 (0), W3 (1): after W3 weeksPlayed is 2, mobility unlocks and core does not', () => {
+    const played = weeksPlayed([{ activeDays: 2 }, { activeDays: 0 }, { activeDays: 1 }]);
+    expect(played).toBe(2);
+    expect(unlocksDue(played, ['walk', 'push', 'legs'])).toEqual(['mobility']);
+    expect(unlocksDue(4, ['walk', 'push', 'legs', 'mobility'])).toEqual(['core']);
+    expect(unlocksDue(1, ['walk', 'push', 'legs'])).toEqual([]);
+  });
+});
+
+describe('weeks (§9.1)', () => {
+  it('start on the local Monday', () => {
+    expect(weekStartOf('2026-12-07')).toBe('2026-12-07'); // Monday
+    expect(weekStartOf('2026-12-11')).toBe('2026-12-07'); // Friday
+    expect(weekStartOf('2026-12-13')).toBe('2026-12-07'); // Sunday
+    expect(weekStartOf('2027-01-01')).toBe('2026-12-28'); // across a year
+  });
+
+  it('close once nothing more can be logged in them: on Monday only if Sunday is logged', () => {
+    expect(lastClosedWeek('2026-12-15', false)).toBe('2026-12-07'); // Tuesday
+    expect(lastClosedWeek('2026-12-14', true)).toBe('2026-12-07'); // Monday, Sunday logged
+    expect(lastClosedWeek('2026-12-14', false)).toBe('2026-11-30'); // Monday, Sunday still open
+  });
+
+  it('lists the weeks between two dates', () => {
+    expect(weeksBetween('2026-11-30', '2026-12-14')).toEqual(['2026-11-30', '2026-12-07', '2026-12-14']);
+    expect(weeksBetween('2026-12-14', '2026-12-07')).toEqual([]);
+  });
+});
+
+describe('reminders (§10)', () => {
+  const walk = label('walk', 3);
+
+  it('say the track and its three offers', () => {
+    expect(reminderText('walk', 3)).toBe(`Today: Walking. Easy ${walk[0]} · Medium ${walk[1]} · Hard ${walk[2]}`);
+  });
+
+  it('cover seven days from today, following the rotation from the head', () => {
+    const r = reminderSchedule({
+      today: '2026-12-11',
+      notifyTime: '07:30',
+      todayLogged: false,
+      head: 'push',
+      available: ['walk', 'push', 'legs'],
+      levels: { walk: 3, push: 2, legs: 4 },
+    });
+    expect(r.map((x) => x.date)).toEqual(['2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17']);
+    expect(r.map((x) => x.trackId)).toEqual(['push', 'legs', 'walk', 'push', 'legs', 'walk', 'push']);
+    expect(r.every((x) => x.time === '07:30')).toBe(true);
+    expect(`${r[2].title}. ${r[2].body}`).toBe(reminderText('walk', 3));
+  });
+
+  it('skip today once it is logged, the head then being tomorrow', () => {
+    const r = reminderSchedule({ today: '2026-12-11', notifyTime: '08:00', todayLogged: true, head: 'legs', available: ['walk', 'push', 'legs'], levels: {} });
+    expect(r).toHaveLength(6);
+    expect(r[0]).toMatchObject({ date: '2026-12-12', trackId: 'legs' });
+  });
+
+  it('are empty with nothing in rotation', () => {
+    expect(reminderSchedule({ today: '2026-12-11', notifyTime: '08:00', todayLogged: false, head: null, available: [], levels: {} })).toEqual([]);
+  });
+});
+
 describe('promotion outlook', () => {
-  const H = (feel: Feel = 'right'): WindowSession => ({ tier: 'hard', feel });
+  const H =(feel: Feel = 'right'): WindowSession => ({ tier: 'hard', feel });
   const M: WindowSession = { tier: 'medium', feel: 'right' };
 
   it('counts the Hard days still needed, with the window sliding', () => {

@@ -5,6 +5,10 @@
   "plugins": {
     "CapacitorSQLite": {
       "androidIsEncryption": false
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_ffr",
+      "iconColor": "#b45309"
     }
   }
 }

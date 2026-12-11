@@ -1,4 +1,7 @@
-/** Redo placement for one track (spec §5.3), with a confirm step: it resets the level. */
+/**
+ * Placement for one track (spec §5.3): a newly unlocked track's first placement, from Today
+ * (§9.3), or redoing one from Settings, with a confirm step since it resets the level.
+ */
 
 import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { AlertController } from '@ionic/angular/alert-controller';
@@ -20,7 +23,7 @@ import { PlacementList, toChoice } from '../shared/placement-list';
     <ion-header>
       <ion-toolbar>
         <ion-buttons slot="start"><ion-button (click)="cancel()">Cancel</ion-button></ion-buttons>
-        <ion-title>Redo placement</ion-title>
+        <ion-title>{{ first() ? 'Place ' + trackName() : 'Redo placement' }}</ion-title>
         <ion-buttons slot="end">
           <ion-button [strong]="true" [disabled]="value() === undefined" (click)="save()">Save</ion-button>
         </ion-buttons>
@@ -35,7 +38,13 @@ export class PlacementModal {
   private readonly modals = inject(ModalController);
   private readonly alerts = inject(AlertController);
   readonly trackId = input.required<TrackId>();
+  /** A first placement (an unlock): nothing to reset, so no confirm step. */
+  readonly first = input(false);
   protected readonly value = signal<number | undefined>(undefined);
+
+  protected trackName(): string {
+    return TRACKS[this.trackId()].name;
+  }
 
   protected cancel(): void {
     void this.modals.dismiss(undefined, 'cancel');
@@ -44,6 +53,10 @@ export class PlacementModal {
   protected async save(): Promise<void> {
     const value = this.value();
     if (value === undefined) return;
+    if (this.first()) {
+      await this.modals.dismiss(toChoice(value), 'confirm');
+      return;
+    }
     const alert = await this.alerts.create({
       header: `Redo ${TRACKS[this.trackId()].name} placement?`,
       message: 'Your level on this track starts again from your new answer. Your history is kept.',

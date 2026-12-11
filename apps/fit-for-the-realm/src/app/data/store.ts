@@ -26,9 +26,9 @@ export class Store {
 
   /**
    * On app start and resume: the simulation catches up (§7.3), then the comeback check
-   * (§6.4) runs. In that order, so the hours away are simulated on the levels the hero had
-   * during them. Calls made while one is in flight share it. Never throws: a failed check
-   * must not block the app.
+   * (§6.4) and the week rollover (§9) run. In that order, so the hours away are simulated on
+   * the levels the hero had during them. Calls made while one is in flight share it. Never
+   * throws: a failed check must not block the app.
    */
   onOpen(): Promise<void> {
     this.opening ??= (async () => {
@@ -37,6 +37,7 @@ export class Store {
         if (!(await game.settings())) return;
         await this.catchUp();
         await game.applyComeback(today());
+        await game.closeWeeks(today());
       } catch (error) {
         console.error('Opening checks failed', error);
       } finally {
@@ -44,6 +45,11 @@ export class Store {
       }
     })();
     return this.opening;
+  }
+
+  /** Waits for an opening check in flight, so a page doesn't read the state from before it. */
+  async settled(): Promise<void> {
+    await this.opening;
   }
 
   /**

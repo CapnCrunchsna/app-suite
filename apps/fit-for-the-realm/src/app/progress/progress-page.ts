@@ -1,7 +1,7 @@
 /**
  * The Progress tab (spec §11): per placed track, today's Easy/Medium/Hard, the ladder
- * with the current level marked, the progress mirror, and the level history. The weeks
- * section (active days against the goal) arrives with Phase 4's weeks.
+ * with the current level marked, the progress mirror, and the level history; then the
+ * recent weeks, active days against the goal (§9.1).
  */
 
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
@@ -18,9 +18,10 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ROTATION_ORDER, TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
 import type { LevelChangeRow } from '@metrum/fit-for-the-realm-data';
-import { MIRROR_DAYS, levelAt, mirrorSentence, offersFor, rungLabelAt, type ChangeReason } from '@metrum/fit-for-the-realm-domain';
+import { MIRROR_DAYS, levelAt, mirrorSentence, offersFor, rungLabelAt, type ChangeReason, type Week } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { nowDate } from '../platform/playtest';
+import { localInstant } from '../platform/reminders';
 
 interface TrackView {
   readonly id: TrackId;
@@ -90,6 +91,25 @@ const REASONS: Record<ChangeReason, string> = {
         } @empty {
           <div class="empty-state"><p>Finish first run to see your ladders here.</p></div>
         }
+        @if (weeks().length) {
+          <ion-card>
+            <ion-card-header>
+              <ion-card-subtitle>Active days against your goal</ion-card-subtitle>
+              <ion-card-title>Recent weeks</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <ul class="weeks">
+                @for (w of weeks(); track w.weekStart) {
+                  <li>
+                    <span class="date">{{ weekName(w.weekStart) }}</span>
+                    <span>{{ w.activeDays }} of {{ w.goal }} days</span>
+                    <span class="met">{{ w.activeDays >= w.goal ? '✓' : '' }}</span>
+                  </li>
+                }
+              </ul>
+            </ion-card-content>
+          </ion-card>
+        }
       } @else {
         <div class="empty-state" aria-busy="true"><ion-spinner /></div>
       }
@@ -105,15 +125,24 @@ const REASONS: Record<ChangeReason, string> = {
     .history { padding-left: 1.2em; margin: 8px 0 0; }
     .date { color: var(--ion-color-medium); font-variant-numeric: tabular-nums; }
     summary { cursor: pointer; color: var(--ion-color-primary); }
+    .weeks { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+    .weeks li { display: grid; grid-template-columns: 7em 1fr 1.5em; }
+    .met { color: var(--ion-color-success); font-weight: 700; }
   `,
 })
 export class ProgressPage implements ViewWillEnter {
   private readonly store = inject(Store);
   protected readonly tracks = signal<readonly TrackView[] | null>(null);
   protected readonly failure = signal<string | null>(null);
+  protected readonly weeks = signal<readonly Week[]>([]);
 
   ionViewWillEnter(): void {
     void this.load();
+  }
+
+  /** "Week of 2 Mar" in the device's locale. */
+  protected weekName(weekStart: string): string {
+    return localInstant(weekStart, '12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   }
 
   private async load(): Promise<void> {
@@ -129,6 +158,7 @@ export class ProgressPage implements ViewWillEnter {
         views.push(trackView(id, state.level, changes, sessions.length, then));
       }
       this.tracks.set(views);
+      this.weeks.set(await game.weeks());
       this.failure.set(null);
     } catch (error) {
       this.failure.set(error instanceof Error ? error.message : String(error));

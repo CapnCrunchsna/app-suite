@@ -8,13 +8,26 @@
  * port's rule: on the phone that would hang).
  *
  * Phase 3 adds the item drops to logging's transaction, and equipping and tempering by hand.
- * The week (§5.4 step 4) joins the same transaction in Phase 4.
+ * Phase 4 adds the week to the same transaction (§5.4 step 4), and the rollover: closing
+ * finished weeks, their chests, the goal offer and unlocks (§9).
  */
 
 import { STARTING_TRACKS, TRACKS, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
+  addDays,
   advance,
   autoEquips,
+  chestReward,
+  clampGoal,
+  goalOfferDue,
+  lastClosedWeek,
+  nextGoalRun,
+  TIER_POINTS,
+  unlocksDue,
+  weekStartOf,
+  weeksBetween,
+  weeksPlayed,
+  type Week,
   availableTracks,
   basePower,
   clampLevel,
@@ -151,7 +164,7 @@ export interface LogResult {
   readonly session: Session;
   readonly change: LevelChange | null;
   readonly nextTrackId: TrackId | null;
-  /** §8.1, without the week (Phase 4). */
+  /** §8.1. The week's tier points are in its `weeks` row, paid out by its chest (§9.1). */
   readonly rewards: { readonly conditioningBefore: number; readonly conditioningAfter: number; readonly tokens: number };
   /** §8.2: the Hard drop, then the promotion drop; empty for an Easy or Medium that didn't promote. */
   readonly drops: readonly Drop[];
@@ -162,6 +175,20 @@ export interface LogResult {
   readonly power: { readonly withoutDrops: number; readonly after: number };
   /** The catch-up that ran before the session (§5.4 step 4). */
   readonly simulated: Simulated;
+}
+
+/** What closing finished weeks did (§9.2–9.3). */
+export interface Rollover {
+  /** The weeks closed by this call, oldest first. */
+  readonly closed: readonly LocalDate[];
+  /** Tracks unlocked by this call, now waiting for placement. */
+  readonly unlocked: readonly TrackId[];
+}
+
+/** §9.2: "Raise it to N+1?" */
+export interface GoalOffer {
+  readonly goal: number;
+  readonly raiseTo: number;
 }
 
 /** Tempering refused: the item is at five tempers, or the tokens don't cover the cost (§8.3). */
@@ -257,18 +284,24 @@ export class GameRepo {
     return readSettings(this.db);
   }
 
-  async updateSettings(change: Partial<Pick<Settings, 'heroName' | 'notifyTime' | 'weeklyGoal'>>): Promise<Settings> {
+  /**
+   * Saves the given settings. A new weekly goal is in force from the week of `today` on: that
+   * week's row, if it has one, takes it too (DECISIONS.md).
+   */
+  async updateSettings(change: Partial<Pick<Settings, 'heroName' | 'notifyTime' | 'weeklyGoal'>>, today?: LocalDate): Promise<Settings> {
+    const goal = change.weeklyGoal === undefined ? undefined : clampGoal(change.weeklyGoal);
     const fields: [string, string | number | undefined][] = [
       ['hero_name', change.heroName === undefined ? undefined : heroNameOf(change.heroName) || undefined],
       ['notify_time', change.notifyTime],
-      ['weekly_goal', change.weeklyGoal === undefined ? undefined : Math.max(1, Math.min(7, Math.round(change.weeklyGoal)))],
+      ['weekly_goal', goal],
     ];
     const set = fields.filter((f): f is [string, string | number] => f[1] !== undefined);
     if (set.length) {
-      await this.db.run(`UPDATE settings SET ${set.map(([c]) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = 1`, [
-        ...set.map(([, v]) => v),
-        this.clock.now(),
-      ]);
+      const now = this.clock.now();
+      await this.db.transaction(async (tx) => {
+        await tx.run(`UPDATE settings SET ${set.map(([c]) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = 1`, [...set.map(([, v]) => v), now]);
+        if (goal !== undefined && today) await tx.run('UPDATE weeks SET goal = ? WHERE week_start = ?', [goal, weekStartOf(today)]);
+      });
     }
     const s = await this.settings();
     if (!s) throw new Error('Settings do not exist yet');
@@ -331,7 +364,10 @@ export class GameRepo {
         ]);
         if (level !== undefined) await insertChange(tx, this.clock, trackId, null, level, 'placement', null, now);
       }
-      await tx.run('UPDATE settings SET next_track_id = ?, goal_exceed_run = 0, updated_at = ? WHERE id = 1', [STARTING_TRACKS[0], now]);
+      await tx.run('UPDATE settings SET next_track_id = ?, goal_exceed_run = 0, weeks_closed_through = NULL, updated_at = ? WHERE id = 1', [
+        STARTING_TRACKS[0],
+        now,
+      ]);
     });
   }
 
@@ -430,6 +466,14 @@ export class GameRepo {
         now,
       ]);
 
+      // §9.1: the session's week, created on first need with the goal in force.
+      await tx.run(
+        `INSERT INTO weeks (week_start, goal, active_days, tier_points)
+         VALUES (?, (SELECT weekly_goal FROM settings WHERE id = 1), 1, ?)
+         ON CONFLICT (week_start) DO UPDATE SET active_days = active_days + 1, tier_points = tier_points + excluded.tier_points`,
+        [weekStartOf(input.localDate), TIER_POINTS[input.tier]],
+      );
+
       // §6.1: the window — this track, at this level, logged after its most recent level
       // change. A change is stamped with the `done_at` of the session that caused it, so
       // the strict `>` leaves that session out of the next window.
@@ -465,6 +509,104 @@ export class GameRepo {
       await tx.run('UPDATE settings SET next_track_id = ?, updated_at = ? WHERE id = 1', [next, now]);
       return { session, change, nextTrackId: next, rewards, drops, power, simulated };
     });
+  }
+
+  /**
+   * The week rollover (§9.2–9.3), on app open and after logging: closes every week that no
+   * session can still join (`lastClosedWeek`), each exactly once, extending or resetting the
+   * goal-exceed run, then unlocks any track the played weeks have reached, unplaced, with an
+   * `unlock` journal entry. A week with no row counts as unplayed.
+   */
+  async closeWeeks(today: LocalDate): Promise<Rollover> {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const [s] = await tx.all<{ goal_exceed_run: number; weeks_closed_through: string | null }>(
+        'SELECT goal_exceed_run, weeks_closed_through FROM settings WHERE id = 1',
+      );
+      if (!s) return { closed: [], unlocked: [] };
+      const yesterdayLogged = (await tx.all('SELECT 1 FROM sessions WHERE local_date = ?', [addDays(today, -1)])).length > 0;
+      const last = lastClosedWeek(today, yesterdayLogged);
+      const rows = new Map((await tx.all<WeekRow>('SELECT * FROM weeks')).map((r) => [r.week_start, toWeek(r)]));
+
+      // Before the first rollover there is no marker: start from the oldest week on record.
+      const oldest = [...rows.keys()].sort()[0];
+      const start = s.weeks_closed_through ? addDays(s.weeks_closed_through, 7) : (oldest ?? addDays(last, 7));
+      const closed = weeksBetween(start, last);
+      let run = s.goal_exceed_run;
+      for (const w of closed) run = nextGoalRun(run, rows.get(w) ?? null);
+      const marker = s.weeks_closed_through && s.weeks_closed_through > last ? s.weeks_closed_through : last;
+      await tx.run('UPDATE settings SET goal_exceed_run = ?, weeks_closed_through = ?, updated_at = ? WHERE id = 1', [run, marker, now]);
+
+      const played = weeksPlayed([...rows.values()].filter((w) => w.weekStart <= marker));
+      const existing = (await tx.all<{ track_id: string }>('SELECT track_id FROM track_state')).map((r) => r.track_id as TrackId);
+      const unlocked = unlocksDue(played, existing);
+      for (const trackId of unlocked) {
+        await tx.run('INSERT INTO track_state (track_id, level, unlocked_at, updated_at) VALUES (?, 1, ?, ?)', [trackId, now, now]);
+        const t = TRACKS[trackId];
+        await tx.run("INSERT INTO journal (id, at, kind, payload) VALUES (?, ?, 'unlock', ?)", [
+          this.clock.newId(),
+          now,
+          JSON.stringify({ trackId, stat: t.stat, slot: t.slot, weeksPlayed: played }),
+        ]);
+      }
+      return { closed, unlocked };
+    });
+  }
+
+  /** §9.1: closed weeks that met their goal and whose chest is unopened, oldest first. */
+  async chests(): Promise<Week[]> {
+    const rows = await this.db.all<WeekRow>(
+      `SELECT * FROM weeks
+       WHERE week_start <= COALESCE((SELECT weeks_closed_through FROM settings WHERE id = 1), '')
+         AND active_days >= goal AND chest_opened_at IS NULL
+       ORDER BY week_start`,
+    );
+    return rows.map(toWeek);
+  }
+
+  /**
+   * Opens a week's chest (§9.1): tokens = its tier points, gold = 50 × its goal, and
+   * `chest_opened_at` stamped. Writes a `chest` journal entry, already seen, since the
+   * player opened it on Today.
+   */
+  async openChest(weekStart: LocalDate): Promise<{ readonly tokens: number; readonly gold: number }> {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx.all<WeekRow>(
+        `SELECT * FROM weeks WHERE week_start = ? AND chest_opened_at IS NULL AND active_days >= goal
+           AND week_start <= COALESCE((SELECT weeks_closed_through FROM settings WHERE id = 1), '')`,
+        [weekStart],
+      );
+      if (!row) throw new Error(`No chest waiting for the week of ${weekStart}`);
+      const reward = chestReward(toWeek(row));
+      await tx.run('UPDATE hero SET tokens = tokens + ?, gold = gold + ? WHERE id = 1', [reward.tokens, reward.gold]);
+      await tx.run('UPDATE weeks SET chest_opened_at = ? WHERE week_start = ?', [now, weekStart]);
+      await tx.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, 'chest', ?, 1)", [
+        this.clock.newId(),
+        now,
+        JSON.stringify({ weekStart, activeDays: row.active_days, goal: row.goal, ...reward }),
+      ]);
+      return reward;
+    });
+  }
+
+  /** §9.2: the goal offer, standing from the fourth week running above the goal until answered. */
+  async goalOffer(): Promise<GoalOffer | null> {
+    const [s] = await this.db.all<{ goal_exceed_run: number; weekly_goal: number }>('SELECT goal_exceed_run, weekly_goal FROM settings WHERE id = 1');
+    return s && goalOfferDue(s.goal_exceed_run, s.weekly_goal) ? { goal: s.weekly_goal, raiseTo: clampGoal(s.weekly_goal + 1) } : null;
+  }
+
+  /** §9.2: accepting raises the goal by one (from the week of `today`); either answer resets the run. */
+  async answerGoalOffer(accept: boolean, today: LocalDate): Promise<void> {
+    const offer = await this.goalOffer();
+    if (offer && accept) await this.updateSettings({ weeklyGoal: offer.raiseTo }, today);
+    await this.db.run('UPDATE settings SET goal_exceed_run = 0, updated_at = ? WHERE id = 1', [this.clock.now()]);
+  }
+
+  /** The newest weeks on record, newest first (Progress: active days against goal). */
+  async weeks(limit = 8): Promise<Week[]> {
+    const rows = await this.db.all<WeekRow>('SELECT * FROM weeks ORDER BY week_start DESC LIMIT ?', [limit]);
+    return rows.map(toWeek);
   }
 
   /** Every item owned (§4: never deleted), by slot, oldest first. */
@@ -588,6 +730,22 @@ export class GameRepo {
     await this.db.run(`UPDATE journal SET seen = 1 WHERE id IN (${ids.map(() => '?').join(', ')})`, [...ids]);
   }
 }
+
+interface WeekRow {
+  week_start: string;
+  goal: number;
+  active_days: number;
+  tier_points: number;
+  chest_opened_at: string | null;
+}
+
+const toWeek = (r: WeekRow): Week => ({
+  weekStart: r.week_start,
+  goal: r.goal,
+  activeDays: r.active_days,
+  tierPoints: r.tier_points,
+  chestOpenedAt: r.chest_opened_at,
+});
 
 interface JournalRow {
   id: string;

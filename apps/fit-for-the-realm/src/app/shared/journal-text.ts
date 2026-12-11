@@ -4,7 +4,7 @@
  * a retreat regroups, a boss that holds is a camp, never a defeat.
  */
 
-import { LEGEND_TITLE, ZONES } from '@metrum/fit-for-the-realm-content';
+import { LEGEND_TITLE, SLOT_NAMES, TRACKS, ZONES, type TrackId } from '@metrum/fit-for-the-realm-content';
 import type { JournalEntry } from '@metrum/fit-for-the-realm-data';
 
 const zoneAt = (k: unknown) => ZONES[Number(k) - 1];
@@ -33,6 +33,12 @@ export function journalText(entry: JournalEntry): string {
       const found = p['source'] === 'promotion' ? 'Earned with a level up:' : 'Found';
       return `${found} ${String(p['name'])} (power ${String(p['power'])})${p['equipped'] ? ', equipped' : ''}.`;
     }
+    case 'unlock': {
+      const track = TRACKS[p['trackId'] as TrackId];
+      return track ? `${track.name} unlocked: your hero gains ${track.stat} and a ${SLOT_NAMES[track.slot].toLowerCase()} slot.` : 'A new track unlocked.';
+    }
+    case 'chest':
+      return `Opened a week chest: +${String(p['tokens'])} effort tokens, +${String(p['gold'])} gold.`;
     default:
       return typeof p['message'] === 'string' ? p['message'] : entry.kind;
   }

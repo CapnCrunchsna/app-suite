@@ -1,6 +1,6 @@
 /**
- * The Settings tab (spec §11): hero name, reminder time, weekly goal, redo placement and
- * reset progress. Export and Delete all data arrive in Phase 5. In playtest mode (the Playtest Hub) a
+ * The Settings tab (spec §11): hero name, reminder time (§10), weekly goal (§9.1), redo
+ * placement and reset progress. Export and Delete all data arrive in Phase 5. In playtest mode (the Playtest Hub) a
  * Playtest section moves the calendar forward so the daily loop can be played quickly.
  *
  * Every field saves as soon as it holds a valid value, as in Meal Planner.
@@ -28,6 +28,7 @@ import type { Settings, TrackState } from '@metrum/fit-for-the-realm-data';
 import { addIcons } from 'ionicons';
 import { addOutline, removeOutline } from 'ionicons/icons';
 import { Store } from '../data/store';
+import { Reminders, type ReminderPermission } from '../platform/reminders';
 import { dayOffset, forgetRoadSeen, hubUrl, isPlaytest, resetDayOffset, skipDays, today } from '../platform/playtest';
 import { eventValue } from '../shared/events';
 import { PlacementModal } from './placement-modal';
@@ -65,7 +66,7 @@ import { PlacementModal } from './placement-modal';
             </ion-button>
           </ion-item>
           <ion-item lines="none">
-            <ion-note class="ion-text-wrap">The reminder and the weekly goal start working in a later build; they are saved now.</ion-note>
+            <ion-note class="ion-text-wrap">{{ reminderNote() }} A week that meets the goal earns a chest.</ion-note>
           </ion-item>
         </ion-list>
 
@@ -118,6 +119,7 @@ export class SettingsPage implements ViewWillEnter {
   private readonly store = inject(Store);
   private readonly modals = inject(ModalController);
   private readonly alerts = inject(AlertController);
+  private readonly reminders = inject(Reminders);
 
   protected readonly playtest = isPlaytest();
   protected readonly settings = signal<Settings | null>(null);
@@ -126,6 +128,7 @@ export class SettingsPage implements ViewWillEnter {
   protected readonly date = signal(today());
   protected readonly offset = signal(dayOffset());
   protected readonly resetDone = signal(false);
+  private readonly permission = signal<ReminderPermission>('web');
   protected readonly hub = this.playtest ? hubUrl() : '';
 
   constructor() {
@@ -134,6 +137,18 @@ export class SettingsPage implements ViewWillEnter {
 
   ionViewWillEnter(): void {
     void this.load();
+  }
+
+  /** §10: one notification a day, from the installed app only. */
+  protected reminderNote(): string {
+    switch (this.permission()) {
+      case 'web':
+        return 'The reminder is a notification at this time each day, from the app installed on your phone.';
+      case 'denied':
+        return 'Notifications are off for Fit for the Realm in your phone\'s settings, so the daily reminder can\'t show.';
+      default:
+        return "One notification a day at this time, with that day's task.";
+    }
   }
 
   protected name(id: TrackId): string {
@@ -161,6 +176,7 @@ export class SettingsPage implements ViewWillEnter {
     const { data, role } = await modal.onDidDismiss<number | null>();
     if (role !== 'confirm' || data === undefined) return;
     await (await this.store.ready()).place(trackId, data);
+    void this.reminders.reschedule();
     await this.load();
   }
 
@@ -187,6 +203,7 @@ export class SettingsPage implements ViewWillEnter {
     try {
       await (await this.store.ready()).resetProgress();
       forgetRoadSeen();
+      void this.reminders.reschedule();
       this.resetDone.set(true);
       await this.load();
     } catch (error) {
@@ -206,7 +223,8 @@ export class SettingsPage implements ViewWillEnter {
 
   private async write(change: Partial<Pick<Settings, 'heroName' | 'notifyTime' | 'weeklyGoal'>>): Promise<void> {
     try {
-      this.settings.set(await (await this.store.ready()).updateSettings(change));
+      this.settings.set(await (await this.store.ready()).updateSettings(change, today()));
+      if (change.notifyTime !== undefined) void this.reminders.reschedule();
     } catch (error) {
       this.failure.set(error instanceof Error ? error.message : String(error));
     }
@@ -215,7 +233,8 @@ export class SettingsPage implements ViewWillEnter {
   private async load(): Promise<void> {
     try {
       const game = await this.store.ready();
-      const [settings, tracks] = await Promise.all([game.settings(), game.tracks()]);
+      const [settings, tracks, permission] = await Promise.all([game.settings(), game.tracks(), this.reminders.permission()]);
+      this.permission.set(permission);
       this.settings.set(settings);
       this.tracks.set(ROTATION_ORDER.flatMap((id) => tracks.filter((t) => t.trackId === id && t.placedAt !== null)));
       this.refreshDate();

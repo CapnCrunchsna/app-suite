@@ -50,8 +50,8 @@ describe('GameRepo — first run and placement (§5.3, §11)', () => {
 describe('GameRepo — reset progress (§11 Settings)', () => {
   it('goes back to the end of first run, keeping the settings and the latest placements', async () => {
     const { db, clock, game } = await setUp();
-    await game.updateSettings({ weeklyGoal: 5 });
     await game.place('push', 6);
+    // Sunday 1 March, then Monday to Wednesday: two played weeks.
     for (let i = 1; i <= 4; i++) {
       clock.tick(86_400);
       await game.logSession({ localDate: day(i), trackId: 'walk', tier: 'hard', feel: 'right' });
@@ -62,6 +62,11 @@ describe('GameRepo — reset progress (§11 Settings)', () => {
     expect((await game.hero())?.gold).toBeGreaterThan(0);
     // Four Hard sessions and a promotion: five boots.
     expect(await game.items()).toHaveLength(5);
+    // The week of 2 March met its goal of 3: a chest. Two played weeks: mobility unlocks.
+    expect((await game.closeWeeks(day(10))).unlocked).toEqual(['mobility']);
+    await game.openChest(day(2));
+    await game.place('mobility', 2);
+    await game.updateSettings({ weeklyGoal: 5 });
 
     await game.resetProgress();
 
@@ -70,6 +75,11 @@ describe('GameRepo — reset progress (§11 Settings)', () => {
     expect(await game.settings()).toMatchObject({ heroName: 'Aldric', notifyTime: '07:30', weeklyGoal: 5, nextTrackId: 'walk' });
     const levels = Object.fromEntries((await game.tracks()).map((t) => [t.trackId, t.level]));
     expect(levels).toEqual({ walk: 3, push: 6, legs: 3 });
+    expect(await game.available()).toEqual(['walk', 'push', 'legs']);
+    expect(await db.all('SELECT goal_exceed_run, weeks_closed_through FROM settings')).toEqual([{ goal_exceed_run: 0, weeks_closed_through: null }]);
+    // Nothing earned comes back: the rollover after a reset finds no played weeks.
+    expect(await game.closeWeeks(day(10))).toEqual({ closed: [], unlocked: [] });
+    expect(await game.chests()).toEqual([]);
     expect((await game.tracks()).every((t) => t.placedAt !== null)).toBe(true);
     expect((await game.levelChanges('walk')).map((c) => [c.reason, c.toLevel])).toEqual([['placement', 3]]);
     expect(await game.sessions()).toEqual([]);
@@ -291,6 +301,121 @@ describe('GameRepo — gear (§8.2–8.3)', () => {
     await expect(game.temper(item.id)).rejects.toBeInstanceOf(CannotTemperError);
     expect((await game.items())[0].tempers).toBe(0);
     expect((await game.hero())?.tokens).toBe(2);
+  });
+});
+
+describe('GameRepo — weeks, chests, the goal offer and unlocks (§9)', () => {
+  // 2 March 2026 is a Monday.
+  const weekRow = async (db: Awaited<ReturnType<typeof setUp>>['db'], weekStart: string) =>
+    (await db.all('SELECT goal, active_days, tier_points, chest_opened_at FROM weeks WHERE week_start = ?', [weekStart]))[0];
+
+  async function logDays(game: GameRepo, clock: { tick(s: number): void }, days: readonly number[], tier: 'easy' | 'medium' | 'hard' = 'medium') {
+    for (const d of days) {
+      clock.tick(86_400);
+      await game.logSession({ localDate: day(d), trackId: 'walk', tier, feel: 'right' });
+    }
+  }
+
+  it('T10 against the database: logging fills the week; once it closes, its chest pays 6 tokens and 150 gold, once', async () => {
+    const { db, clock, game } = await setUp();
+    for (const [d, tier] of [[2, 'easy'], [3, 'hard'], [4, 'medium']] as const) {
+      clock.tick(86_400);
+      await game.logSession({ localDate: day(d), trackId: 'walk', tier, feel: 'right' });
+    }
+    expect(await weekRow(db, day(2))).toEqual({ goal: 3, active_days: 3, tier_points: 6, chest_opened_at: null });
+
+    // Monday 9 March with Sunday unlogged: the week can still grow, so it is not closed.
+    expect((await game.closeWeeks(day(9))).closed).toEqual([]);
+    expect(await game.chests()).toEqual([]);
+    // Tuesday: closed, and the chest waits.
+    expect((await game.closeWeeks(day(10))).closed).toEqual([day(2)]);
+    expect((await game.chests()).map((w) => w.weekStart)).toEqual([day(2)]);
+
+    const before = await game.hero();
+    expect(await game.openChest(day(2))).toEqual({ tokens: 6, gold: 150 });
+    const after = await game.hero();
+    expect(after?.tokens).toBe((before?.tokens ?? 0) + 6);
+    expect(after?.gold).toBe((before?.gold ?? 0) + 150);
+    expect(await game.chests()).toEqual([]);
+    await expect(game.openChest(day(2))).rejects.toThrow();
+    expect((await game.journal()).filter((e) => e.kind === 'chest').map((e) => e.payload)).toEqual([
+      { weekStart: day(2), activeDays: 3, goal: 3, tokens: 6, gold: 150 },
+    ]);
+    // A rollover is applied once: closing again the same day closes nothing.
+    expect((await game.closeWeeks(day(10))).closed).toEqual([]);
+  });
+
+  it('closes on Monday once Sunday is logged; a week below its goal has no chest', async () => {
+    const { game, clock } = await setUp();
+    await logDays(game, clock, [2, 8]);
+    expect((await game.closeWeeks(day(9))).closed).toEqual([day(2)]);
+    expect(await game.chests()).toEqual([]);
+  });
+
+  it('T10 against the database: four weeks of 4 against goal 3 bring the offer; accepting raises the goal from this week', async () => {
+    const { db, clock, game } = await setUp();
+    await logDays(game, clock, [2, 3, 4, 5, 9, 10, 11, 12, 16, 17, 18, 19, 23, 24, 25, 26]);
+    expect((await game.closeWeeks(day(24))).closed).toEqual([day(2), day(9), day(16)]);
+    expect(await game.goalOffer()).toBeNull();
+    await logDays(game, clock, [30]); // Monday of the next week, so its row exists at goal 3
+    const rollover = await game.closeWeeks(day(31));
+    expect(rollover.closed).toEqual([day(23)]);
+    expect(await game.goalOffer()).toEqual({ goal: 3, raiseTo: 4 });
+
+    await game.answerGoalOffer(true, day(31));
+    expect(await game.goalOffer()).toBeNull();
+    expect((await game.settings())?.weeklyGoal).toBe(4);
+    expect(await weekRow(db, day(30))).toMatchObject({ goal: 4, active_days: 1 });
+    // Every closed week met its goal.
+    expect((await game.chests()).map((w) => w.weekStart)).toEqual([day(2), day(9), day(16), day(23)]);
+  });
+
+  it('declining resets the run and keeps the goal', async () => {
+    const { db, clock, game } = await setUp();
+    await logDays(game, clock, [2, 3, 4, 5, 9, 10, 11, 12, 16, 17, 18, 19, 23, 24, 25, 26]);
+    await game.closeWeeks(day(31));
+    expect(await game.goalOffer()).toEqual({ goal: 3, raiseTo: 4 });
+    await game.answerGoalOffer(false, day(31));
+    expect(await game.goalOffer()).toBeNull();
+    expect((await game.settings())?.weeklyGoal).toBe(3);
+    expect(await db.all('SELECT goal_exceed_run FROM settings')).toEqual([{ goal_exceed_run: 0 }]);
+  });
+
+  it('an unplayed week between resets the run', async () => {
+    const { clock, game } = await setUp();
+    await logDays(game, clock, [2, 3, 4, 5, 9, 10, 11, 12, 23, 24, 25, 26, 30, 31]);
+    clock.tick(86_400);
+    await game.logSession({ localDate: '2026-04-01', trackId: 'walk', tier: 'medium', feel: 'right' });
+    await game.logSession({ localDate: '2026-04-02', trackId: 'walk', tier: 'medium', feel: 'right' });
+    await game.closeWeeks('2026-04-07');
+    expect(await game.goalOffer()).toBeNull();
+  });
+
+  it('T11 against the database: W1 (2), W2 (0), W3 (1) unlock mobility, unplaced, with a journal entry; core waits', async () => {
+    const { db, clock, game } = await setUp();
+    await logDays(game, clock, [2, 3, 17]);
+    const rollover = await game.closeWeeks(day(24));
+    expect(rollover).toEqual({ closed: [day(2), day(9), day(16)], unlocked: ['mobility'] });
+    const mobility = (await game.tracks()).find((t) => t.trackId === 'mobility');
+    expect(mobility).toMatchObject({ level: 1, placedAt: null });
+    expect((await game.tracks()).some((t) => t.trackId === 'core')).toBe(false);
+    expect(await game.available()).toEqual(['walk', 'push', 'legs']);
+    expect((await game.unseenJournal('unlock')).map((e) => e.payload['trackId'])).toEqual(['mobility']);
+    // Once: a second rollover the same day unlocks nothing more.
+    expect((await game.closeWeeks(day(24))).unlocked).toEqual([]);
+    expect(await db.all("SELECT track_id FROM track_state WHERE track_id = 'mobility'")).toHaveLength(1);
+    // Placing it puts it in the rotation.
+    await game.place('mobility', 2);
+    expect(await game.available()).toEqual(['walk', 'push', 'legs', 'mobility']);
+  });
+
+  it('a goal changed in Settings applies to the current week, and later weeks', async () => {
+    const { db, clock, game } = await setUp();
+    await logDays(game, clock, [2]);
+    await game.updateSettings({ weeklyGoal: 2 }, day(4));
+    expect(await weekRow(db, day(2))).toMatchObject({ goal: 2 });
+    await logDays(game, clock, [9]);
+    expect(await weekRow(db, day(9))).toMatchObject({ goal: 2 });
   });
 });
 

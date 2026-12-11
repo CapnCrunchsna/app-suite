@@ -24,11 +24,11 @@ inside it.
   RPG hero. Ionic + Capacitor (Android-first) + PWA, local-first SQLite on device, no network.
   App at `apps/fit-for-the-realm`, libs under `libs/fit-for-the-realm/`. Spec:
   `docs/fit-for-the-realm-spec.md` — normative, phases strict, §14 prohibitions are hard
-  rules. Open choices go in the app's `DECISIONS.md`. **Phases 0–3 done** (the daily loop,
-  then the hero: power, conditioning and drain, the idle simulation, zones and bosses, the
-  journal, the Hero tab and the reward screen; then gear: drops with a reveal card, equip and
-  tempering); Phase 4 (weeks and reminders) is next. Playtests: its web build on the Playtest Hub, opened with `?playtest=1` for
-  the day-skip controls (`scripts/playtest-hub/build.mjs fit-for-the-realm`).
+  rules. Open choices go in the app's `DECISIONS.md`. **Phases 0–4 built** (the daily loop;
+  the hero; gear; then weeks: chests, the goal offer, unlocks and the daily reminder); Phase 4
+  waits on the reminder firing on a real device, and Phase 5 (village and polish) is next.
+  Playtests: its web build on the Playtest Hub, opened with `?playtest=1` for the day-skip
+  controls (`scripts/playtest-hub/build.mjs fit-for-the-realm`); the reminder is native only.
 - **Shared SQLite** — `libs/shared/sqlite` (the `SqlDb` port, `runMigrations`, and a
   better-sqlite3 `SqlDb` at `@metrum/shared-sqlite/testing`) and
   `libs/shared/sqlite-capacitor` (the Capacitor adapter). Used by Meal Planner and Fit for

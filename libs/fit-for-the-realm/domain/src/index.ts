@@ -6,6 +6,7 @@
  * Phase 1: offers, placement, rotation, comeback and the scaling rules (§5, §6).
  * Phase 2: power, conditioning and the idle simulation (§7).
  * Phase 3: item drops, auto-equip and tempering (§8.2–8.3).
+ * Phase 4: weeks, chests, the goal offer and unlocks (§9); the reminder schedule (§10).
  */
 
 export * from './lib/dates.js';
@@ -16,6 +17,8 @@ export * from './lib/mirror.js';
 export * from './lib/hero.js';
 export * from './lib/simulation.js';
 export * from './lib/gear.js';
+export * from './lib/weeks.js';
+export * from './lib/reminders.js';
 
 /** The spec phase this lib's rules are complete through. */
-export const DOMAIN_PHASE = 3;
+export const DOMAIN_PHASE = 4;

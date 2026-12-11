@@ -111,6 +111,24 @@ CREATE TABLE village (                       -- Phase 5
 );
 `,
   },
+  {
+    // Phase 4 (§9). `weeks_closed_through` is the newest week whose rollover has been
+    // applied (the goal-exceed run, unlocks), so a rollover is applied once. Weeks were not
+    // written before Phase 4, so they are rebuilt from the sessions, at the current goal.
+    version: 2,
+    name: 'weeks: closed-through marker, backfill from sessions',
+    sql: `
+ALTER TABLE settings ADD COLUMN weeks_closed_through TEXT;  -- local Monday (§9)
+
+INSERT INTO weeks (week_start, goal, active_days, tier_points)
+SELECT date(local_date, '-' || ((CAST(strftime('%w', local_date) AS INTEGER) + 6) % 7) || ' days') AS ws,
+       COALESCE((SELECT weekly_goal FROM settings WHERE id = 1), 3),
+       COUNT(*),
+       SUM(CASE tier WHEN 'easy' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END)
+FROM sessions
+GROUP BY ws;
+`,
+  },
 ];
 
 /** Applies every migration newer than the database, each in its own transaction. Returns the resulting version. */
