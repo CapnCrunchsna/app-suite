@@ -31,7 +31,12 @@ export const NONE = -1;
       <ion-radio-group [value]="value() ?? null" (ionChange)="chosen.emit($any($event).detail.value)">
         @for (rung of rungs(); track rung.index) {
           <ion-item>
-            <ion-radio [value]="rung.index" justify="space-between">{{ rung.label }}</ion-radio>
+            <ion-radio [value]="rung.index" justify="space-between" class="ion-text-wrap">
+              {{ rung.label }}
+              @if (rung.cue) {
+                <p class="cue">{{ rung.cue }}</p>
+              }
+            </ion-radio>
           </ion-item>
         }
         <ion-item>
@@ -43,6 +48,9 @@ export const NONE = -1;
       </ion-item>
     </ion-list>
   `,
+  styles: `
+    .cue { margin: 2px 0 6px; font-size: 0.85rem; color: var(--ion-color-medium); white-space: normal; }
+  `,
 })
 export class PlacementList {
   readonly trackId = input.required<TrackId>();
@@ -52,9 +60,15 @@ export class PlacementList {
 
   protected readonly none = NONE;
   protected readonly track = computed(() => TRACKS[this.trackId()]);
-  protected readonly rungs = computed(() =>
-    this.track().ladder.map((_, index) => ({ index, label: rungLabelAt(this.trackId(), index) })),
-  );
+  /** Every rung, with the how-to where an exercise first appears. */
+  protected readonly rungs = computed(() => {
+    const { ladder, variants } = this.track();
+    return ladder.map((rung, index) => ({
+      index,
+      label: rungLabelAt(this.trackId(), index),
+      cue: variants[rung.variant].name && ladder[index - 1]?.variant !== rung.variant ? variants[rung.variant].cue : '',
+    }));
+  });
 }
 
 /** A placement choice as `GameRepo` takes it. */

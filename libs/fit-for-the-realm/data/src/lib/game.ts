@@ -47,6 +47,7 @@ import {
   seededRng,
   SESSION_REWARDS,
   temperCost,
+  temperRefund,
   type ChangeReason,
   type DropSource,
   type NewItem,
@@ -193,6 +194,9 @@ export interface GoalOffer {
 
 /** Tempering refused: the item is at five tempers, or the tokens don't cover the cost (§8.3). */
 export class CannotTemperError extends Error {}
+
+/** Letting go refused: the item is equipped (§8.4). */
+export class CannotLetGoError extends Error {}
 
 /** A session in a day that already has one (§5.4: one session per local day). */
 export class DayAlreadyLoggedError extends Error {
@@ -609,7 +613,7 @@ export class GameRepo {
     return rows.map(toWeek);
   }
 
-  /** Every item owned (§4: never deleted), by slot, oldest first. */
+  /** Every item owned, by slot, oldest first. Only the player removes one (§8.4). */
   async items(): Promise<Item[]> {
     const rows = await this.db.all<ItemRow>('SELECT * FROM items ORDER BY slot, created_at, rowid');
     return rows.map(toItem);
@@ -650,6 +654,26 @@ export class GameRepo {
   }
 
   /**
+   * Lets owned items go (§8.4), all or none: their rows are deleted and every token spent
+   * tempering them comes back. An equipped item is refused, so power never changes here. The
+   * `item` journal entries stay: they are the history of what was found.
+   */
+  async letGo(itemIds: readonly string[]): Promise<{ readonly refunded: number; readonly tokens: number }> {
+    return this.db.transaction(async (tx) => {
+      let refunded = 0;
+      for (const id of new Set(itemIds)) {
+        const item = await itemIn(tx, id);
+        if (item.equipped) throw new CannotLetGoError(`${item.name} is equipped`);
+        refunded += temperRefund(item.tempers);
+        await tx.run('DELETE FROM items WHERE id = ?', [id]);
+      }
+      await tx.run('UPDATE hero SET tokens = tokens + ? WHERE id = 1', [refunded]);
+      const [hero] = await tx.all<{ tokens: number }>('SELECT tokens FROM hero WHERE id = 1');
+      return { refunded, tokens: hero?.tokens ?? 0 };
+    });
+  }
+
+  /**
    * Hard sessions rated "About right" still needed for this track's next level (§6.2 rule 2,
    * with the window sliding), or null at the ceiling or for an unplaced track.
    */
@@ -682,6 +706,13 @@ export class GameRepo {
   /** The whole journal, newest first, at most `limit` entries. */
   async journal(limit = 50): Promise<JournalEntry[]> {
     const rows = await this.db.all<JournalRow>('SELECT * FROM journal ORDER BY at DESC, rowid DESC LIMIT ?', [limit]);
+    return rows.map(toEntry);
+  }
+
+  /** Every journal entry of the given kinds, oldest first (the road's scenes, §12). */
+  async journalOf(kinds: readonly string[]): Promise<JournalEntry[]> {
+    if (kinds.length === 0) return [];
+    const rows = await this.db.all<JournalRow>(`SELECT * FROM journal WHERE kind IN (${kinds.map(() => '?').join(', ')}) ORDER BY at, rowid`, [...kinds]);
     return rows.map(toEntry);
   }
 

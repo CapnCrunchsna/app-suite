@@ -1,53 +1,89 @@
 /**
- * The hero canvas (spec §12): a flat backdrop per zone, the road, the hero at
- * `position / length` along it, marked in ten floors, the boss at the end (the tenth), and a
- * ✓ over the boss once beaten.
- * Placeholder art drawn from simple shapes. Redrawn when an input or the size changes;
- * there is no animation loop.
+ * The hero canvas (spec §12): `drawScene` on a `<canvas>`, redrawn when an input or the size
+ * changes. With `from`, the hero walks once from there to where they are now (about a second;
+ * not at all with reduced motion); there is no standing animation loop.
  */
 
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, viewChild } from '@angular/core';
 import { ZONES } from '@metrum/fit-for-the-realm-content';
 import { floorOf } from '@metrum/fit-for-the-realm-domain';
+import { BARE, drawScene, type Look } from './scene';
+
+const WALK_MS = 1400;
 
 @Component({
   selector: 'ffr-hero-canvas',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<canvas #canvas role="img" [attr.aria-label]="label()"></canvas>`,
+  template: `<canvas #canvas role="img" [attr.aria-label]="label()" [style.height.px]="height()"></canvas>`,
   styles: `
     :host { display: block; }
-    canvas { display: block; width: 100%; height: 140px; border-radius: 12px; }
+    canvas { display: block; width: 100%; border-radius: 12px; }
   `,
 })
 export class HeroCanvas {
   readonly zone = input.required<number>();
-  readonly position = input.required<number>();
+  readonly position = input(0);
+  /** Where in this zone the hero starts walking from; null to stand still. */
+  readonly from = input<number | null>(null);
   readonly bossBeaten = input(false);
   readonly camped = input(false);
+  readonly look = input<Look>(BARE);
+  readonly framing = input<'road' | 'portrait'>('road');
+  readonly veiled = input(false);
+  readonly height = input(170);
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
+  private frame = 0;
 
   protected readonly label = computed(() => {
     const z = ZONES[this.zone() - 1];
+    if (this.veiled()) return `${z.name}, not reached yet.`;
+    if (this.framing() === 'portrait') return this.bossBeaten() ? `Your hero in ${z.name}, with ${z.boss} beaten.` : `Your hero in ${z.name}, facing ${z.boss}.`;
     const floor = floorOf(this.zone(), this.position());
     if (this.camped()) return `Your hero is camped on floor ${floor}, before ${z.boss}, in ${z.name}.`;
     return `Your hero is on floor ${floor}, in ${z.name}${this.bossBeaten() ? ', whose boss is beaten' : ''}.`;
   });
 
   constructor() {
-    effect(() => this.draw());
-    const observer = new ResizeObserver(() => this.draw());
+    effect(() => this.play());
+    const observer = new ResizeObserver(() => this.draw(this.position()));
     effect(() => observer.observe(this.canvas().nativeElement));
-    inject(DestroyRef).onDestroy(() => observer.disconnect());
+    inject(DestroyRef).onDestroy(() => {
+      observer.disconnect();
+      cancelAnimationFrame(this.frame);
+    });
   }
 
-  private draw(): void {
-    const el = this.canvas().nativeElement;
-    const zone = ZONES[this.zone() - 1];
-    const progress = Math.max(0, Math.min(1, this.position() / zone.length));
-    const beaten = this.bossBeaten();
-    const camped = this.camped();
+  private play(): void {
+    cancelAnimationFrame(this.frame);
+    const from = this.from();
+    const to = this.position();
+    const still = from === null || from === to || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    this.draw(still ? to : from);
+    if (still) return;
+    let start = 0;
+    const step = (now: number) => {
+      start ||= now;
+      const t = Math.min(1, (now - start) / WALK_MS);
+      this.draw(from + (to - from) * (1 - (1 - t) ** 2));
+      if (t < 1) this.frame = requestAnimationFrame(step);
+    };
+    this.frame = requestAnimationFrame(step);
+  }
 
+  private draw(position: number): void {
+    const el = this.canvas().nativeElement;
+    // Read every input first, so the effect follows them even before the canvas has a size.
+    const scene = {
+      framing: this.framing(),
+      zone: this.zone(),
+      progress: position / ZONES[this.zone() - 1].length,
+      beaten: this.bossBeaten(),
+      camped: this.camped(),
+      look: this.look(),
+      veiled: this.veiled(),
+    };
+    this.height();
     const w = el.clientWidth;
     const h = el.clientHeight;
     if (!w || !h) return;
@@ -57,71 +93,6 @@ export class HeroCanvas {
     const ctx = el.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    // Backdrop: the zone's colour, with a paler sky.
-    ctx.fillStyle = zone.colour;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.fillRect(0, 0, w, h * 0.45);
-
-    // The road.
-    const roadY = Math.round(h * 0.72);
-    ctx.fillStyle = '#6b4f2a';
-    ctx.fillRect(0, roadY, w, 6);
-
-    // The boss at the end of the road.
-    const bossX = w - 34;
-    const startX = 20;
-    const endX = bossX - 30;
-    // Ten floor markers along the road; the boss holds the tenth.
-    ctx.fillStyle = 'rgba(75, 54, 33, 0.7)';
-    for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(startX + (i * (endX - startX)) / 10) - 1, roadY - 6, 2, 18);
-    ctx.fillStyle = beaten ? 'rgba(59, 47, 47, 0.45)' : '#3b2f2f';
-    ctx.beginPath();
-    ctx.moveTo(bossX - 18, roadY);
-    ctx.lineTo(bossX, roadY - 46);
-    ctx.lineTo(bossX + 18, roadY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = beaten ? '#cfc4b8' : '#f59e0b';
-    ctx.fillRect(bossX - 6, roadY - 28, 3, 3);
-    ctx.fillRect(bossX + 3, roadY - 28, 3, 3);
-    if (beaten) {
-      ctx.strokeStyle = '#15803d';
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(bossX - 12, roadY - 66);
-      ctx.lineTo(bossX - 3, roadY - 56);
-      ctx.lineTo(bossX + 14, roadY - 78);
-      ctx.stroke();
-    }
-
-    // The hero, `position / length` along the road short of the boss.
-    const heroX = Math.round(startX + progress * (endX - startX));
-    if (camped) {
-      ctx.fillStyle = '#7c5a3a';
-      ctx.beginPath();
-      ctx.moveTo(heroX - 30, roadY);
-      ctx.lineTo(heroX - 19, roadY - 20);
-      ctx.lineTo(heroX - 8, roadY);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.fillStyle = '#b45309';
-    ctx.fillRect(heroX - 6, roadY - 26, 12, 20);
-    ctx.fillStyle = '#4b3621';
-    ctx.fillRect(heroX - 6, roadY - 6, 4, 6);
-    ctx.fillRect(heroX + 2, roadY - 6, 4, 6);
-    ctx.fillStyle = '#f1c27d';
-    ctx.beginPath();
-    ctx.arc(heroX, roadY - 32, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#d1d5db';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(heroX + 8, roadY - 12);
-    ctx.lineTo(heroX + 8, roadY - 34);
-    ctx.stroke();
+    drawScene(ctx, w, h, scene);
   }
 }

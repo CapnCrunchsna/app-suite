@@ -34,4 +34,9 @@ describe('content §3.1–3.2', () => {
       }
     }
   });
+
+  it('explains each of the six mobility stretches (§3.2)', () => {
+    expect(TRACKS.mobility.routine).toHaveLength(6);
+    for (const stretch of TRACKS.mobility.routine ?? []) expect(stretch.cue).toBeTruthy();
+  });
 });

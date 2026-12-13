@@ -1,8 +1,9 @@
 /**
  * The reward screen (spec §11), shown after logging: conditioning gained with the bar
  * animating, tokens gained, the promotion celebration or a neutral recalibration, each item
- * drop as a face-down card the player taps to reveal (§8.2), then "While you were away":
- * the unseen journal entries, newest last, plus gold. The caller marks the entries seen when
+ * drop as a face-down card the player taps to reveal (§8.2), then "While you were away": the
+ * hero walking the road since last time, a scene for each boss that fell, the unseen journal
+ * entries, newest last, plus gold. The caller marks the entries seen when
  * it closes.
  */
 
@@ -10,9 +11,11 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal, ty
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonContent } from '@ionic/angular/ion-content';
 import { ModalController } from '@ionic/angular/modal-controller';
-import { SLOT_NAMES, TRACKS } from '@metrum/fit-for-the-realm-content';
+import { SLOT_NAMES, TRACKS, ZONES } from '@metrum/fit-for-the-realm-content';
 import type { Drop, JournalEntry, LogResult, RoadPoint } from '@metrum/fit-for-the-realm-data';
 import { CONDITIONING_MAX, floorOf, rungLabelAt, type Tier } from '@metrum/fit-for-the-realm-domain';
+import { HeroCanvas } from '../hero/hero-canvas';
+import { BARE, type Look } from '../hero/scene';
 import { powerText, RARITY_NAMES, SLOT_GLYPHS } from '../shared/gear-text';
 import { journalText } from '../shared/journal-text';
 
@@ -20,7 +23,7 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
 
 @Component({
   selector: 'ffr-reward-modal',
-  imports: [IonContent, IonButton],
+  imports: [IonContent, IonButton, HeroCanvas],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ion-content class="ion-padding">
@@ -78,10 +81,20 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
           <span>Effort tokens</span>
           <strong>+{{ result().rewards.tokens }}</strong>
         </div>
+        <p class="use">Spend them on your gear: Hero tab, Equipment.</p>
       </section>
 
       <section class="away">
         <h2>While you were away</h2>
+        @for (k of fallen(); track k) {
+          <figure>
+            <ffr-hero-canvas framing="portrait" [height]="150" [zone]="k" [bossBeaten]="true" [look]="look()" />
+            <figcaption>{{ bossOf(k) }} fell</figcaption>
+          </figure>
+        }
+        @if (roadTo(); as to) {
+          <ffr-hero-canvas class="walk" [height]="130" [zone]="to.zone" [position]="to.position" [from]="walkFrom()" [bossBeaten]="to.zone <= bossesCleared()" [camped]="camped()" [look]="look()" />
+        }
         @if (roadText(); as r) {
           <p class="road">{{ r }}</p>
         }
@@ -114,6 +127,10 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
     .row { display: flex; justify-content: space-between; margin: 8px 0 4px; }
     .bar { height: 12px; border-radius: 6px; background: var(--ion-color-light); overflow: hidden; }
     .fill { height: 100%; background: var(--ion-color-primary); transition: width 900ms ease-out; }
+    .use { margin: 0; font-size: 0.85rem; color: var(--ion-color-medium); }
+    .away figure { margin: 0 0 12px; }
+    .away figcaption { text-align: center; font-weight: 700; color: var(--ion-color-primary); margin-top: 4px; }
+    .away .walk { margin-bottom: 8px; }
     .away h2 { font-size: 1.1rem; margin: 24px 0 8px; }
     .away ul { list-style: none; padding: 0; margin: 0 0 24px; }
     .away li { padding: 6px 0; border-bottom: 1px solid var(--ion-color-light); }
@@ -171,6 +188,25 @@ export class RewardModal implements AfterViewInit {
   readonly roadFrom = input<RoadPoint | null>(null);
   readonly roadTo = input<RoadPoint | null>(null);
 
+  readonly look = input<Look>(BARE);
+  readonly bossesCleared = input(0);
+  readonly camped = input(false);
+
+  /** The zones whose boss fell while away, the last three at most. */
+  protected readonly fallen = computed(() =>
+    this.away()
+      .filter((e) => e.kind === 'boss_cleared')
+      .map((e) => Number(e.payload['zone']))
+      .slice(-3),
+  );
+  /** Where the walk starts in the zone the hero is in now: its edge, if they came from an earlier one. */
+  protected readonly walkFrom = computed(() => {
+    const from = this.roadFrom();
+    const to = this.roadTo();
+    if (!from || !to || from.zone > to.zone) return null;
+    return from.zone === to.zone ? from.position : 0;
+  });
+
   protected readonly max = CONDITIONING_MAX;
   private readonly animated = signal(false);
 
@@ -209,6 +245,10 @@ export class RewardModal implements AfterViewInit {
   protected readonly trackName = computed(() => TRACKS[this.result().session.trackId].name);
   private readonly opened = signal<ReadonlySet<string>>(new Set());
   protected readonly allOpen = computed(() => this.result().drops.every((d) => this.opened().has(d.item.id)));
+
+  protected bossOf(k: number): string {
+    return ZONES[k - 1].boss;
+  }
 
   protected isOpen(id: string): boolean {
     return this.opened().has(id);

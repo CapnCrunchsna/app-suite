@@ -1,5 +1,5 @@
 /**
- * Gear (spec §8.2–8.3): item drops, auto-equip and tempering, with names from §3.4.
+ * Gear (spec §8.2–8.4): item drops, auto-equip, tempering and its refund, with names from §3.4.
  * Randomness is an injected `rng(): number` in [0, 1); `seededRng` is the app's, seeded from
  * the session id so the same session always yields the same drop.
  */
@@ -71,6 +71,13 @@ export function autoEquips(newEffective: number, equippedEffective: number | nul
 /** §8.3: `3 × (tempers + 1)` effort tokens, or null at the maximum. */
 export function temperCost(tempers: number): number | null {
   return tempers >= MAX_TEMPERS ? null : 3 * (tempers + 1);
+}
+
+/** §8.4: every token spent tempering an item, given back when the player lets it go. */
+export function temperRefund(tempers: number): number {
+  let spent = 0;
+  for (let i = 0; i < tempers; i++) spent += temperCost(i) ?? 0;
+  return spent;
 }
 
 /**

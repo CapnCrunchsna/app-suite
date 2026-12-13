@@ -137,7 +137,8 @@ Each variant has a **one-line how-to cue** (e.g. wall push-up: "Hands on the wal
 shoulder height, body straight, chest to the wall and back"), authored in Phase 1. Mobility
 has a fixed six-stretch routine (cat-cow, hip flexor stretch, hamstring stretch, thoracic
 rotation, calf stretch, child's pose), shown as text with a cue each. The routine is the
-same at every rung; only the minutes change.
+same at every rung; only the minutes change. Placement (§5.3) shows each exercise's cue where
+it first appears, so a name nobody has met yet ("dead bugs") is explained before it is chosen.
 
 ### 3.3 Zones
 
@@ -244,7 +245,7 @@ CREATE TABLE hero (                          -- exactly one row, id = 1
   sim_at           TEXT NOT NULL                    -- UTC; the simulation has run up to here
 );
 
-CREATE TABLE items (                         -- never deleted
+CREATE TABLE items (                         -- removed only by the player (§8.4)
   id          TEXT PRIMARY KEY,
   slot        TEXT NOT NULL CHECK (slot IN ('boots','weapon','armor','trinket','shield')),
   name        TEXT NOT NULL,
@@ -281,8 +282,8 @@ CREATE TABLE village (                       -- Phase 5
 ```
 
 Sessions, level changes, items, journal entries and weeks are history: **nothing deletes
-them** except the player's own Settings → Reset progress or Delete all data (§11). There is
-no soft delete because v1 has no undo.
+them** except the player's own Settings → Reset progress or Delete all data (§11), and, for an
+item, letting it go (§8.4). There is no soft delete because v1 has no undo.
 
 ## 5. The daily task
 
@@ -497,6 +498,13 @@ sessions and week chests. Any owned item can be tempered, equipped or not.
 Equipping by hand and tempering first run the simulation up to now (§7.3), so the hours
 before the change keep the gear they had.
 
+### 8.4 Letting items go
+
+A spare item (one not equipped) can be **let go** from the Hero tab, one at a time or all of a
+slot's spares at once, behind a confirm. It leaves the inventory for good, and **every token
+spent tempering it comes back** (`3 + 6 + …`, so 3, 9, 18, 30 or 45). An untempered item gives
+nothing: tokens still come only from sessions and week chests. Its journal entries stay.
+
 ## 9. Weeks, goals and unlocks
 
 ### 9.1 Weekly goal
@@ -553,27 +561,33 @@ and stop if anything hurts. If you have a health condition, check with a doctor 
 (sets `disclaimer_seen`). Then: hero name, reminder time, and placement for walk, push and
 legs (§5.3).
 
-**Today** — today's track name and the three tier cards (§5.1), the selected one with its
-cue; the **promotion outlook** on the Hard card ("about N more to level up": the Hard
+**Today** — at the top, the hero on the road (§12) with their floor and the **next boss**: its
+name and floor, the hero's power against its power as a bar, and about how many days' walk is
+left; tapping it opens the Hero tab. Then today's track name and the three tier cards (§5.1),
+the selected one with its cue (and, for mobility, the six stretches); the **promotion outlook** on the Hard card ("about N more to level up": the Hard
 sessions rated *About right* that would fire §6.2 rule 2, with the window sliding; absent at
 the ceiling); "Do something else today" (§5.2); "Log yesterday" when it applies (§5.5);
-Done and the optional feel (§5.4) → reward screen. Pending placements (§9.3) and chests (§9.1) appear here as cards. Once today is
+Done and the optional feel (§5.4) → reward screen. Pending placements (§9.3) and chests (§9.1) appear here as cards; a chest says what is in it
+and what tokens and gold are for. Once today is
 logged, Today shows what was done and "Tomorrow: <track>".
 
 **Reward screen** (modal, after logging) — conditioning gained (the bar animates), tokens
 gained, each item drop as a **reveal card** (face down until tapped, then flipping to the
 item's slot, rarity, name and power and whether it was equipped; once every card is open,
 the hero's power without and with the drops), a promotion celebration if one happened or else the
-promotion outlook for the track just logged, then **"While you were away"**: how far the hero
-went since the last reward screen closed, the unseen journal entries since the last view,
-newest last, plus total gold. Closing it marks them seen.
+promotion outlook for the track just logged, then **"While you were away"**: a scene
+for each boss that fell (the last three at most), the hero walking the road from where they
+were when the last reward screen closed to where they are now, the unseen journal entries since
+the last view, newest last, plus total gold. Closing it marks them seen.
 
-**Hero** — the hero canvas (§12); power with its breakdown (base, gear ×, conditioning ×);
+**Hero** — the hero canvas (§12) and the next boss (as on Today); the road as a strip of ten
+**scenes**, one per zone with its floor range, opening at the hero's own: a beaten zone shows
+the hero in the gear they wore the day its boss fell, with the date, and a zone not reached yet
+is in shadow; power with its breakdown (base, gear ×, conditioning ×);
 the conditioning bar and its state (§7.2); stats per track (L and stat name); equipment slots,
-one per placed track, each tappable to see the owned items for that slot, equip, and temper
-(§8.3); the hero's
-floor (§3.3); the road (10 zones with their floor ranges: cleared ✓, current, frontier,
-locked) with the boss hint (§7.5) when camped; the journal. A **Village** segment appears in Phase 5.
+one per placed track, each tappable to see the owned items for that slot, equip, temper
+(§8.3) and let go (§8.4); what effort tokens and gold are for; the hero's floor (§3.3); the boss
+hint (§7.5) when camped; the journal. A **Village** segment appears in Phase 5.
 
 **Progress** — per track: today's Easy/Medium/Hard, the ladder with the current level
 marked, and the **progress mirror**: one sentence comparing the current offers with the
@@ -589,18 +603,23 @@ hero starts again on floor 1); export data (share a JSON dump of all tables); de
 (typed confirmation "DELETE"). Nothing else, except in **playtest mode**: the Playtest Hub opens the app with
 `?playtest=1`, which adds a Playtest section (the game date, skip one day, skip 10 days, back
 to the real date) that moves the app's clock by whole days so the daily loop can be played
-in minutes. The installed app never shows it.
+in minutes, and a bar on Today: skip a day, skip a week, and the mini-game sketches (§16), which
+save nothing. The installed app never shows any of it.
 
 **Empty states** — every list names the action that fills it (for example, the journal before
 any session: "Log your first task and your hero sets out").
 
 ## 12. The hero canvas
 
-One Angular component wrapping a `<canvas>`. It draws a flat backdrop colour per zone, the
+One Angular component wrapping a `<canvas>`. It draws each zone's own scenery, the
 road as a horizontal line marked in ten floors (§3.3), the hero at `position / length`
-along it, the boss at the end, and a ✓ over the boss if beaten. Placeholder art (simple shapes or a free pixel sprite set
+along it, the zone's boss at the end, and a ✓ over the boss if beaten. The hero wears what is
+equipped: each slot shows, and looks different in each §3.4 name band. A second, close-up
+framing of hero and boss draws the road's scenes (§11); the gear of a past scene is read from
+the journal's `item` entries, which outlive the items. Placeholder art (simple shapes or a free pixel sprite set
 with a compatible licence, recorded in `DECISIONS.md`) is acceptable for all of v1. It is
-redrawn on state change only; no animation loop is required.
+redrawn on state change only; the one animation is the reward screen's short walk, off with
+reduced motion.
 
 ## 13. Build phases and acceptance criteria
 
@@ -644,8 +663,8 @@ loop (place → log Hard → promotion → drop → hero advances → boss falls
    boxes or paid boosts. Gold never buys power or tokens; idle play never drops items.
 5. **Never take earned things away.** Items, cleared bosses, journal and history are
    permanent. Only conditioning drains; only §6 changes levels. The one exception is the
-   player's own choice: Reset progress and Delete all data (§11), each behind a typed
-   confirmation.
+   player's own choice: letting a spare item go (§8.4), behind a confirm, and Reset progress and
+   Delete all data (§11), each behind a typed confirmation.
 6. **No streak counter and no guilt copy.** Nothing says "you missed", "streak lost" or
    similar. Ease-offs and comebacks are worded neutrally.
 7. **One notification a day, at most.** The game never notifies on its own account.
@@ -719,10 +738,14 @@ is 2 and mobility unlocks; core does not.
 - Health Connect / HealthKit step import for the walk track.
 - iOS.
 - Separate combat roles per stat (Stamina speed is the only one in v1).
-- Gear sets and set bonuses; regions beyond the Dragon's Lair (the road past floor 100:
-  decided after Phase 3).
+- Gear sets and set bonuses; regions beyond the Dragon's Lair (decided 2026-12-13: the
+  road stops at the Dragon).
 - Multiple sessions per day; a planned-rest-day calendar.
 - **Logging other exercise** (from the Phase 2 playtest): a way to record a workout outside
   the day's three choices (a run, a class, a hike) with some equivalence to Easy, Medium or
   Hard. Not designed yet; §5.4's one session a day and §6's window are what it must fit.
+- **A mini-game** (from the Phase 4 playtest): something to play besides the task, opened by the
+  week's active days. Two sketches are on the Playtest Hub, a boss duel and a delve under the
+  road. Whatever is chosen must fit §14.4 (it pays gold and curios, never power, tokens or
+  items), §14.7 (it never notifies), and stay optional.
 - Social, sharing, cloud backup.

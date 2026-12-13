@@ -1,6 +1,6 @@
 import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
 import { hardDrop, heroPower, seededRng } from '@metrum/fit-for-the-realm-domain';
-import { CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
+import { CannotLetGoError, CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
 import { migrate } from './migrations.js';
 
 async function setUp(placements = { walk: 3, push: 3, legs: 3 }) {
@@ -301,6 +301,34 @@ describe('GameRepo — gear (§8.2–8.3)', () => {
     await expect(game.temper(item.id)).rejects.toBeInstanceOf(CannotTemperError);
     expect((await game.items())[0].tempers).toBe(0);
     expect((await game.hero())?.tokens).toBe(2);
+  });
+
+  it('lets items go, refunding their tempers in tokens only, and keeps what the journal says was found', async () => {
+    const { db, game } = await setUp();
+    const drop = async (n: number) => (await game.logSession({ localDate: day(n), trackId: 'walk', tier: 'hard', feel: 'much' })).drops[0].item;
+    const worn = await drop(1);
+    await db.run('UPDATE items SET power = 50 WHERE id = ?', [worn.id]);
+    const spare = await drop(2);
+    const tempered = await drop(3);
+    await db.run('UPDATE hero SET tokens = 20, gold = 7 WHERE id = 1');
+    await game.temper(tempered.id);
+    await game.temper(tempered.id);
+    const gear = await game.gear();
+
+    expect(await game.letGo([spare.id, tempered.id])).toEqual({ refunded: 9, tokens: 20 });
+    expect((await game.items()).map((i) => i.id)).toEqual([worn.id]);
+    expect(await game.gear()).toBe(gear);
+    expect((await game.hero())?.gold).toBe(7);
+    expect((await game.journalOf(['item'])).map((e) => e.payload['itemId'])).toEqual([worn.id, spare.id, tempered.id]);
+  });
+
+  it('refuses to let an equipped item go, and then lets none of the others go', async () => {
+    const { db, game } = await setUp();
+    const worn = (await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'hard', feel: 'right' })).drops[0].item;
+    await db.run('UPDATE items SET power = 50 WHERE id = ?', [worn.id]);
+    const spare = (await game.logSession({ localDate: day(2), trackId: 'walk', tier: 'hard', feel: 'right' })).drops[0].item;
+    await expect(game.letGo([spare.id, worn.id])).rejects.toBeInstanceOf(CannotLetGoError);
+    expect(await game.items()).toHaveLength(2);
   });
 });
 

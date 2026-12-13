@@ -5,11 +5,14 @@
  *
  * Logging ends on the reward screen (`RewardModal`), which marks the journal seen.
  *
- * Above the task, as cards (§11): the goal offer (§9.2), each week chest waiting (§9.1) and
- * each newly unlocked track waiting for placement (§9.3).
+ * At the top, the hero on the road and the next boss to strive for; tapping it opens the Hero
+ * tab. Then, as cards (§11): the goal offer (§9.2), each week chest waiting (§9.1) and each
+ * newly unlocked track waiting for placement (§9.3). Playtest mode adds a bar that skips days
+ * and opens the mini-game sketches.
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import type { ViewWillEnter } from '@ionic/angular';
 import { ActionSheetController } from '@ionic/angular/action-sheet-controller';
 import { IonButton } from '@ionic/angular/ion-button';
@@ -24,13 +27,19 @@ import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ModalController } from '@ionic/angular/modal-controller';
-import { ROTATION_ORDER, SLOT_NAMES, TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
-import { DayAlreadyLoggedError, type GoalOffer, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
-import { addDays, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier, type Week } from '@metrum/fit-for-the-realm-domain';
+import { ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type TrackId } from '@metrum/fit-for-the-realm-content';
+import { DayAlreadyLoggedError, type GoalOffer, type Hero, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
+import { addDays, basePower, chestReward, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, weekStartOf, type Feel, type Offer, type Tier, type Week } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
-import { isPlaytest, lastRoadSeen, rememberRoadSeen, today } from '../platform/playtest';
+import { HeroCanvas } from '../hero/hero-canvas';
+import { NextGoalBar } from '../hero/next-goal';
+import { lookOf, nextGoal, type NextGoal } from '../hero/road';
+import type { Look } from '../hero/scene';
+import { isPlaytest, lastRoadSeen, rememberRoadSeen, skipDays, today } from '../platform/playtest';
 import { localInstant, Reminders } from '../platform/reminders';
 import { PlacementModal } from '../settings/placement-modal';
+import { GOLD_USE, TOKEN_USE } from '../shared/gear-text';
+import { SketchModal } from '../sketches/sketch-modal';
 import { RewardModal } from './reward-modal';
 
 interface View {
@@ -48,6 +57,9 @@ interface View {
   /** Closed weeks whose chest waits (§9.1). */
   readonly chests: readonly Week[];
   readonly goalOffer: GoalOffer | null;
+  readonly realm: { readonly hero: Hero; readonly look: Look; readonly goal: NextGoal | null; readonly floor: number } | null;
+  /** Active days so far this week. */
+  readonly activeDays: number;
 }
 
 const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -59,7 +71,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
 
 @Component({
   selector: 'ffr-today-page',
-  imports: [IonHeader, IonToolbar, IonTitle, IonContent, IonSpinner, IonButton, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent],
+  imports: [HeroCanvas, NextGoalBar, IonHeader, IonToolbar, IonTitle, IonContent, IonSpinner, IonButton, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ion-header>
@@ -74,6 +86,22 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
       @if (failure()) {
         <div class="empty-state" role="alert"><p class="error">{{ failure() }}</p></div>
       } @else if (view(); as v) {
+        @if (playtest) {
+          <div class="playtest-bar" role="group" aria-label="Playtest">
+            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(1)">Skip day</ion-button>
+            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(7)">Skip week</ion-button>
+            <ion-button size="small" fill="outline" (click)="openSketches(v)">Mini-games</ion-button>
+          </div>
+        }
+        @if (v.realm; as r) {
+          <button type="button" class="realm" (click)="openHero()">
+            <ffr-hero-canvas [height]="120" [zone]="r.hero.zone" [position]="r.hero.position" [bossBeaten]="r.hero.zone <= r.hero.bossesCleared" [camped]="r.hero.bossBlockedK === r.hero.zone" [look]="r.look" />
+            <p class="place"><strong>Floor {{ r.floor }}</strong> · {{ zoneName(r.hero.zone) }}</p>
+            @if (r.goal; as g) {
+              <ffr-next-goal [goal]="g" />
+            }
+          </button>
+        }
         @for (entry of v.comebacks; track entry.id) {
           <ion-card color="light">
             <ion-card-content>
@@ -100,7 +128,11 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
               <ion-card-subtitle>Chest opened</ion-card-subtitle>
               <ion-card-title>+{{ o.tokens }} effort tokens · +{{ o.gold }} gold</ion-card-title>
             </ion-card-header>
-            <ion-card-content><ion-button size="small" fill="clear" (click)="opened.set(null)">OK</ion-button></ion-card-content>
+            <ion-card-content>
+              <p><strong>Effort tokens:</strong> {{ tokenUse }}</p>
+              <p><strong>Gold:</strong> {{ goldUse }}</p>
+              <ion-button size="small" fill="clear" (click)="opened.set(null)">OK</ion-button>
+            </ion-card-content>
           </ion-card>
         }
         @for (w of v.chests; track w.weekStart) {
@@ -110,7 +142,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
               <ion-card-title>Week of {{ weekName(w.weekStart) }}</ion-card-title>
             </ion-card-header>
             <ion-card-content>
-              <p>{{ w.activeDays }} active days, goal {{ w.goal }}.</p>
+              <p>{{ w.activeDays }} active days, goal {{ w.goal }}. Inside: {{ inside(w).tokens }} effort tokens to strengthen your gear, and {{ inside(w).gold }} gold for your village.</p>
               <ion-button size="small" [disabled]="busy()" (click)="openChest(w.weekStart)">Open the chest</ion-button>
             </ion-card-content>
           </ion-card>
@@ -148,7 +180,16 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
                     <ion-card-title>{{ label(id, offer) }}</ion-card-title>
                   </ion-card-header>
                   @if (selected() === offer.tier) {
-                    <ion-card-content>{{ cue(id, offer) }}</ion-card-content>
+                    <ion-card-content>
+                      {{ cue(id, offer) }}
+                      @if (routine(id); as stretches) {
+                        <ol class="routine">
+                          @for (s of stretches; track s.name) {
+                            <li><strong>{{ s.name }}.</strong> {{ s.cue }}</li>
+                          }
+                        </ol>
+                      }
+                    </ion-card-content>
                   }
                 </ion-card>
               }
@@ -210,6 +251,13 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .feel-why { margin: 0 0 4px; font-size: 0.8rem; color: var(--ion-color-medium); text-align: center; }
     .links { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
     .yesterday { margin-top: 24px; }
+    .realm { all: unset; box-sizing: border-box; display: block; width: 100%; margin-bottom: 18px; cursor: pointer; }
+    .realm:focus-visible { outline: 2px solid var(--ion-color-primary); border-radius: 12px; }
+    .place { margin: 6px 0 0; color: var(--ion-color-medium); }
+    .place strong { color: var(--ion-text-color); }
+    .routine { margin: 8px 0 0; padding-left: 1.4em; }
+    .routine li { margin-bottom: 4px; }
+    .playtest-bar { display: flex; gap: 6px; margin-bottom: 10px; }
     .playtest-date { padding: 0 12px; font-size: 0.8rem; color: var(--ion-color-medium); }
     .error { color: var(--ion-color-danger); }
     .card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
@@ -223,9 +271,13 @@ export class TodayPage implements ViewWillEnter {
   private readonly sheets = inject(ActionSheetController);
   private readonly modals = inject(ModalController);
   private readonly reminders = inject(Reminders);
+  private readonly router = inject(Router);
 
   protected readonly playtest = isPlaytest();
   protected readonly feels = FEELS;
+  protected readonly tokenUse = TOKEN_USE;
+  protected readonly goldUse = GOLD_USE;
+  protected readonly inside = chestReward;
   protected readonly view = signal<View | null>(null);
   protected readonly failure = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -284,6 +336,40 @@ export class TodayPage implements ViewWillEnter {
 
   protected cue(id: TrackId, offer: Offer): string {
     return TRACKS[id].variants[offer.rung.variant]?.cue ?? '';
+  }
+
+  protected zoneName(k: number): string {
+    return ZONES[k - 1].name;
+  }
+
+  protected routine(id: TrackId) {
+    return TRACKS[id].routine ?? null;
+  }
+
+  protected openHero(): void {
+    void this.router.navigateByUrl('/hero');
+  }
+
+  /** Playtest mode: moves the game's clock on, and runs what opening the app that day would. */
+  protected async skip(days: number): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      skipDays(days);
+      await this.store.onOpen();
+      await this.load();
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async openSketches(v: View): Promise<void> {
+    const hero = v.realm?.hero;
+    const modal = await this.modals.create({
+      component: SketchModal,
+      componentProps: { zone: Math.min(ZONES.length, (hero?.bossesCleared ?? 0) + 1), look: v.realm?.look, activeDays: v.activeDays },
+    });
+    await modal.present();
   }
 
   protected sessionLabel(s: Session): string {
@@ -400,7 +486,12 @@ export class TodayPage implements ViewWillEnter {
   /** §11 reward screen; closing it marks "While you were away" seen. */
   private async showRewards(result: LogResult, yesterday: boolean): Promise<void> {
     const game = await this.store.ready();
-    const [away, hero, outlook] = await Promise.all([game.unseenJournal(), game.hero(), game.promotionOutlook(result.session.trackId)]);
+    const [away, hero, outlook, items] = await Promise.all([
+      game.unseenJournal(),
+      game.hero(),
+      game.promotionOutlook(result.session.trackId),
+      game.items(),
+    ]);
     const roadTo = hero ? { zone: hero.zone, position: hero.position } : null;
     const modal = await this.modals.create({
       component: RewardModal,
@@ -412,6 +503,9 @@ export class TodayPage implements ViewWillEnter {
         outlook,
         roadFrom: lastRoadSeen() ?? result.simulated.from,
         roadTo,
+        look: lookOf(items),
+        bossesCleared: hero?.bossesCleared ?? 0,
+        camped: hero?.bossBlockedK === hero?.zone,
       },
     });
     await modal.present();
@@ -426,7 +520,7 @@ export class TodayPage implements ViewWillEnter {
       const game = await this.store.ready();
       await this.store.settled();
       const date = today();
-      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer] = await Promise.all([
+      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items, weeks] = await Promise.all([
         game.dueTrack(),
         game.tracks(),
         game.available(),
@@ -435,6 +529,10 @@ export class TodayPage implements ViewWillEnter {
         game.unseenJournal('comeback'),
         game.chests(),
         game.goalOffer(),
+        game.hero(),
+        game.gear(),
+        game.items(),
+        game.weeks(1),
       ]);
       const outlooks = Object.fromEntries(await Promise.all(available.map(async (id) => [id, await game.promotionOutlook(id)] as const)));
       if (this.view() && this.view()?.date !== date) {
@@ -443,6 +541,7 @@ export class TodayPage implements ViewWillEnter {
         this.selected.set(null);
         this.loggingYesterday.set(false);
       }
+      const power = hero ? heroPower(basePower(tracks.filter((t) => t.placedAt !== null).map((t) => t.level)), gear, hero.conditioning) : 0;
       this.view.set({
         date,
         due,
@@ -455,6 +554,13 @@ export class TodayPage implements ViewWillEnter {
         unplaced: ROTATION_ORDER.filter((id) => tracks.some((t) => t.trackId === id && t.placedAt === null)),
         chests,
         goalOffer,
+        realm: hero && {
+          hero,
+          look: lookOf(items),
+          goal: nextGoal(hero, power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1),
+          floor: floorOf(hero.zone, hero.position),
+        },
+        activeDays: weeks[0]?.weekStart === weekStartOf(date) ? weeks[0].activeDays : 0,
       });
       this.failure.set(null);
     } catch (error) {

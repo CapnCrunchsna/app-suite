@@ -44,6 +44,11 @@ export function journalText(entry: JournalEntry): string {
   }
 }
 
+/** "Mar 4" in the device's locale. */
+export function journalDay(at: string): string {
+  return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 /** "Mar 4, 14:00" in the device's locale, for the journal's dates. */
 export function journalWhen(at: string): string {
   return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });

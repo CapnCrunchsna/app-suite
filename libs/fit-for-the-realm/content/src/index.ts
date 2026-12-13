@@ -45,6 +45,8 @@ export interface Track {
   readonly unlockWeeks: number;
   readonly requires: readonly EquipmentId[];
   readonly variants: Readonly<Record<string, Variant>>;
+  /** The fixed stretch routine (§3.2), each stretch with its how-to; mobility only. */
+  readonly routine?: readonly Variant[];
   readonly ladder: readonly Rung[];
 }
 
@@ -108,8 +110,7 @@ export const TRACKS: Readonly<Record<TrackId, Track>> = {
   mobility: {
     id: 'mobility',
     name: 'Mobility',
-    unitNote:
-      'Minutes of the stretch routine: cat-cow, hip flexor stretch, hamstring stretch, thoracic rotation, calf stretch, child’s pose.',
+    unitNote: 'Minutes of six gentle stretches, done in order and repeated until the time is up.',
     stat: 'Agility',
     slot: 'trinket',
     unlockWeeks: 2,
@@ -117,9 +118,17 @@ export const TRACKS: Readonly<Record<TrackId, Track>> = {
     variants: {
       routine: {
         name: '',
-        cue: 'Work through the six stretches in order, slowly, and repeat the round until the time is up.',
+        cue: 'Hold or repeat each one for about 30 seconds, slowly, then move on. After the last, start the round again.',
       },
     },
+    routine: [
+      { name: 'Cat-cow', cue: 'On hands and knees, round your back up toward the ceiling, then let your belly sink as you look up.' },
+      { name: 'Hip flexor stretch', cue: 'Kneel on one knee, other foot in front, and ease your hips forward until the front of the back hip stretches. Switch.' },
+      { name: 'Hamstring stretch', cue: 'Sit with one leg straight, back tall, and lean toward that foot until the back of the thigh stretches. Switch.' },
+      { name: 'Thoracic rotation', cue: 'For the upper back: on hands and knees, one hand behind your head, turn that elbow down toward the other arm, then up to the ceiling. Switch.' },
+      { name: 'Calf stretch', cue: 'Hands on a wall, one leg back with its heel down and knee straight, and lean in. Switch.' },
+      { name: 'Child’s pose', cue: 'Kneel, sit back on your heels, and fold forward with your arms stretched out on the floor.' },
+    ],
     ladder: rungs('routine', 'min', [3, 5, 7, 10, 12, 15, 20]),
   },
   core: {
@@ -131,7 +140,7 @@ export const TRACKS: Readonly<Record<TrackId, Track>> = {
     unlockWeeks: 4,
     requires: [],
     variants: {
-      deadBug: { name: 'dead bugs', cue: 'On your back, arms up, knees bent over hips; lower the opposite arm and leg, keeping your back flat.' },
+      deadBug: { name: 'dead bugs', cue: 'Named for the pose: on your back, arms straight up and knees bent in the air, like a bug on its back. Slowly lower one arm behind your head and the opposite leg toward the floor, lower back pressed flat, then return and swap.' },
       plank: { name: 'plank', cue: 'On forearms and toes, body straight from head to heels; hold without letting your hips sag.' },
       sidePlank: { name: 'side plank', cue: 'On one forearm and the side of your feet, hips lifted in a straight line; hold, then switch.' },
     },

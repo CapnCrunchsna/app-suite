@@ -39,6 +39,7 @@ import {
   rollRarity,
   seededRng,
   temperCost,
+  temperRefund,
   addSession,
   chestReward,
   chestWaiting,
@@ -380,6 +381,10 @@ describe('T9 — drops', () => {
 
   it('tempers for 3, 6, 9, 12, 15 tokens, five times at most (§8.3)', () => {
     expect([0, 1, 2, 3, 4, 5].map(temperCost)).toEqual([3, 6, 9, 12, 15, null]);
+  });
+
+  it('letting an item go refunds exactly what its tempers cost, and nothing for an untempered one (§8.4)', () => {
+    expect([0, 1, 2, 3, 4, 5].map(temperRefund)).toEqual([0, 3, 9, 18, 30, 45]);
   });
 
   it('seeds the rng from the session id: the same id rolls the same values, in [0, 1)', () => {

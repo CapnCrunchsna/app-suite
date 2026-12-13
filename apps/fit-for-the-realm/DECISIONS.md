@@ -399,3 +399,56 @@ build's option, not from a session in floors view.
   reminder. No console errors from the app (the only errors were "overlay does not exist",
   from the test script clicking Onward again on a closing modal).
 - **Not yet on a device**: the reminder firing, its permission prompt and its icon.
+
+### After the Phase 4 phone playtest (2026-12-13)
+
+The playtest (feedback ask `2026-12-11-fit-for-the-realm-phase-4`) rated the reveal 4/5 (it was
+3) and the daily pull 4/5 (it was 2), and settled Done, Hard-only drops, the chest's day, the
+unlock pace and the goal offer as they are. The week chest got 2/5 and the road 3/5: "Opening
+the [chests] to get rewards I don't understand isn't great", "I need to see progression a bit
+differently", "What am I striving for?". The reminder, the Android boot and Reset were not
+answered. Decisions:
+
+- **The road stops at the Dragon** (the playtester's answer). Spec §16.
+- **The road is ten scenes instead of a list**, the playtester's "screenshots of the hero
+  progressing through". `hero/scene.ts` draws each zone's land and boss and a hero wearing their
+  gear, all from simple shapes (§12's placeholder art). A beaten zone's scene shows the gear worn
+  the day its boss fell, read from the journal's `item` entries because those outlive an item
+  that is let go. A swap made by hand isn't in the journal, so a past scene can miss one.
+- **The next boss is always in view**, on Today and on the Hero tab: its name and floor, power
+  against power, and about how many days' walk is left. It is the nearest answer to "what am I
+  striving for" the rules already had; it only showed once the hero was camped.
+- **The reward screen shows the walk and each fallen boss** as scenes, above the same journal
+  lines.
+- **Items can be let go**, one or all of a slot's spares, and **a tempered one gives back every
+  token spent on it**. Full rather than part: the tokens were earned by exercise (§14.5), and
+  nothing is gained by it, since an untempered item gives none (§14.4). An equipped item is
+  refused, so letting go never changes power. Spec §4, §8.4 and §14.5.
+- **Temper says what it does**: one line in the open slot, and "Temper to 11 · 3 tokens" on the
+  button.
+- **Tokens and gold say what they are for where they are earned** (`TOKEN_USE`, `GOLD_USE`): on
+  the chest, the opened chest and the Hero tab. This explains gold but doesn't give it a use;
+  only the Phase 5 village does.
+- **Exercise names are explained before they are chosen**: placement shows each exercise's cue
+  where it first appears, the dead bug's cue says where the name comes from, and the mobility
+  card lists its six stretches with a cue each, which §3.2 asked for and Phase 1 had left out.
+- **Skip day and Skip week are on Today** in playtest mode (the playtester's request). A week's
+  skip is seven days with nothing logged, short of the ten that bring the comeback.
+- **Is a mini-game a good idea? Yes, within limits**: opened by the week's active days, paying
+  gold and curios and never power (§14.4), and never required. Two sketches are playable from
+  Today in playtest mode (`sketches/`): a **duel**, reading the next boss's tells, and a
+  **delve**, choosing doors and when to turn back. They save nothing and are not in the spec's
+  v1; the next ask picks one, both or neither.
+- **For Phase 5: gold outruns the village.** Two weeks of daily Hard tasks in the test game earned
+  1990 gold, and §3.5's six buildings cost 2320 together, so the whole village would be built
+  almost at once; a chest's 150 is also less than one day's 192 on the road in zone 4. The prices
+  (or the chest) need another look when the village is built.
+
+Verified on the web build at 375×812 in playtest mode, from a new game: first run with the cues,
+fourteen game days of Hard tasks through three bosses to a camp at the Bog Hag, the reward
+screen's walk and boss scenes, the chest, the Hero tab's scenes with the right gear for each
+date, a temper and its refund (57 → 60 tokens), four spares let go at once, both sketches (gold
+and tokens unchanged after), Skip week, and Mobility placed and opened. The later bosses' scenes
+were checked by moving the test hero to the Dragon's Lair in the database. One "overlay does not
+exist" console error came from clicking Save before the modal had finished opening; the next
+click saved.

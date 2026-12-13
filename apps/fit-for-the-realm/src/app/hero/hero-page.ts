@@ -1,12 +1,13 @@
 /**
- * The Hero tab (spec §11): the canvas (§12), power with its breakdown, the conditioning
- * bar and its state (§7.2), stats per track, the equipment slots with equip and temper
- * (§8.2–8.3), the road with the boss hint (§7.5), and the journal. Opening the tab runs the
- * simulation up to now (§7.3).
+ * The Hero tab (spec §11): the canvas (§12) and the next boss to strive for, the boss hint
+ * when camped (§7.5), the road as one scene per zone, power with its breakdown, the
+ * conditioning bar and its state (§7.2), stats per track, what tokens and gold are for, the
+ * equipment slots with equip, temper and let go (§8.2–8.4), and the journal. Opening the tab
+ * runs the simulation up to now (§7.3).
  */
 
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
 import type { ViewWillEnter } from '@ionic/angular';
 import { IonCard } from '@ionic/angular/ion-card';
 import { IonCardContent } from '@ionic/angular/ion-card-content';
@@ -18,6 +19,7 @@ import { IonHeader } from '@ionic/angular/ion-header';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { AlertController } from '@ionic/angular/alert-controller';
 import { IonButton } from '@ionic/angular/ion-button';
 import { LEGEND_TITLE, ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type Slot, type Zone } from '@metrum/fit-for-the-realm-content';
 import type { GameRepo, Hero, Item } from '@metrum/fit-for-the-realm-data';
@@ -30,14 +32,18 @@ import {
   floorOf,
   powerBreakdown,
   temperCost,
+  temperRefund,
   type BossHint,
   type PowerBreakdown,
 } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { appClock } from '../platform/playtest';
-import { powerText, RARITY_NAMES, SLOT_GLYPHS } from '../shared/gear-text';
-import { journalText, journalWhen } from '../shared/journal-text';
+import { GOLD_USE, powerText, RARITY_NAMES, SLOT_GLYPHS, TOKEN_USE } from '../shared/gear-text';
+import { journalDay, journalText, journalWhen } from '../shared/journal-text';
 import { HeroCanvas } from './hero-canvas';
+import { NextGoalBar } from './next-goal';
+import { fellOn, lookAt, lookOf, nextGoal, type NextGoal } from './road';
+import type { Look } from './scene';
 
 type RoadMark = 'cleared' | 'current' | 'frontier' | 'locked' | 'reached';
 
@@ -45,6 +51,9 @@ interface RoadStop {
   readonly zone: Zone;
   readonly mark: RoadMark;
   readonly cleared: boolean;
+  /** The hero in this scene: as they were when its boss fell, or as they are now. */
+  readonly look: Look;
+  readonly note: string;
 }
 
 interface SlotView {
@@ -53,6 +62,8 @@ interface SlotView {
   readonly equipped: Item | null;
   /** Every owned item for the slot, strongest first. */
   readonly items: readonly Item[];
+  /** The items not equipped, which can be let go (§8.4). */
+  readonly spares: readonly Item[];
 }
 
 interface View {
@@ -61,6 +72,8 @@ interface View {
   readonly hero: Hero;
   readonly zone: Zone;
   readonly camped: boolean;
+  readonly look: Look;
+  readonly goal: NextGoal | null;
   readonly power: PowerBreakdown;
   readonly conditioningPct: number;
   readonly conditioningText: string;
@@ -82,6 +95,7 @@ interface View {
   imports: [
     DecimalPipe,
     HeroCanvas,
+    NextGoalBar,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -112,7 +126,7 @@ interface View {
           }
         </header>
 
-        <ffr-hero-canvas [zone]="v.hero.zone" [position]="v.hero.position" [bossBeaten]="v.hero.zone <= v.hero.bossesCleared" [camped]="v.camped" />
+        <ffr-hero-canvas [zone]="v.hero.zone" [position]="v.hero.position" [bossBeaten]="v.hero.zone <= v.hero.bossesCleared" [camped]="v.camped" [look]="v.look" />
         <p class="where">
           <strong>Floor {{ v.floor }}</strong> · {{ v.zone.name }}
           @if (v.camped) {
@@ -134,7 +148,23 @@ interface View {
               <p>About {{ h.promotionsAway }} {{ h.promotionsAway === 1 ? 'promotion' : 'promotions' }} away.</p>
             </ion-card-content>
           </ion-card>
+        } @else if (v.goal; as g) {
+          <ffr-next-goal class="goal" [goal]="g" />
         }
+
+        <section class="road">
+          <h2>The road so far</h2>
+          <ol #strip>
+            @for (r of v.road; track r.zone.k) {
+              <li [class]="r.mark">
+                <ffr-hero-canvas framing="portrait" [height]="130" [zone]="r.zone.k" [bossBeaten]="r.cleared" [look]="r.look" [veiled]="r.mark === 'locked'" />
+                <small>Floors {{ (r.zone.k - 1) * 10 + 1 }}–{{ r.zone.k * 10 }}{{ r.mark === 'current' ? ' · here now' : '' }}</small>
+                <strong>{{ r.zone.name }}</strong>
+                <span class="note">{{ r.note }}</span>
+              </li>
+            }
+          </ol>
+        </section>
 
         <ion-card>
           <ion-card-header>
@@ -154,8 +184,12 @@ interface View {
                 <li><span>{{ s.stat }}</span> {{ s.level }} <small>({{ s.track }})</small></li>
               }
             </ul>
-            <p class="purse">{{ v.hero.gold }} gold · {{ v.hero.tokens }} effort {{ v.hero.tokens === 1 ? 'token' : 'tokens' }}</p>
-            <p class="later">Effort tokens temper your gear. Gold will build your village in a later build.</p>
+            <dl class="purse">
+              <dt>{{ v.hero.tokens }} effort {{ v.hero.tokens === 1 ? 'token' : 'tokens' }}</dt>
+              <dd>{{ tokenUse }}</dd>
+              <dt>{{ v.hero.gold }} gold</dt>
+              <dd>{{ goldUse }}</dd>
+            </dl>
           </ion-card-content>
         </ion-card>
 
@@ -180,6 +214,9 @@ interface View {
                     <span class="pow">{{ s.equipped ? powerText(s.equipped) : '' }}</span>
                   </button>
                   @if (openSlot() === s.slot) {
+                    @if (s.items.length) {
+                      <p class="temper-why">Tempering spends effort tokens to make an item stronger for good: +1 power each time, up to five times.</p>
+                    }
                     <ul class="owned">
                       @for (i of s.items; track i.id) {
                         <li>
@@ -193,10 +230,13 @@ interface View {
                             }
                             @if (temperCost(i.tempers); as cost) {
                               <ion-button size="small" fill="clear" [disabled]="busy() || v.hero.tokens < cost" (click)="temper(i.id)">
-                                Temper +1 · {{ cost }} tokens
+                                Temper to {{ i.power + i.tempers + 1 }} · {{ cost }} tokens
                               </ion-button>
                             } @else {
                               <span class="maxed">Fully tempered</span>
+                            }
+                            @if (!i.equipped) {
+                              <ion-button size="small" fill="clear" color="medium" [disabled]="busy()" (click)="letGo([i])">Let go</ion-button>
                             }
                           </span>
                         </li>
@@ -204,6 +244,11 @@ interface View {
                         <li class="none">Log a Hard {{ s.track.toLowerCase() }} task to find your first {{ slotNames[s.slot].toLowerCase() }}.</li>
                       }
                     </ul>
+                    @if (s.spares.length > 1) {
+                      <ion-button class="clear-out" size="small" fill="outline" color="medium" [disabled]="busy()" (click)="letGo(s.spares)">
+                        Let go of all {{ s.spares.length }} spares
+                      </ion-button>
+                    }
                   }
                 </li>
               }
@@ -211,24 +256,6 @@ interface View {
             @if (gearError(); as e) {
               <p class="gear-error" role="alert">{{ e }}</p>
             }
-          </ion-card-content>
-        </ion-card>
-
-        <ion-card>
-          <ion-card-header><ion-card-subtitle>The road</ion-card-subtitle></ion-card-header>
-          <ion-card-content>
-            <ol class="road">
-              @for (r of v.road; track r.zone.k) {
-                <li [class]="r.mark">
-                  <span class="mark" aria-hidden="true">{{ markIcon(r.mark) }}</span>
-                  <span class="zone">
-                    <small>{{ (r.zone.k - 1) * 10 + 1 }}–{{ r.zone.k * 10 }}</small>
-                    {{ r.zone.name }}
-                  </span>
-                  <span class="note">{{ markText(r) }}</span>
-                </li>
-              }
-            </ol>
           </ion-card-content>
         </ion-card>
 
@@ -257,20 +284,24 @@ interface View {
     .where strong { color: var(--ion-text-color); }
     ion-card { margin: 12px 0; }
     .power { font-size: 2.2rem; }
-    .breakdown, .state, .purse { margin: 0 0 8px; }
-    .later { margin: 0; color: var(--ion-color-medium); font-size: 0.85rem; }
-    .road .zone small { color: var(--ion-color-medium); font-variant-numeric: tabular-nums; margin-right: 4px; }
+    .breakdown, .state { margin: 0 0 8px; }
+    .purse { margin: 12px 0 0; }
+    .purse dt { font-weight: 600; color: var(--ion-text-color); }
+    .purse dd { margin: 0 0 8px; font-size: 0.85rem; }
+    .goal { margin: 10px 4px 0; }
     .bar { height: 10px; border-radius: 5px; background: var(--ion-color-light); overflow: hidden; margin-bottom: 6px; }
     .fill { height: 100%; background: var(--ion-color-primary); }
     .stats { list-style: none; padding: 0; margin: 8px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
     .stats span { font-weight: 600; }
     .stats small { color: var(--ion-color-medium); }
-    .road { list-style: none; padding: 0; margin: 0; }
-    .road li { display: grid; grid-template-columns: 1.6em 1fr auto; gap: 6px; padding: 4px 0; align-items: baseline; }
-    .road .note { color: var(--ion-color-medium); font-size: 0.85rem; text-align: right; }
-    .road .current .zone { font-weight: 700; color: var(--ion-color-primary); }
-    .road .locked { color: var(--ion-color-medium); }
-    .road .cleared .mark { color: var(--ion-color-success); }
+    .road h2 { font-size: 1rem; margin: 20px 4px 8px; }
+    .road ol { position: relative; list-style: none; margin: 0 -16px; padding: 0 16px 8px; display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; }
+    .road li { flex: 0 0 230px; scroll-snap-align: center; display: flex; flex-direction: column; }
+    .road small { color: var(--ion-color-medium); margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .road .note { color: var(--ion-color-medium); font-size: 0.85rem; }
+    .road .current small { color: var(--ion-color-primary); font-weight: 700; }
+    .road .current ffr-hero-canvas { outline: 3px solid var(--ion-color-primary); outline-offset: -1px; border-radius: 12px; }
+    .road .locked strong { color: var(--ion-color-medium); }
     .journal { list-style: none; padding: 0; margin: 0; }
     .journal li { padding: 4px 0; border-bottom: 1px solid var(--ion-color-light); }
     .journal .when { color: var(--ion-color-medium); font-size: 0.8rem; display: block; }
@@ -290,16 +321,22 @@ interface View {
     .item-name[data-rarity='rare'] { color: #2f7de1; }
     .item-name[data-rarity='epic'] { color: #a04de0; }
     .none { color: var(--ion-color-medium); font-size: 0.9rem; }
-    .owned { padding: 0 0 8px 2.5em; }
+    .owned { padding: 0 0 8px 8px; }
     .owned li { display: flex; flex-direction: column; padding: 6px 0; border-top: 1px dashed var(--ion-color-light); }
     .owned .acts { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+    .owned ion-button, .clear-out { text-transform: none; letter-spacing: 0; --padding-start: 8px; --padding-end: 8px; }
     .owned .on { color: var(--ion-color-success); font-weight: 600; font-size: 0.85rem; margin-right: 8px; }
     .owned .maxed { color: var(--ion-color-medium); font-size: 0.85rem; }
+    .temper-why { margin: 0 0 4px 8px; font-size: 0.85rem; color: var(--ion-color-medium); }
+    .clear-out { margin: 0 0 12px 8px; }
     .gear-error { color: var(--ion-color-danger); margin: 8px 0 0; }
   `,
 })
 export class HeroPage implements ViewWillEnter {
   private readonly store = inject(Store);
+  private readonly alerts = inject(AlertController);
+  private readonly strip = viewChild<ElementRef<HTMLElement>>('strip');
+  private shownZone = 0;
   protected readonly view = signal<View | null>(null);
   protected readonly failure = signal<string | null>(null);
   protected readonly legendTitle = LEGEND_TITLE;
@@ -309,6 +346,8 @@ export class HeroPage implements ViewWillEnter {
   protected readonly rarities = RARITY_NAMES;
   protected readonly slotNames = SLOT_NAMES;
   protected readonly powerText = powerText;
+  protected readonly tokenUse = TOKEN_USE;
+  protected readonly goldUse = GOLD_USE;
   protected readonly temperCost = temperCost;
   protected readonly openSlot = signal<Slot | null>(null);
   protected readonly busy = signal(false);
@@ -330,6 +369,23 @@ export class HeroPage implements ViewWillEnter {
     return this.gearAction((game) => game.temper(itemId));
   }
 
+  /** §8.4: asks first, since a let-go item doesn't come back. */
+  protected async letGo(items: readonly Item[]): Promise<void> {
+    const refund = items.reduce((sum, i) => sum + temperRefund(i.tempers), 0);
+    const what = items.length === 1 ? items[0].name : `these ${items.length} items`;
+    const alert = await this.alerts.create({
+      header: `Let go of ${what}?`,
+      message: `${items.length === 1 ? 'It leaves' : 'They leave'} your pack for good.${refund ? ` You get back the ${refund} effort tokens you spent tempering.` : ''}`,
+      buttons: [
+        { text: 'Keep', role: 'cancel' },
+        { text: 'Let go', role: 'confirm' },
+      ],
+    });
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+    if (role === 'confirm') await this.gearAction((game) => game.letGo(items.map((i) => i.id)));
+  }
+
   private async gearAction(act: (game: GameRepo) => Promise<unknown>): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
@@ -344,13 +400,16 @@ export class HeroPage implements ViewWillEnter {
     await this.load();
   }
 
-  protected markIcon(mark: RoadMark): string {
-    return { cleared: '✓', current: '➤', frontier: '•', reached: '•', locked: '·' }[mark];
-  }
-
-  protected markText(stop: RoadStop): string {
-    if (stop.cleared) return `${stop.zone.boss} beaten`;
-    return stop.mark === 'locked' ? `power ${stop.zone.holdAt}+` : stop.zone.boss;
+  /** Brings the hero's own scene to the middle of the strip, when they have moved zone. */
+  private centreRoad(zone: number): void {
+    if (zone === this.shownZone) return;
+    setTimeout(() => {
+      const strip = this.strip()?.nativeElement;
+      const here = strip?.children[zone - 1] as HTMLElement | undefined;
+      if (!strip || !here?.offsetWidth) return;
+      strip.scrollLeft = here.offsetLeft - (strip.clientWidth - here.offsetWidth) / 2;
+      this.shownZone = zone;
+    });
   }
 
   private async load(): Promise<void> {
@@ -358,13 +417,15 @@ export class HeroPage implements ViewWillEnter {
       // §7.3: the Hero tab opening is one of the points the simulation runs.
       await this.store.catchUp();
       const game = await this.store.ready();
-      const [settings, hero, tracks, gear, journal, items] = await Promise.all([
+      const [settings, hero, tracks, gear, journal, items, found, falls] = await Promise.all([
         game.settings(),
         game.hero(),
         game.tracks(),
         game.gear(),
         game.journal(),
         game.items(),
+        game.journalOf(['item']),
+        game.journalOf(['boss_cleared']),
       ]);
       if (!settings || !hero) {
         this.view.set(null);
@@ -375,13 +436,18 @@ export class HeroPage implements ViewWillEnter {
       const base = basePower(placed.map((t) => t.level));
       const zone = ZONES[hero.zone - 1];
       const camped = hero.bossBlockedK === hero.zone;
+      const power = powerBreakdown(base, gear, hero.conditioning);
+      const look = lookOf(items);
+      const fell = fellOn(falls);
       this.view.set({
         name: settings.heroName,
         legend: hero.bossesCleared >= ZONES.length,
         hero,
         zone,
         camped,
-        power: powerBreakdown(base, gear, hero.conditioning),
+        look,
+        goal: nextGoal(hero, power.power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1),
+        power,
         conditioningPct: (100 * hero.conditioning) / CONDITIONING_MAX,
         conditioningText: stateText(hero.conditioning, hero.lastSessionAt, appClock.now()),
         hint: camped ? { ...bossHint(zone.bossPower, base, gear, hero.conditioning), boss: zone.boss, bossPower: zone.bossPower } : null,
@@ -394,19 +460,30 @@ export class HeroPage implements ViewWillEnter {
         slots: ROTATION_ORDER.filter((id) => placed.some((p) => p.trackId === id)).map((id) => {
           const slot = TRACKS[id].slot;
           const owned = items.filter((i) => i.slot === slot).sort((a, b) => effectivePower(b) - effectivePower(a));
-          return { slot, track: TRACKS[id].name, equipped: owned.find((i) => i.equipped) ?? null, items: owned };
+          return { slot, track: TRACKS[id].name, equipped: owned.find((i) => i.equipped) ?? null, items: owned, spares: owned.filter((i) => !i.equipped) };
         }),
-        road: ZONES.map((z) => ({ zone: z, mark: roadMark(z.k, hero), cleared: z.k <= hero.bossesCleared })),
+        road: ZONES.map((z) => {
+          const cleared = z.k <= hero.bossesCleared;
+          const on = fell.get(z.k);
+          const mark = roadMark(z.k, hero);
+          return { zone: z, mark, cleared, look: cleared && on ? lookAt(found, on) : look, note: roadNote(z, mark, cleared, on) };
+        }),
         floor: floorOf(hero.zone, hero.position),
         waitingFor:
           hero.zone <= hero.bossesCleared && hero.zone < ZONES.length && hero.position >= zone.length ? ZONES[hero.zone] : null,
         journal: journal.map((j) => ({ id: j.id, when: journalWhen(j.at), text: journalText(j) })),
       });
       this.failure.set(null);
+      this.centreRoad(hero.zone);
     } catch (error) {
       this.failure.set(error instanceof Error ? error.message : String(error));
     }
   }
+}
+
+function roadNote(zone: Zone, mark: RoadMark, cleared: boolean, fellAt: string | undefined): string {
+  if (cleared) return fellAt ? `${zone.boss} fell, ${journalDay(fellAt)}` : `${zone.boss} fell`;
+  return mark === 'locked' ? `${zone.boss} waits. Power ${zone.bossPower} to beat.` : `${zone.boss}: power ${zone.bossPower} to beat`;
 }
 
 function roadMark(k: number, hero: Hero): RoadMark {
