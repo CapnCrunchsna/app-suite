@@ -28,7 +28,7 @@ inside it.
   the hero; gear; then weeks: chests, the goal offer, unlocks and the daily reminder); Phase 4
   waits on the reminder firing on a real device, and Phase 5 (village and polish) is next.
   Playtests: its web build on the Playtest Hub, opened with `?playtest=1` for the day-skip
-  controls (`scripts/playtest-hub/build.mjs fit-for-the-realm`); the reminder is native only.
+  controls and the mini-game sketches (not in the spec's v1; `scripts/playtest-hub/build.mjs fit-for-the-realm`); the reminder is native only.
 - **Shared SQLite** — `libs/shared/sqlite` (the `SqlDb` port, `runMigrations`, and a
   better-sqlite3 `SqlDb` at `@metrum/shared-sqlite/testing`) and
   `libs/shared/sqlite-capacitor` (the Capacitor adapter). Used by Meal Planner and Fit for
