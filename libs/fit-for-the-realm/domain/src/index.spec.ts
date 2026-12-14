@@ -1,24 +1,34 @@
 /**
- * Golden tests T1–T11 (fit-for-the-realm-spec.md §15). The numbers are the spec's; if one
+ * Golden tests T1–T12 (fit-for-the-realm-spec.md §15). The numbers are the spec's; if one
  * of these fails, the code is wrong, not the test.
  */
 
-import type { TrackId } from '@metrum/fit-for-the-realm-content';
+import { ZONES, type BossIntent, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
   addDays,
   advance,
+  answerMs,
   availableTracks,
   basePower,
+  bossHealth,
   bossHint,
+  canFace,
   comebackDue,
   conditioningState,
+  defeatBoss,
+  duelHearts,
   floorOf,
   gainConditioning,
   hardDaysToPromote,
   gearSum,
   heroPower,
+  isRaging,
+  playRound,
+  startDuel,
   travelSpeed,
+  type Duel,
   type HeroState,
+  type Move,
   type SimInputs,
   daysBetween,
   evaluateScaling,
@@ -283,16 +293,26 @@ describe('T6 — travel and the first boss', () => {
     expect(later.state.position).toBe(10000);
   });
 
-  it('clears it with power 60 and enters Brackenwood', () => {
+  it('camps there with power 60 too, and stays until the player wins', () => {
     const r = steps(hero(), fixed(60), 72);
-    expect(r.state).toMatchObject({ zone: 2, position: 0, frontierZone: 2, bossesCleared: 1, bossBlockedK: null });
-    expect(r.events.map((e) => e.kind)).toEqual(['boss_cleared', 'zone_entered', 'gold']);
+    expect(r.state).toMatchObject({ zone: 1, position: 10000, bossBlockedK: 1, bossesCleared: 0 });
+    expect(r.events.map((e) => e.kind)).toEqual(['boss_blocked', 'gold']);
+    expect(steps(r.state, fixed(1000), 500).state).toMatchObject({ zone: 1, bossBlockedK: 1, bossesCleared: 0 });
   });
 
-  it('a camped boss falls in the first hour power reaches B', () => {
-    const camped = steps(hero(), fixed(40), 72).state;
-    const r = steps(camped, fixed(55), 1);
-    expect(r.state).toMatchObject({ zone: 2, bossesCleared: 1, bossBlockedK: null });
+  it('the win clears the boss and enters Brackenwood', () => {
+    const camped = steps(hero(), fixed(60), 72).state;
+    const r = defeatBoss(camped, 1, '2026-03-05T00:00:00.000Z');
+    expect(r.state).toMatchObject({ zone: 2, position: 0, frontierZone: 2, bossesCleared: 1, bossBlockedK: null });
+    expect(r.events.map((e) => e.kind)).toEqual(['boss_cleared', 'zone_entered']);
+    expect(steps(r.state, fixed(60), 1).state.position).toBe(140);
+    expect(() => defeatBoss(camped, 2, '')).toThrow();
+  });
+
+  it('the Dragon falls once, and the hero stays in its lair', () => {
+    const r = defeatBoss(hero({ zone: 10, position: 30000, bossesCleared: 9, frontierZone: 10, bossBlockedK: 10 }), 10, '');
+    expect(r.state).toMatchObject({ zone: 10, position: 30000, bossesCleared: 10, bossBlockedK: null });
+    expect(r.events.map((e) => e.kind)).toEqual(['boss_cleared']);
   });
 });
 
@@ -321,7 +341,7 @@ describe('T7 — retreat and retaking', () => {
   });
 
   it('stays in the Lair after the Dragon falls, and keeps earning', () => {
-    const r = steps(hero({ zone: 10, position: 29990, bossesCleared: 9, frontierZone: 10 }), fixed(1000), 5);
+    const r = steps(hero({ zone: 10, position: 29990, bossesCleared: 10, frontierZone: 10 }), fixed(1000), 5);
     expect(r.state).toMatchObject({ zone: 10, position: 30000, bossesCleared: 10, gold: 100 });
   });
 });
@@ -440,6 +460,105 @@ describe('T11 — unlocks', () => {
     expect(unlocksDue(played, ['walk', 'push', 'legs'])).toEqual(['mobility']);
     expect(unlocksDue(4, ['walk', 'push', 'legs', 'mobility'])).toEqual(['core']);
     expect(unlocksDue(1, ['walk', 'push', 'legs'])).toEqual([]);
+  });
+});
+
+describe('T12 — the duel', () => {
+  const NONE: Slot[] = [];
+  const ALL: Slot[] = ['boots', 'weapon', 'armor', 'trinket', 'shield'];
+  const RIGHT: Record<BossIntent, Move> = { heavy: 'dodge', quick: 'guard', open: 'strike' };
+  const start = (slots = NONE, power = 55, zone = 1) => startDuel(zone, { power, slots }, () => 0);
+  const at = (intent: BossIntent, over: Partial<Duel> = {}): Duel => ({ ...start(), intent, ...over });
+
+  it('opens at the boss power, and spare power and armor add hearts', () => {
+    expect([canFace(1, 54), canFace(1, 55)]).toEqual([false, true]);
+    // 60.5 is 10% over the Old Boar's 55.
+    expect([55, 60, 61, 66, 72, 500].map((power) => duelHearts(1, { power, slots: [] }))).toEqual([4, 4, 5, 6, 7, 7]);
+    expect(duelHearts(1, { power: 55, slots: ['armor'] })).toBe(5);
+    expect([bossHealth(1), bossHealth(10)]).toEqual([14, 32]);
+  });
+
+  it('pays every answer as the table says', () => {
+    const table: [BossIntent, Move | null, number, number][] = [
+      ['heavy', 'dodge', 1, 0], ['heavy', 'guard', 0, 1], ['heavy', 'strike', 1, 2], ['heavy', null, 0, 1],
+      ['quick', 'guard', 1, 0], ['quick', 'dodge', 0, 1], ['quick', 'strike', 1, 1], ['quick', null, 0, 1],
+      ['open', 'strike', 2, 0], ['open', 'guard', 0, 0], ['open', 'dodge', 0, 0], ['open', null, 0, 0],
+    ];
+    for (const [intent, move, hit, hurt] of table) {
+      const d = playRound(at(intent), move, () => 0);
+      expect([intent, move, 14 - d.boss, 4 - d.hearts]).toEqual([intent, move, hit, hurt]);
+      expect(d.focus).toBe(move === RIGHT[intent] ? 1 : 0);
+    }
+  });
+
+  it('the great blow needs three right answers, hits for 4 whatever the tell, and cannot be answered', () => {
+    const early = at('heavy', { focus: 2 });
+    expect(playRound(early, 'great', () => 0)).toBe(early);
+    for (const intent of ['heavy', 'quick', 'open'] as const) {
+      expect(playRound(at(intent, { focus: 3 }), 'great', () => 0)).toMatchObject({ boss: 10, hearts: 4, focus: 0 });
+    }
+  });
+
+  it('gives each equipped slot its perk', () => {
+    expect(answerMs(start(['boots'])) - answerMs(start())).toBe(1000);
+    expect(playRound(at('open', { slots: ['weapon'] }), 'strike', () => 0).boss).toBe(11);
+    expect(start(['trinket']).focus).toBe(1);
+    const first = playRound(at('heavy', { shield: true }), 'strike', () => 0);
+    expect(first).toMatchObject({ hearts: 4, shield: false, last: { blocked: true, hurt: 0 } });
+    expect(playRound({ ...first, intent: 'heavy' }, 'guard', () => 0).hearts).toBe(3);
+  });
+
+  it('rages from half health, with less time to answer; later bosses give less', () => {
+    expect([isRaging(at('open', { boss: 8 })), isRaging(at('open', { boss: 7 }))]).toEqual([false, true]);
+    expect([answerMs(at('open')), answerMs(at('open', { boss: 7 })), answerMs(start(NONE, 1000, 10))]).toEqual([6000, 5100, 3750]);
+  });
+
+  it('ends when either side is out, a last exchange going to the hero, and then ignores moves', () => {
+    const won = playRound(at('heavy', { boss: 1, hearts: 1 }), 'strike', () => 0);
+    expect(won.over).toBe('won');
+    expect(playRound(won, 'strike', () => 0)).toBe(won);
+    expect(playRound(at('heavy', { hearts: 1 }), 'guard', () => 0).over).toBe('lost');
+  });
+
+  /** The share of `n` duels won by a player who reads a tell right with chance `skill`. */
+  const winRate = (zone: number, slots: Slot[], power: number, skill: number, n = 200) => {
+    let won = 0;
+    for (let i = 0; i < n; i++) {
+      const rng = seededRng(`duel-${zone}-${i}`);
+      let d = startDuel(zone, { power, slots }, rng);
+      for (let round = 0; !d.over; round++) {
+        if (round > 200) throw new Error(`Duel ${i} with boss ${zone} never ends`);
+        const wrong = (['strike', 'guard', 'dodge'] as const).filter((m) => m !== RIGHT[d.intent]);
+        d = playRound(d, rng() < skill ? (d.focus === 3 ? 'great' : RIGHT[d.intent]) : wrong[rng() < 0.5 ? 0 : 1], rng);
+      }
+      if (d.over === 'won') won++;
+    }
+    return won / n;
+  };
+
+  it('is winnable by reading the tells, not by hammering one button, and easier with power to spare', () => {
+    for (const z of ZONES) {
+      const slots = z.k <= 2 ? NONE : ALL;
+      expect(winRate(z.k, slots, z.bossPower, 1)).toBe(1);
+      expect(winRate(z.k, slots, z.bossPower, 1 / 3)).toBeLessThan(0.35);
+      expect(winRate(z.k, slots, z.bossPower * 1.3, 0.7)).toBeGreaterThan(winRate(z.k, slots, z.bossPower, 0.7));
+    }
+    expect(winRate(1, NONE, 55, 0.75)).toBeGreaterThan(0.6);
+    expect(winRate(10, ALL, 1000, 0.85)).toBeGreaterThan(0.5);
+  });
+
+  it('never repeats an intent three times running, nor goes four rounds without an opening', () => {
+    const rng = seededRng('intents');
+    let d: Duel = { ...start(), boss: 1e9, maxBoss: 1e9, hearts: 1e9 };
+    const seen: BossIntent[] = [];
+    for (let i = 0; i < 500; i++) {
+      seen.push(d.intent);
+      d = playRound(d, 'guard', rng);
+    }
+    for (let i = 3; i < seen.length; i++) {
+      expect(new Set(seen.slice(i - 2, i + 1)).size).toBeGreaterThan(1);
+      expect(seen.slice(i - 3, i + 1)).toContain('open');
+    }
   });
 });
 

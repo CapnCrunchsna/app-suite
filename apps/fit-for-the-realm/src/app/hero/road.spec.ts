@@ -22,12 +22,18 @@ const found = (at: string, slot: Slot, name: string, equipped = true): JournalEn
 describe('nextGoal', () => {
   it('names the next unbeaten boss, its floor, the walk left and the power still to gain', () => {
     // Walk L2: 140 milli-leagues an hour, so 10000 takes 71.4 hours.
-    expect(nextGoal(hero({}), 40, 2)).toMatchObject({ boss: 'Old Boar of the Barley', floor: 10, note: 'Gets there in about 3 days. 15 more power wins it.' });
+    expect(nextGoal(hero({}), 40, 2)).toMatchObject({ boss: 'Old Boar of the Barley', floor: 10, note: 'Gets there in about 3 days. 15 more power to face it.', ready: false });
   });
 
   it('says how short a camped hero is, and gives no walk after a retreat', () => {
     expect(nextGoal(hero({ zone: 2, bossesCleared: 1, position: 12000, bossBlockedK: 2 }), 80, 2)?.note).toBe('Camped at the gate, 20 power short.');
-    expect(nextGoal(hero({ zone: 1, bossesCleared: 1 }), 45, 2)).toMatchObject({ boss: 'The Bracken Wolf', note: '55 more power wins it.' });
+    expect(nextGoal(hero({ zone: 1, bossesCleared: 1 }), 45, 2)).toMatchObject({ boss: 'The Bracken Wolf', note: '55 more power to face it.' });
+  });
+
+  it('is ready only once the hero is camped there with the power', () => {
+    expect(nextGoal(hero({}), 60, 2)).toMatchObject({ ready: false, note: 'Gets there in about 3 days. Strong enough to face it.' });
+    expect(nextGoal(hero({ position: 10000, bossBlockedK: 1 }), 54, 2)?.ready).toBe(false);
+    expect(nextGoal(hero({ position: 10000, bossBlockedK: 1 }), 55, 2)).toMatchObject({ ready: true, note: 'You are strong enough. It waits for you.' });
   });
 
   it('is null once the Dragon has fallen', () => {

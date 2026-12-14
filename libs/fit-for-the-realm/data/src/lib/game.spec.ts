@@ -1,6 +1,6 @@
 import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
 import { hardDrop, heroPower, seededRng } from '@metrum/fit-for-the-realm-domain';
-import { CannotLetGoError, CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
+import { CannotFightError, CannotLetGoError, CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
 import { migrate } from './migrations.js';
 
 async function setUp(placements = { walk: 3, push: 3, legs: 3 }) {
@@ -163,17 +163,40 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
     expect((await game.unseenJournal('gold')).map((e) => e.payload)).toEqual([{ amount: 20 }]);
   });
 
-  it('catches up: the Old Boar falls on base 90 at c 1120 (power 60), and the journal records it', async () => {
+  it('catches up to the Old Boar and camps; winning the duel clears it and opens Brackenwood', async () => {
     const { clock, game } = await setUp();
     clock.tick(72 * HOUR);
     expect((await game.catchUp()).steps).toBe(72);
-    expect(await game.hero()).toMatchObject({ zone: 2, frontierZone: 2, bossesCleared: 1, gold: 164 });
-    expect((await game.unseenJournal()).map((e) => e.kind)).toEqual(['boss_cleared', 'zone_entered', 'gold']);
+    // Base 90 at c 1120 is power 60, enough for the Old Boar's 55: it still waits for the player.
+    expect(await game.hero()).toMatchObject({ zone: 1, bossBlockedK: 1, bossesCleared: 0, gold: 144 });
+    expect((await game.unseenJournal()).map((e) => e.kind)).toEqual(['boss_blocked', 'gold']);
     expect((await game.catchUp()).steps).toBe(0);
+
+    clock.tick(2 * HOUR);
+    const won = await game.defeatBoss(1);
+    expect(won).toMatchObject({ zone: 2, position: 0, frontierZone: 2, bossesCleared: 1, bossBlockedK: null, gold: 148, tokens: 0 });
+    expect(won).toEqual(await game.hero());
+    // The player was there, so the win isn't news in "While you were away".
+    expect((await game.journalOf(['boss_cleared', 'zone_entered'])).map((e) => e.payload)).toEqual([{ zone: 1 }, { zone: 2 }]);
+    expect(await game.unseenJournal('boss_cleared')).toEqual([]);
+    await expect(game.defeatBoss(1)).rejects.toBeInstanceOf(CannotFightError);
+  });
+
+  it('refuses the win before the hero gets there, and without the power', async () => {
+    const { clock, game } = await setUp({ walk: 1, push: 1, legs: 1 });
+    await expect(game.defeatBoss(1)).rejects.toBeInstanceOf(CannotFightError);
+    clock.tick(200 * HOUR);
+    await game.catchUp();
+    expect(await game.hero()).toMatchObject({ bossBlockedK: 1 });
+    await expect(game.defeatBoss(1)).rejects.toBeInstanceOf(CannotFightError);
+    expect(await game.hero()).toMatchObject({ zone: 1, bossesCleared: 0 });
   });
 
   it('drains after a month away and retreats, but keeps the cleared boss', async () => {
     const { clock, game } = await setUp();
+    clock.tick(72 * HOUR);
+    await game.catchUp();
+    await game.defeatBoss(1);
     await game.logSession({ localDate: day(1), trackId: 'push', tier: 'medium', feel: 'right' });
     clock.tick(30 * 24 * HOUR);
     const r = await game.catchUp();

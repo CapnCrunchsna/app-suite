@@ -40,14 +40,14 @@ change, it was changed in place.
   the app-suite and the workspace `.claude/launch.json`.
 - **Tab icons** (ionicons): Today `barbell`, Hero `shield`, Progress `trending-up`, Settings
   `settings`. **Accent colour** amber (`#b45309` light, `#f59e0b` dark). Both are
-  placeholders that Phase 5's polish can replace.
+  placeholders that Phase 6's polish can replace.
 - **App icon**: a placeholder sword from `node tools/make-app-icon.mjs fit-for-the-realm`.
 - **Each empty tab says which phase fills it.** §11's empty-state rule (name the action
   that fills it) can't apply before the actions exist.
 - **Dependencies are only what Phase 0 needs**: `@capacitor/core`, `@capacitor/android`,
   `@capacitor/app` (Back button), `@capacitor-community/sqlite` and `jeep-sqlite`.
   `@capacitor/local-notifications` waits for Phase 4, and `@capacitor/filesystem` and
-  `@capacitor/share` for Phase 5's export.
+  `@capacitor/share` for Phase 6's export.
 - **Startup logs the schema version** (`Database ready at schema version 1`) to the
   console, the one sign on the web build that migrations ran.
 
@@ -287,7 +287,7 @@ build's option, not from a session in floors view.
   bar, since it is the screen's news. Reduced motion turns the flip and glows off. Onward
   isn't blocked by an unopened card; the item is already owned.
 - **Slot glyphs are emoji** (🥾 🗡️ 🧥 📿 🛡️), Phase 2's placeholder-art rule applied to
-  items; Phase 5's polish can replace them.
+  items; Phase 6's polish can replace them.
 - **The Hero tab's Equipment card lists one slot per placed track** (§9.3's unlock adds an
   empty slot), showing the equipped item and its power ("6 + 2" with tempers). Tapping a slot
   opens its owned items in place, strongest first, each with Equip and "Temper +1 · N tokens".
@@ -428,7 +428,7 @@ answered. Decisions:
   button.
 - **Tokens and gold say what they are for where they are earned** (`TOKEN_USE`, `GOLD_USE`): on
   the chest, the opened chest and the Hero tab. This explains gold but doesn't give it a use;
-  only the Phase 5 village does.
+  only the Phase 6 village does.
 - **Exercise names are explained before they are chosen**: placement shows each exercise's cue
   where it first appears, the dead bug's cue says where the name comes from, and the mobility
   card lists its six stretches with a cue each, which §3.2 asked for and Phase 1 had left out.
@@ -439,7 +439,7 @@ answered. Decisions:
   Today in playtest mode (`sketches/`): a **duel**, reading the next boss's tells, and a
   **delve**, choosing doors and when to turn back. They save nothing and are not in the spec's
   v1; the next ask picks one, both or neither.
-- **For Phase 5: gold outruns the village.** Two weeks of daily Hard tasks in the test game earned
+- **For Phase 6: gold outruns the village.** Two weeks of daily Hard tasks in the test game earned
   1990 gold, and §3.5's six buildings cost 2320 together, so the whole village would be built
   almost at once; a chest's 150 is also less than one day's 192 on the road in zone 4. The prices
   (or the chest) need another look when the village is built.
@@ -452,3 +452,43 @@ and tokens unchanged after), Skip week, and Mobility placed and opened. The late
 were checked by moving the test hero to the Dragon's Lair in the database. One "overlay does not
 exist" console error came from clicking Save before the modal had finished opening; the next
 click saved.
+
+### After the round 5 phone playtest (2026-12-14)
+
+The playtest (feedback ask `2026-12-13-fit-for-the-realm-road-and`) rated the scenes, the next
+boss and the daily pull 4/5, the duel 4/5, the delve 3/5 ("a bit dull") and the week chest 2/5. It
+chose the duel, with the player fighting every boss, and the mini-game before the village. Two
+things were missing: "Didn't really see anything different when at the boss. No 'big fight'" and
+"I want to see constant fights at a level in the RPG section". Decisions:
+
+- **A new Phase 5, The fight; the village and polish become Phase 6** (the playtester's order).
+- **A boss no longer falls in the simulation.** The hero camps and waits, however strong. A player
+  who never fights stays in their zone; gold still accrues, and nothing nags (§14.6).
+- **Winning opens the road and gives nothing else.** The next zone already pays more gold an hour,
+  and a bounty would only add to gold that outruns the village.
+- **Losing costs nothing and can be retried at once.** Failing at a game must never make a day's
+  exercise feel wasted. Exercise still decides: power opens the duel, power to spare adds hearts.
+- **Gear matters in the duel by slot, not by quality**, one plain perk each. Quality already counts
+  through power.
+- **The rules are stricter than the sketch's**: a wrong answer usually costs a heart, the tells
+  change at half health, and T12 holds that hammering buttons loses. The tells are the skill, so
+  each boss has its own six.
+- **Time to answer starts at 6 seconds**, long enough to read a new line. It is a guess until
+  the next playtest. With reduced motion there is no clock, so the duel can be played by anyone
+  who needs longer.
+- **The fights along the road are decoration**: no drops, no extra gold (§14.4). They go by faster
+  as power rises, so getting stronger shows.
+- **The road canvas decides for itself whether it is on screen.** Ionic detaches a hidden tab from
+  change detection, so an input or effect never reached it and the loop ran on behind other tabs.
+- **The duel sketch became the real thing and the delve was removed.** The playtester wants at
+  least two mini-games; the second is to be designed (§16). Playtest mode has a practice duel with
+  any boss, because the later ones are months away.
+- **A chest no longer says what is in it before it is opened** (the playtester's note). Its opening,
+  the let-go screen and better art are one later design pass ("those can come later"). §16.
+
+Verified on the web build at 375×812 in playtest mode: a reset game walked to the Boar, "Fight" on
+Today, the boss on the reward screen and its "Fight now", leaving and coming back, the win from the
+Hero tab (saved over a reload, zone 2 entered), a rematch, practice duels with the Bog Hag won, lost
+and left to time out, reduced motion (no clock, waits for the player), and the road's loop stopping
+off the tab, scrolled away, and starting again. The browser pane was hidden, so motion was checked
+frame by frame and not watched at speed.

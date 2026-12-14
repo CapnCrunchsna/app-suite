@@ -6,7 +6,7 @@
 
 import { ZONES, type Slot } from '@metrum/fit-for-the-realm-content';
 import type { Hero, Item, JournalEntry } from '@metrum/fit-for-the-realm-data';
-import { travelSpeed } from '@metrum/fit-for-the-realm-domain';
+import { canFace, travelSpeed } from '@metrum/fit-for-the-realm-domain';
 import { BARE, bandOf, type Look } from './scene';
 
 export interface NextGoal {
@@ -18,13 +18,15 @@ export interface NextGoal {
   /** 0–100. */
   readonly pct: number;
   readonly note: string;
+  /** The hero is camped before the boss with the power to face it: it waits for the player (§7.6). */
+  readonly ready: boolean;
 }
 
 /** The next unbeaten boss, or null once the Dragon has fallen. */
 export function nextGoal(hero: Hero, power: number, walkLevel: number): NextGoal | null {
   const zone = ZONES[hero.bossesCleared];
   if (!zone) return null;
-  const strong = power >= zone.bossPower;
+  const strong = canFace(zone.k, power);
   return {
     boss: zone.boss,
     floor: zone.k * 10,
@@ -32,11 +34,12 @@ export function nextGoal(hero: Hero, power: number, walkLevel: number): NextGoal
     bossPower: zone.bossPower,
     pct: Math.min(100, (100 * power) / zone.bossPower),
     note: goalNote(),
+    ready: strong && hero.bossBlockedK === zone.k,
   };
 
   function goalNote(): string {
-    if (hero.bossBlockedK === zone.k) return strong ? 'Strong enough now: the fight comes within the hour.' : `Camped at the gate, ${zone.bossPower - power} power short.`;
-    const ready = strong ? 'Strong enough to win.' : `${zone.bossPower - power} more power wins it.`;
+    if (hero.bossBlockedK === zone.k) return strong ? 'You are strong enough. It waits for you.' : `Camped at the gate, ${zone.bossPower - power} power short.`;
+    const ready = strong ? 'Strong enough to face it.' : `${zone.bossPower - power} more power to face it.`;
     if (hero.zone !== zone.k) return ready;
     const days = Math.ceil((zone.length - hero.position) / travelSpeed(walkLevel, false) / 24);
     return `Gets there in about ${days} ${days === 1 ? 'day' : 'days'}. ${ready}`;

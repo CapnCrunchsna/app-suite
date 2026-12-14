@@ -3,7 +3,7 @@
  * cues, zones, item names, village buildings. Pure data, no logic, no imports.
  *
  * Phase 1 authors §3.1–3.2: the five tracks, their ladders and the how-to cues. Phase 2
- * adds the zones (§3.3), Phase 3 the item names (§3.4). The village arrives with Phase 5.
+ * adds the zones (§3.3), Phase 3 the item names (§3.4). The village arrives with Phase 6.
  */
 
 export type TrackId = 'walk' | 'push' | 'legs' | 'mobility' | 'core';
@@ -171,7 +171,7 @@ export interface Zone {
   /** `D`: the hero holds this zone while power ≥ D. */
   readonly holdAt: number;
   readonly boss: string;
-  /** `B`: the boss falls when power ≥ B. */
+  /** `B`: the boss can be fought once power ≥ B (§7.6). */
   readonly bossPower: number;
   readonly goldPerHour: number;
   /** The canvas backdrop (§12); placeholder art. */
@@ -203,7 +203,9 @@ export const ZONES: readonly Zone[] = [
   zone(10, "The Dragon's Lair", 30000, 800, 'The Dragon', 1000, 20, '#a5574a'),
 ];
 
-/** The hero sheet's title once the Dragon has fallen (§7.4). */
+export * from './lib/fights.js';
+
+/** The hero sheet's title once the Dragon has fallen (§7.6). */
 export const LEGEND_TITLE = 'Legend of the Realm';
 
 /**

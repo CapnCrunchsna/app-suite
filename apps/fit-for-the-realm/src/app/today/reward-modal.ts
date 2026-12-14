@@ -1,9 +1,9 @@
 /**
  * The reward screen (spec §11), shown after logging: conditioning gained with the bar
  * animating, tokens gained, the promotion celebration or a neutral recalibration, each item
- * drop as a face-down card the player taps to reveal (§8.2), then "While you were away": the
- * hero walking the road since last time, a scene for each boss that fell, the unseen journal
- * entries, newest last, plus gold. The caller marks the entries seen when
+ * drop as a face-down card the player taps to reveal (§8.2), then the boss barring the road, if
+ * the hero has just reached it or can now face it (§7.6), and "While you were away": the hero
+ * walking the road since last time, the unseen journal entries, newest last, plus gold. The caller marks the entries seen when
  * it closes.
  */
 
@@ -84,14 +84,21 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
         <p class="use">Spend them on your gear: Hero tab, Equipment.</p>
       </section>
 
+      @if (boss(); as b) {
+        <section class="gate">
+          <h2>{{ b.boss }} bars the road</h2>
+          <ffr-hero-canvas framing="portrait" [height]="200" [zone]="b.k" [look]="look()" />
+          @if (bossReady()) {
+            <p>Your power is {{ result().power.after }}, and {{ b.bossPower }} is enough. It is waiting for you.</p>
+            <ion-button expand="block" color="danger" (click)="fight()">Fight now</ion-button>
+          } @else {
+            <p>It takes power {{ b.bossPower }} to face it. You have {{ result().power.after }}, so your hero camps at the gate and trains.</p>
+          }
+        </section>
+      }
+
       <section class="away">
         <h2>While you were away</h2>
-        @for (k of fallen(); track k) {
-          <figure>
-            <ffr-hero-canvas framing="portrait" [height]="150" [zone]="k" [bossBeaten]="true" [look]="look()" />
-            <figcaption>{{ bossOf(k) }} fell</figcaption>
-          </figure>
-        }
         @if (roadTo(); as to) {
           <ffr-hero-canvas class="walk" [height]="130" [zone]="to.zone" [position]="to.position" [from]="walkFrom()" [bossBeaten]="to.zone <= bossesCleared()" [camped]="camped()" [look]="look()" />
         }
@@ -128,8 +135,9 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
     .bar { height: 12px; border-radius: 6px; background: var(--ion-color-light); overflow: hidden; }
     .fill { height: 100%; background: var(--ion-color-primary); transition: width 900ms ease-out; }
     .use { margin: 0; font-size: 0.85rem; color: var(--ion-color-medium); }
-    .away figure { margin: 0 0 12px; }
-    .away figcaption { text-align: center; font-weight: 700; color: var(--ion-color-primary); margin-top: 4px; }
+    .gate { margin: 24px 0; text-align: center; }
+    .gate h2 { font-size: 1.3rem; margin: 0 0 8px; }
+    .gate p { margin: 10px 0; }
     .away .walk { margin-bottom: 8px; }
     .away h2 { font-size: 1.1rem; margin: 24px 0 8px; }
     .away ul { list-style: none; padding: 0; margin: 0 0 24px; }
@@ -191,14 +199,16 @@ export class RewardModal implements AfterViewInit {
   readonly look = input<Look>(BARE);
   readonly bossesCleared = input(0);
   readonly camped = input(false);
+  /** Camped before a boss with the power to face it, after this session. */
+  readonly bossReady = input(false);
 
-  /** The zones whose boss fell while away, the last three at most. */
-  protected readonly fallen = computed(() =>
-    this.away()
-      .filter((e) => e.kind === 'boss_cleared')
-      .map((e) => Number(e.payload['zone']))
-      .slice(-3),
-  );
+  /** The boss to show: one just reached, or one the hero can now face. */
+  protected readonly boss = computed(() => {
+    const to = this.roadTo();
+    if (!to || !this.camped()) return null;
+    const reached = this.away().some((e) => e.kind === 'boss_blocked' && Number(e.payload['zone']) === to.zone);
+    return reached || this.bossReady() ? ZONES[to.zone - 1] : null;
+  });
   /** Where the walk starts in the zone the hero is in now: its edge, if they came from an earlier one. */
   protected readonly walkFrom = computed(() => {
     const from = this.roadFrom();
@@ -246,10 +256,6 @@ export class RewardModal implements AfterViewInit {
   private readonly opened = signal<ReadonlySet<string>>(new Set());
   protected readonly allOpen = computed(() => this.result().drops.every((d) => this.opened().has(d.item.id)));
 
-  protected bossOf(k: number): string {
-    return ZONES[k - 1].boss;
-  }
-
   protected isOpen(id: string): boolean {
     return this.opened().has(id);
   }
@@ -269,6 +275,11 @@ export class RewardModal implements AfterViewInit {
   ngAfterViewInit(): void {
     // Let the bar paint at the old value first, so the width transition runs.
     setTimeout(() => this.animated.set(true), 150);
+  }
+
+  /** The caller opens the duel once this screen has closed. */
+  protected fight(): void {
+    void this.modals.dismiss(undefined, 'fight');
   }
 
   protected close(): void {

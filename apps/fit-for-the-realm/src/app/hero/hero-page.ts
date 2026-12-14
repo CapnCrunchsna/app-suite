@@ -1,6 +1,7 @@
 /**
- * The Hero tab (spec §11): the canvas (§12) and the next boss to strive for, the boss hint
- * when camped (§7.5), the road as one scene per zone, power with its breakdown, the
+ * The Hero tab (spec §11): the hero fighting along the road (§12), the next boss to strive for
+ * and the way into its duel (§7.6), or the hint when camped short of it (§7.5), the road as one
+ * scene per zone with a rematch at each beaten boss, power with its breakdown, the
  * conditioning bar and its state (§7.2), stats per track, what tokens and gold are for, the
  * equipment slots with equip, temper and let go (§8.2–8.4), and the journal. Opening the tab
  * runs the simulation up to now (§7.3).
@@ -37,9 +38,12 @@ import {
   type PowerBreakdown,
 } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
+import { Duels } from '../fight/duels';
 import { appClock } from '../platform/playtest';
 import { GOLD_USE, powerText, RARITY_NAMES, SLOT_GLYPHS, TOKEN_USE } from '../shared/gear-text';
 import { journalDay, journalText, journalWhen } from '../shared/journal-text';
+import type { Fighter } from './battle';
+import { BattleCanvas } from './battle-canvas';
 import { HeroCanvas } from './hero-canvas';
 import { NextGoalBar } from './next-goal';
 import { fellOn, lookAt, lookOf, nextGoal, type NextGoal } from './road';
@@ -72,7 +76,7 @@ interface View {
   readonly hero: Hero;
   readonly zone: Zone;
   readonly camped: boolean;
-  readonly look: Look;
+  readonly fighter: Fighter;
   readonly goal: NextGoal | null;
   readonly power: PowerBreakdown;
   readonly conditioningPct: number;
@@ -94,6 +98,7 @@ interface View {
   selector: 'ffr-hero-page',
   imports: [
     DecimalPipe,
+    BattleCanvas,
     HeroCanvas,
     NextGoalBar,
     IonHeader,
@@ -126,7 +131,7 @@ interface View {
           }
         </header>
 
-        <ffr-hero-canvas [zone]="v.hero.zone" [position]="v.hero.position" [bossBeaten]="v.hero.zone <= v.hero.bossesCleared" [camped]="v.camped" [look]="v.look" />
+        <ffr-battle-canvas [fighter]="v.fighter" [covered]="fighting()" />
         <p class="where">
           <strong>Floor {{ v.floor }}</strong> · {{ v.zone.name }}
           @if (v.camped) {
@@ -136,7 +141,18 @@ interface View {
           }
         </p>
 
-        @if (v.hint; as h) {
+        @if (v.goal?.ready) {
+          <ion-card class="hint">
+            <ion-card-header>
+              <ion-card-subtitle>It bars the road, and waits for you</ion-card-subtitle>
+              <ion-card-title>{{ v.zone.boss }}</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <p>Its power is {{ v.zone.bossPower }}. Your hero has {{ v.power.power }}.</p>
+              <ion-button expand="block" [disabled]="busy()" (click)="fight(v.zone.k, 'real')">Fight {{ v.zone.boss }}</ion-button>
+            </ion-card-content>
+          </ion-card>
+        } @else if (v.hint; as h) {
           <ion-card class="hint">
             <ion-card-header>
               <ion-card-subtitle>The road is held</ion-card-subtitle>
@@ -161,6 +177,9 @@ interface View {
                 <small>Floors {{ (r.zone.k - 1) * 10 + 1 }}–{{ r.zone.k * 10 }}{{ r.mark === 'current' ? ' · here now' : '' }}</small>
                 <strong>{{ r.zone.name }}</strong>
                 <span class="note">{{ r.note }}</span>
+                @if (r.cleared) {
+                  <ion-button size="small" fill="clear" [disabled]="busy()" (click)="fight(r.zone.k, 'rematch')">Rematch</ion-button>
+                }
               </li>
             }
           </ol>
@@ -299,6 +318,7 @@ interface View {
     .road li { flex: 0 0 230px; scroll-snap-align: center; display: flex; flex-direction: column; }
     .road small { color: var(--ion-color-medium); margin-top: 6px; font-variant-numeric: tabular-nums; }
     .road .note { color: var(--ion-color-medium); font-size: 0.85rem; }
+    .road ion-button { align-self: flex-start; margin: 0; text-transform: none; letter-spacing: 0; --padding-start: 0; }
     .road .current small { color: var(--ion-color-primary); font-weight: 700; }
     .road .current ffr-hero-canvas { outline: 3px solid var(--ion-color-primary); outline-offset: -1px; border-radius: 12px; }
     .road .locked strong { color: var(--ion-color-medium); }
@@ -335,6 +355,9 @@ interface View {
 export class HeroPage implements ViewWillEnter {
   private readonly store = inject(Store);
   private readonly alerts = inject(AlertController);
+  private readonly duels = inject(Duels);
+  /** A duel is open over the page, so the road's fighting can stop. */
+  protected readonly fighting = signal(false);
   private readonly strip = viewChild<ElementRef<HTMLElement>>('strip');
   private shownZone = 0;
   protected readonly view = signal<View | null>(null);
@@ -355,6 +378,19 @@ export class HeroPage implements ViewWillEnter {
 
   ionViewWillEnter(): void {
     void this.load();
+  }
+
+  protected async fight(zone: number, kind: 'real' | 'rematch'): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.fighting.set(true);
+    try {
+      await this.duels.fight(zone, kind);
+    } finally {
+      this.busy.set(false);
+      this.fighting.set(false);
+    }
+    await this.load();
   }
 
   protected toggle(slot: Slot): void {
@@ -445,7 +481,7 @@ export class HeroPage implements ViewWillEnter {
         hero,
         zone,
         camped,
-        look,
+        fighter: { zone: hero.zone, progress: hero.position / zone.length, power: power.power, look, atBoss: camped },
         goal: nextGoal(hero, power.power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1),
         power,
         conditioningPct: (100 * hero.conditioning) / CONDITIONING_MAX,

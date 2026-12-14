@@ -1,6 +1,6 @@
 /**
  * The Settings tab (spec §11): hero name, reminder time (§10), weekly goal (§9.1), redo
- * placement and reset progress. Export and Delete all data arrive in Phase 5. In playtest mode (the Playtest Hub) a
+ * placement and reset progress. Export and Delete all data arrive in Phase 6. In playtest mode (the Playtest Hub) a
  * Playtest section moves the calendar forward so the daily loop can be played quickly.
  *
  * Every field saves as soon as it holds a valid value, as in Meal Planner.

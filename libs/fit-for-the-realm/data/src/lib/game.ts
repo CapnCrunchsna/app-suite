@@ -10,6 +10,7 @@
  * Phase 3 adds the item drops to logging's transaction, and equipping and tempering by hand.
  * Phase 4 adds the week to the same transaction (§5.4 step 4), and the rollover: closing
  * finished weeks, their chests, the goal offer and unlocks (§9).
+ * Phase 5 adds the win over a boss (§7.6): the simulation camps before it, the player beats it.
  */
 
 import { STARTING_TRACKS, TRACKS, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
@@ -30,8 +31,10 @@ import {
   type Week,
   availableTracks,
   basePower,
+  canFace,
   clampLevel,
   comebackDue,
+  defeatBoss,
   dueTrack,
   effectivePower,
   evaluateScaling,
@@ -197,6 +200,9 @@ export class CannotTemperError extends Error {}
 
 /** Letting go refused: the item is equipped (§8.4). */
 export class CannotLetGoError extends Error {}
+
+/** The boss is not there to fight: the hero is not camped before it, or lacks the power (§7.6). */
+export class CannotFightError extends Error {}
 
 /** A session in a day that already has one (§5.4: one session per local day). */
 export class DayAlreadyLoggedError extends Error {
@@ -703,6 +709,29 @@ export class GameRepo {
     return this.db.transaction((tx) => simulate(tx, this.clock, now));
   }
 
+  /**
+   * The player has won the duel with boss `zone` (§7.6). Refused unless the hero was camped
+   * before it with the power to face it. Runs the simulation up to now first, as `equip`, then
+   * clears the boss and moves the hero on. The journal entries are written already seen: the
+   * player was there.
+   */
+  async defeatBoss(zone: number): Promise<Hero> {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const before = await heroIn(tx);
+      if (before.bossBlockedK !== zone || before.zone !== zone) throw new CannotFightError(`The hero is not at boss ${zone}`);
+      const placed = await tx.all<{ level: number }>('SELECT level FROM track_state WHERE placed_at IS NOT NULL');
+      const power = heroPower(basePower(placed.map((t) => t.level)), await gearIn(tx), before.conditioning);
+      if (!canFace(zone, power)) throw new CannotFightError(`Power ${power} is not enough to face boss ${zone}`);
+
+      await simulate(tx, this.clock, now);
+      const { state, events } = defeatBoss(await heroIn(tx), zone, now);
+      await writeHero(tx, state);
+      await writeEvents(tx, this.clock, events, true);
+      return heroIn(tx);
+    });
+  }
+
   /** The whole journal, newest first, at most `limit` entries. */
   async journal(limit = 50): Promise<JournalEntry[]> {
     const rows = await this.db.all<JournalRow>('SELECT * FROM journal ORDER BY at DESC, rowid DESC LIMIT ?', [limit]);
@@ -871,15 +900,30 @@ async function simulate(ex: SqlExecutor, clock: Clock, until: string): Promise<S
   const outcome = { steps: result.steps, events: result.events, from, to: { zone: s.zone, position: s.position } };
   if (result.steps === 0) return outcome;
 
+  await writeHero(ex, s);
+  await writeEvents(ex, clock, result.events, false);
+  return outcome;
+}
+
+async function heroIn(ex: SqlExecutor): Promise<Hero> {
+  const [r] = await ex.all<HeroRow>('SELECT * FROM hero WHERE id = 1');
+  if (!r) throw new Error('The hero does not exist yet');
+  return toHero(r);
+}
+
+/** Every column but the tokens, which the simulation never touches. */
+async function writeHero(ex: SqlExecutor, s: HeroState): Promise<void> {
   await ex.run(
     `UPDATE hero SET conditioning = ?, zone = ?, position = ?, frontier_zone = ?, bosses_cleared = ?,
        boss_blocked_k = ?, gold = ?, sim_at = ? WHERE id = 1`,
     [s.conditioning, s.zone, s.position, s.frontierZone, s.bossesCleared, s.bossBlockedK, s.gold, s.simAt],
   );
-  for (const { kind, at, ...payload } of result.events) {
-    await ex.run('INSERT INTO journal (id, at, kind, payload) VALUES (?, ?, ?, ?)', [clock.newId(), at, kind, JSON.stringify(payload)]);
+}
+
+async function writeEvents(ex: SqlExecutor, clock: Clock, events: readonly SimEvent[], seen: boolean): Promise<void> {
+  for (const { kind, at, ...payload } of events) {
+    await ex.run('INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, ?, ?, ?)', [clock.newId(), at, kind, JSON.stringify(payload), seen ? 1 : 0]);
   }
-  return outcome;
 }
 
 /**

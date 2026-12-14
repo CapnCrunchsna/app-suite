@@ -2,10 +2,11 @@
  * The hero scene (spec §12), drawn from simple shapes: each zone's own scenery, the hero
  * wearing the gear they had (`Look`), and the zone's boss. Two framings share it: `road`, the
  * hero at `position / length` along the ten floors, and `portrait`, hero and boss up close,
- * for the road's scenes. Pure drawing onto a given context; placeholder art for v1.
+ * for the road's scenes. `drawFight` is the same land with the two sides posed for a moment of
+ * a fight. Pure drawing onto a given context; placeholder art for v1.
  */
 
-import { ITEM_NAMES, type Slot } from '@metrum/fit-for-the-realm-content';
+import { ITEM_NAMES, type Foe, type FoeShape, type Slot } from '@metrum/fit-for-the-realm-content';
 
 /** Per slot, the §3.4 name band worn (0–3), or null for an empty slot. */
 export type Look = Readonly<Record<Slot, number | null>>;
@@ -70,21 +71,9 @@ const scatter = (n: number) => {
 };
 
 export function drawScene(ctx: Ctx, w: number, h: number, scene: Scene): void {
-  const land = LANDS[scene.zone - 1];
-  const ground = Math.round(h * 0.74);
+  const ground = groundOf(h);
   const unit = h / 160;
-
-  const sky = ctx.createLinearGradient(0, 0, 0, ground);
-  sky.addColorStop(0, land.sky[0]);
-  sky.addColorStop(1, land.sky[1]);
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-  drawFar(ctx, w, ground, unit, land);
-  ctx.fillStyle = land.ground;
-  ctx.fillRect(0, ground - 8 * unit, w, h);
-  drawProps(ctx, w, ground, unit, land, scene.zone);
-  ctx.fillStyle = land.road;
-  ctx.fillRect(0, ground, w, 14 * unit);
+  drawLand(ctx, w, h, scene.zone, 0);
 
   if (scene.veiled) {
     ctx.fillStyle = 'rgba(16, 20, 34, 0.62)';
@@ -107,6 +96,114 @@ export function drawScene(ctx: Ctx, w: number, h: number, scene: Scene): void {
   const x = start + Math.max(0, Math.min(1, scene.progress)) * (end - start);
   if (scene.camped) drawCamp(ctx, x - 30 * unit, ground + 5 * unit, unit);
   drawHero(ctx, x, ground + 9 * unit, 1.2 * unit, scene.look);
+}
+
+const groundOf = (h: number) => Math.round(h * 0.74);
+
+/** The zone's sky, country and road; `scroll`, in scene units, moves the roadside past. */
+function drawLand(ctx: Ctx, w: number, h: number, zone: number, scroll: number): void {
+  const land = LANDS[zone - 1];
+  const ground = groundOf(h);
+  const unit = h / 160;
+  const sky = ctx.createLinearGradient(0, 0, 0, ground);
+  sky.addColorStop(0, land.sky[0]);
+  sky.addColorStop(1, land.sky[1]);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+  drawFar(ctx, w, ground, unit, land);
+  ctx.fillStyle = land.ground;
+  ctx.fillRect(0, ground - 8 * unit, w, h);
+  drawProps(ctx, w, ground, unit, land, zone, scroll);
+  ctx.fillStyle = land.road;
+  ctx.fillRect(0, ground, w, 14 * unit);
+}
+
+// ---- fights ----------------------------------------------------------------------------
+
+/** How a figure stands at one moment of a fight: offsets in scene units, `turn` in radians. */
+export interface Pose {
+  readonly dx: number;
+  readonly dy: number;
+  readonly turn: number;
+  readonly alpha: number;
+}
+
+export const STANDING: Pose = { dx: 0, dy: 0, turn: 0, alpha: 1 };
+
+/** A number (or word) rising off a figure as a blow lands; `rise` runs 0 to 1. */
+export interface Floater {
+  readonly side: 'hero' | 'foe';
+  readonly text: string;
+  readonly rise: number;
+}
+
+export interface FightScene {
+  readonly zone: number;
+  readonly scroll: number;
+  readonly look: Look;
+  readonly hero: Pose;
+  /** A lesser foe, or the zone's boss. */
+  readonly foe: Foe | 'boss';
+  readonly foePose: Pose;
+  /** The foe's health left, 0 to 1, drawn over it; null for no bar. */
+  readonly foeHealth: number | null;
+  /** The zone's boss looms behind a lesser foe, and the hero's tent stands by. */
+  readonly atBoss: boolean;
+  readonly floaters: readonly Floater[];
+  /** The whole picture's sideways jolt, in scene units. */
+  readonly shake: number;
+}
+
+export function drawFight(ctx: Ctx, w: number, h: number, f: FightScene): void {
+  const ground = groundOf(h);
+  const u = h / 160;
+  const isBoss = f.foe === 'boss';
+  ctx.save();
+  ctx.translate(f.shake * u, 0);
+  drawLand(ctx, w, h, f.zone, f.scroll);
+  if (f.atBoss && !isBoss) {
+    drawBoss(ctx, f.zone, w - 40 * u, ground + 2 * u, 1.15 * u);
+    drawCamp(ctx, 24 * u, ground + 2 * u, u);
+  }
+
+  const heroX = w * (isBoss ? 0.26 : 0.32);
+  const foeX = w * (isBoss ? 0.7 : 0.6);
+  const size = isBoss ? 1.5 * u : 1.6 * u;
+  posed(ctx, foeX, ground + 8 * u, u, f.foePose, () => (f.foe === 'boss' ? drawBoss(ctx, f.zone, 0, 0, size) : drawFoe(ctx, f.foe, 0, 0, size)));
+  posed(ctx, heroX, ground + 10 * u, u, f.hero, () => drawHero(ctx, 0, 0, 1.6 * u, f.look));
+
+  if (f.foeHealth !== null && f.foePose.alpha > 0.3) {
+    const x = foeX + f.foePose.dx * u - 18 * u;
+    const y = ground - 58 * u;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(x - u, y - u, 38 * u, 6 * u);
+    ctx.fillStyle = '#d64541';
+    ctx.fillRect(x, y, 36 * u * Math.max(0, f.foeHealth), 4 * u);
+  }
+  ctx.textAlign = 'center';
+  ctx.font = `800 ${Math.round(15 * u)}px system-ui, sans-serif`;
+  ctx.lineWidth = 3 * u;
+  ctx.lineJoin = 'round';
+  for (const t of f.floaters) {
+    const x = t.side === 'hero' ? heroX : foeX;
+    const y = ground - ((isBoss ? 76 : 48) + 26 * t.rise) * u;
+    ctx.globalAlpha = 1 - t.rise ** 3;
+    ctx.strokeStyle = 'rgba(20, 14, 10, 0.75)';
+    ctx.strokeText(t.text, x, y);
+    ctx.fillStyle = t.side === 'hero' ? '#ff9a8f' : '#fff3c4';
+    ctx.fillText(t.text, x, y);
+  }
+  ctx.restore();
+}
+
+/** Draws a figure standing at (x, y) in the given pose: `draw` paints it with its feet at the origin. */
+function posed(ctx: Ctx, x: number, y: number, u: number, pose: Pose, draw: () => void): void {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, pose.alpha);
+  ctx.translate(x + pose.dx * u, y + pose.dy * u);
+  ctx.rotate(pose.turn);
+  draw();
+  ctx.restore();
 }
 
 function boss(ctx: Ctx, scene: Scene, x: number, y: number, s: number): void {
@@ -156,11 +253,12 @@ function drawFar(ctx: Ctx, w: number, ground: number, u: number, land: Land): vo
   }
 }
 
-function drawProps(ctx: Ctx, w: number, ground: number, u: number, land: Land, zone: number): void {
+function drawProps(ctx: Ctx, w: number, ground: number, u: number, land: Land, zone: number, scroll: number): void {
   const gap = { barley: 7, reed: 13, ember: 17, hoard: 30 }[land.prop as string] ?? 44;
-  for (let i = 0; i * gap * u < w + gap * u; i++) {
+  const first = scroll > 0 ? Math.floor(scroll / gap) - 1 : 0;
+  for (let i = first; i * gap * u < w + (gap + scroll) * u; i++) {
     const r = scatter(i + zone * 31);
-    const x = (i + r * 0.6) * gap * u;
+    const x = ((i + r * 0.6) * gap - scroll) * u;
     const y = ground - 2 * u;
     drawProp(ctx, land.prop, x, y, u * (0.8 + 0.5 * r), r);
   }
@@ -496,6 +594,105 @@ const BOSSES: readonly ((ctx: Ctx, c: Paint) => void)[] = [
     shape(ctx, [[-50, -66], [-68, -74], [-62, -66], [-70, -58]]);
   },
 ];
+
+// ---- lesser foes -----------------------------------------------------------------------
+
+/** A lesser foe facing left, feet at (x, y), 20 to 30 units tall. */
+export function drawFoe(ctx: Ctx, foe: Foe, x: number, y: number, s: number): void {
+  const c: Paint = (colour) => {
+    ctx.fillStyle = colour;
+    ctx.strokeStyle = colour;
+  };
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+  ellipse(ctx, 0, 0, 12, 2.6);
+  SHAPES[foe.shape](ctx, c, foe.colour);
+  ctx.restore();
+}
+
+const SHAPES: Readonly<Record<FoeShape, (ctx: Ctx, c: Paint, colour: string) => void>> = {
+  rat: (ctx, c, colour) => {
+    beast(ctx, c, colour, 12, 7, 4);
+    ellipse(ctx, -12, -11, 6, 5);
+    shape(ctx, [[-16, -12], [-22, -8], [-14, -7]]);
+    ellipse(ctx, -10, -17, 3, 3.5);
+    ctx.lineWidth = 1.8;
+    curve(ctx, [[11, -8], [20, -6], [16, -18], [24, -18]]);
+    eye(ctx, c, -14, -12);
+  },
+  bird: (ctx, c, colour) => {
+    c(colour);
+    ellipse(ctx, 0, -24, 8, 6);
+    ellipse(ctx, -8, -28, 4.5, 4.5);
+    shape(ctx, [[-2, -26], [6, -44], [14, -30]]);
+    shape(ctx, [[2, -25], [16, -38], [18, -24]]);
+    shape(ctx, [[6, -24], [16, -20], [7, -19]]);
+    c('#e0a03c');
+    shape(ctx, [[-12, -29], [-18, -26], [-11, -25]]);
+    eye(ctx, c, -9, -29);
+  },
+  spider: (ctx, c, colour) => {
+    c(colour);
+    ctx.lineWidth = 2;
+    for (const side of [-1, 1]) for (let i = 0; i < 4; i++) line(ctx, [[side * 3, -9], [side * (8 + 3 * i), -20 + 3 * i], [side * (11 + 4 * i), 0]]);
+    ellipse(ctx, 4, -11, 9, 8);
+    ellipse(ctx, -7, -9, 5, 5);
+    eye(ctx, c, -9, -10, '#ff6b5c');
+    eye(ctx, c, -5, -11, '#ff6b5c');
+  },
+  imp: (ctx, c, colour) => {
+    c(colour);
+    ctx.fillRect(-6, -9, 4, 9);
+    ctx.fillRect(2, -9, 4, 9);
+    ellipse(ctx, 0, -14, 8, 8);
+    ellipse(ctx, -1, -26, 7.5, 7);
+    shape(ctx, [[-8, -28], [-15, -33], [-6, -31]]);
+    shape(ctx, [[6, -28], [13, -33], [4, -31]]);
+    ctx.lineWidth = 3;
+    line(ctx, [[-5, -16], [-13, -13]]);
+    c('#8a6238');
+    ctx.lineWidth = 2.6;
+    line(ctx, [[-13, -10], [-17, -26]]);
+    eye(ctx, c, -4, -27);
+  },
+  slime: (ctx, c, colour) => {
+    c(colour);
+    shape(ctx, [[-15, 0], [-13, -11], [-6, -19], [3, -20], [11, -13], [15, 0]]);
+    ellipse(ctx, 0, -9, 14, 10);
+    c('rgba(255, 255, 255, 0.45)');
+    ellipse(ctx, -5, -14, 3.4, 2.4);
+    eye(ctx, c, -8, -8, '#1d2418');
+    eye(ctx, c, -1, -8, '#1d2418');
+  },
+  wisp: (ctx, c, colour) => {
+    c(colour);
+    const alpha = ctx.globalAlpha;
+    ctx.globalAlpha = alpha * 0.3;
+    ellipse(ctx, 0, -20, 14, 15);
+    ctx.globalAlpha = alpha;
+    shape(ctx, [[-7, -18], [-2, -36], [2, -27], [6, -33], [7, -17]]);
+    ellipse(ctx, 0, -17, 7.5, 7);
+    eye(ctx, c, -3, -18, '#1d2418');
+    eye(ctx, c, 2, -18, '#1d2418');
+  },
+  bones: (ctx, c, colour) => {
+    c(colour);
+    ctx.lineWidth = 2.4;
+    line(ctx, [[-3, 0], [-2, -11], [3, -11], [4, 0]]);
+    line(ctx, [[0, -11], [0, -23]]);
+    for (const y of [-15, -18, -21]) line(ctx, [[-5, y], [5, y]]);
+    line(ctx, [[-4, -21], [-13, -15]]);
+    ellipse(ctx, -1, -28, 6, 6);
+    c('#9aa2ab');
+    line(ctx, [[-12, -13], [-19, -29]]);
+    eye(ctx, c, -3, -29, '#1b1a1e');
+    eye(ctx, c, 1, -29, '#1b1a1e');
+  },
+};
 
 // ---- shapes ----------------------------------------------------------------------------
 

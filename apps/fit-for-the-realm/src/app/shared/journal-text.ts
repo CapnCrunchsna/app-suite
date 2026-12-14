@@ -21,9 +21,10 @@ export function journalText(entry: JournalEntry): string {
     }
     case 'boss_blocked': {
       const zone = zoneAt(p['zone']);
-      return zone
-        ? `Reached ${zone.boss} (power ${zone.bossPower}) and made camp at power ${String(p['power'])}.`
-        : 'Made camp before a boss.';
+      if (!zone) return 'Made camp before a boss.';
+      return Number(p['power']) >= zone.bossPower
+        ? `Reached ${zone.boss}. It bars the road, and waits for you.`
+        : `Reached ${zone.boss} (power ${zone.bossPower}) and made camp at power ${String(p['power'])}.`;
     }
     case 'retreat':
       return `Fell back to ${zoneAt(p['to'])?.name ?? 'safer ground'} to regroup.`;

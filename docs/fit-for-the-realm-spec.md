@@ -161,6 +161,10 @@ floor `(k − 1) × 10 + min(9, ⌊10 × position / length⌋) + 1`. Floors are 
 the simulation (§7) and its tests still work in zones and milli-leagues. (Chosen at the
 Phase 2 follow-up playtest.)
 
+Each zone also has **two lesser foes**, which the hero fights along the road (§12), and each boss
+**two sets of three tells** for its duel (§7.6): one line each for a heavy blow, a quick one and
+an opening. Both are authored in `content`; the foes are presentation only.
+
 ### 3.4 Item names
 
 The name depends on the slot and on the track level `L` at the time of the drop:
@@ -175,11 +179,11 @@ The name depends on the slot and on the track level `L` at the time of the drop:
 
 Rarity prefix: common → none, rare → "Fine ", epic → "Heroic ".
 
-### 3.5 Village buildings (Phase 5)
+### 3.5 Village buildings (Phase 6)
 
 Well 50 · Bakery 120 · Smithy 250 · Chapel 400 · Tavern 600 · Watchtower 900 (gold). Each is
 built once and adds a sprite to the village and a two-sentence story card (text authored in
-Phase 5). Buildings are cosmetic and never affect power.
+Phase 6). Buildings are cosmetic and never affect power.
 
 ## 4. Database schema (SQLite DDL — normative)
 
@@ -275,7 +279,7 @@ CREATE TABLE weeks (
   chest_opened_at TEXT
 );
 
-CREATE TABLE village (                       -- Phase 5
+CREATE TABLE village (                       -- Phase 6
   building_id  TEXT PRIMARY KEY,
   built_at     TEXT NOT NULL
 );
@@ -433,28 +437,62 @@ For a step covering simulated hour `[t, t + 1 h)`:
 5. **End of zone:** if `position ≥ length[zone]`:
    - If `zone ≤ bosses_cleared`: when `zone < 10` and `power ≥ D[zone+1]`, move to
      `zone + 1`, `position = 0`. Otherwise stay, with `position = length[zone]`.
-   - Else (the boss is unbeaten): if `power ≥ B[zone]`, the boss is beaten:
-     `bosses_cleared = zone`, `boss_cleared` journal entry, then when `zone < 10` move to
-     `zone + 1` with `position = 0`. Otherwise camp: `position = length[zone]`, and if
-     `boss_blocked_k ≠ zone`, set it and write one `boss_blocked` entry.
+   - Else (the boss is unbeaten): camp, whatever the power: `position = length[zone]`, and if
+     `boss_blocked_k ≠ zone`, set it and write one `boss_blocked` entry. A boss never falls in
+     the simulation; the player beats it (§7.6).
    - Entering a zone above `frontier_zone` sets `frontier_zone` and writes `zone_entered`.
 6. **Gold:** `gold += goldPerHour[zone]`, every step, including while camped and after a
    retreat.
 
-When re-checking a camped boss, each step re-runs step 5 with the current power, so the boss
-falls in the first hour that power reaches `B`. After the Dragon (k = 10) is beaten, the hero
-stays in zone 10, the hero sheet gives them the title **"Legend of the Realm"**, and gold
+After the Dragon (k = 10) is beaten, the hero stays in zone 10, the hero sheet gives them the title **"Legend of the Realm"**, and gold
 keeps accruing.
 
 Gold earned in one `advance` call is written as a single `gold` journal entry for the total.
 
 ### 7.5 Boss requirement hint
 
-While camped at boss `k`, the Hero tab shows the boss name, `B[k]`, the current power, and:
+While camped at boss `k` with `power < B[k]`, the Hero tab shows the boss name, `B[k]`, the current power, and:
 
 - "At full conditioning: P", the power at `c = 3360`.
 - "About N promotions away", where `N = ceil((B × 672000 / ((100 + G) × (3360 + c)) − base) / 10)`
   at current gear and conditioning, floor 1.
+
+### 7.6 The duel (exact)
+
+**The player fights every boss** (decided at the round 5 playtest: "gives you a sense of
+importance, and really feel the progress"). Camped at boss `k` with `power ≥ B[k]`, the hero is
+**ready**, and the duel opens from Today, the reward screen or the Hero tab. Exercise decides
+whether it opens and how forgiving it is; reading the boss decides it.
+
+Each round the boss shows a tell for one of three **intents**, and the player answers before the
+time runs out. Damage to the boss / hearts lost:
+
+| Intent | Strike | Guard | Dodge | No answer |
+|---|---|---|---|---|
+| Heavy blow | 1 / 2 | 0 / 1 | **1 / 0** | 0 / 1 |
+| Quick one | 1 / 1 | **1 / 0** | 0 / 1 | 0 / 1 |
+| Opening | **2 / 0** | 0 / 0 | 0 / 0 | 0 / 0 |
+
+- The bold answer is the right one. Three right answers charge the **great blow**: 4 damage, no
+  hearts lost, whatever the intent. It uses up the charge and does not add to the next.
+- **Hearts:** `4 + min(3, floor(10 × (power − B) / B))`, +1 with armor equipped.
+- **Boss health:** `12 + 2k`. At half health or less it **rages**: it uses its second set of tells.
+- **Time to answer:** `6000 − 250 × (k − 1)` ms, ×0.85 (rounded) while raging, then +1000 with
+  boots equipped. The clock stops while the app is in the background, and **with reduced motion
+  there is no clock**.
+- **Gear,** by equipped slot: boots, the extra second; weapon, +1 damage for a strike at an
+  opening; armor, the extra heart; trinket, the great blow starts one answer charged; shield, the
+  first blow that would cost hearts costs none.
+- **Intents** are drawn evenly at random, except: never the same one three times running, and
+  after three rounds without an opening the next is one.
+- The duel ends when the boss has no health (won, even if the same round takes the last heart) or
+  the hero has no hearts (lost).
+
+**Winning** runs the simulation up to now, then `bosses_cleared = k`, clears `boss_blocked_k`,
+writes `boss_cleared` (already seen), and when `k < 10` moves to `zone + 1` at `position = 0` with
+`frontier_zone` and `zone_entered` as in §7.4. It gives nothing else: no items, tokens, gold or
+power (§14.4). **Losing or leaving costs nothing**, and the player can fight again at once. A beaten
+boss can be fought again from the Hero tab at `max(power, B)`, for nothing. No duel is stored.
 
 ## 8. Rewards (exact)
 
@@ -563,31 +601,34 @@ legs (§5.3).
 
 **Today** — at the top, the hero on the road (§12) with their floor and the **next boss**: its
 name and floor, the hero's power against its power as a bar, and about how many days' walk is
-left; tapping it opens the Hero tab. Then today's track name and the three tier cards (§5.1),
+left; tapping it opens the Hero tab. When the boss is ready (§7.6), a **Fight** button sits under
+it. Then today's track name and the three tier cards (§5.1),
 the selected one with its cue (and, for mobility, the six stretches); the **promotion outlook** on the Hard card ("about N more to level up": the Hard
 sessions rated *About right* that would fire §6.2 rule 2, with the window sliding; absent at
 the ceiling); "Do something else today" (§5.2); "Log yesterday" when it applies (§5.5);
-Done and the optional feel (§5.4) → reward screen. Pending placements (§9.3) and chests (§9.1) appear here as cards; a chest says what is in it
-and what tokens and gold are for. Once today is
+Done and the optional feel (§5.4) → reward screen. Pending placements (§9.3) and chests (§9.1) appear here as cards; a chest shows what is in it once
+opened, with what tokens and gold are for. Once today is
 logged, Today shows what was done and "Tomorrow: <track>".
 
 **Reward screen** (modal, after logging) — conditioning gained (the bar animates), tokens
 gained, each item drop as a **reveal card** (face down until tapped, then flipping to the
 item's slot, rarity, name and power and whether it was equipped; once every card is open,
 the hero's power without and with the drops), a promotion celebration if one happened or else the
-promotion outlook for the track just logged, then **"While you were away"**: a scene
-for each boss that fell (the last three at most), the hero walking the road from where they
+promotion outlook for the track just logged, then, when the hero has just reached a boss or is
+ready for one, **the boss barring the road**: its portrait, power against power, and *Fight now*
+if ready (§7.6). Then **"While you were away"**: the hero walking the road from where they
 were when the last reward screen closed to where they are now, the unseen journal entries since
 the last view, newest last, plus total gold. Closing it marks them seen.
 
-**Hero** — the hero canvas (§12) and the next boss (as on Today); the road as a strip of ten
+**Hero** — the hero fighting along the road (§12), the next boss (as on Today), and the way into
+its duel when ready (§7.6); the road as a strip of ten
 **scenes**, one per zone with its floor range, opening at the hero's own: a beaten zone shows
-the hero in the gear they wore the day its boss fell, with the date, and a zone not reached yet
-is in shadow; power with its breakdown (base, gear ×, conditioning ×);
+the hero in the gear they wore the day its boss fell, with the date and a **Rematch** (§7.6), and a
+zone not reached yet is in shadow; power with its breakdown (base, gear ×, conditioning ×);
 the conditioning bar and its state (§7.2); stats per track (L and stat name); equipment slots,
 one per placed track, each tappable to see the owned items for that slot, equip, temper
 (§8.3) and let go (§8.4); what effort tokens and gold are for; the hero's floor (§3.3); the boss
-hint (§7.5) when camped; the journal. A **Village** segment appears in Phase 5.
+hint (§7.5) when camped short of the power; the journal. A **Village** segment appears in Phase 6.
 
 **Progress** — per track: today's Easy/Medium/Hard, the ladder with the current level
 marked, and the **progress mirror**: one sentence comparing the current offers with the
@@ -603,8 +644,8 @@ hero starts again on floor 1); export data (share a JSON dump of all tables); de
 (typed confirmation "DELETE"). Nothing else, except in **playtest mode**: the Playtest Hub opens the app with
 `?playtest=1`, which adds a Playtest section (the game date, skip one day, skip 10 days, back
 to the real date) that moves the app's clock by whole days so the daily loop can be played
-in minutes, and a bar on Today: skip a day, skip a week, and the mini-game sketches (§16), which
-save nothing. The installed app never shows any of it.
+in minutes, and a bar on Today: skip a day, skip a week, and a practice duel with any boss at
+`max(power, B)`, which saves nothing. The installed app never shows any of it.
 
 **Empty states** — every list names the action that fills it (for example, the journal before
 any session: "Log your first task and your hero sets out").
@@ -618,8 +659,13 @@ equipped: each slot shows, and looks different in each §3.4 name band. A second
 framing of hero and boss draws the road's scenes (§11); the gear of a past scene is read from
 the journal's `item` entries, which outlive the items. Placeholder art (simple shapes or a free pixel sprite set
 with a compatible licence, recorded in `DECISIONS.md`) is acceptable for all of v1. It is
-redrawn on state change only; the one animation is the reward screen's short walk, off with
-reduced motion.
+redrawn on state change only, apart from the reward screen's short walk.
+
+Two more canvases animate, sharing the same art. **The fights along the road** (Hero tab): the
+hero meets one of the zone's lesser foes (§3.3) after another, without end, taking fewer blows
+each the stronger they are for where they stand; camped, the boss looms behind. They are
+presentation only: nothing is earned, lost or stored. The loop runs only while it is on screen.
+**The duel** (§7.6) shows each round's blows. With reduced motion none of the three moves.
 
 ## 13. Build phases and acceptance criteria
 
@@ -648,9 +694,14 @@ notifications (§10). ✓ when: T10 and T11 pass, and the reminder fires on a re
 T10 and T11 pass (2026-12-11), with data tests for the week, chests, the goal offer and
 unlocks; the reminder is not yet confirmed on a device.
 
-**Phase 5 — Village and polish.** Village §3.5; export and delete-all; empty states; the
+**Phase 5 — The fight.** The boss duel (§7.6), in place of bosses falling on their own; the
+boss on the reward screen; the fights along the road (§12). Added after the round 5 playtest.
+✓ when: T6 and T12 pass, and a boss is reached, fought and beaten on the web build. Done
+2026-12-14; how hard the duel feels waits on a phone playtest.
+
+**Phase 6 — Village and polish.** Village §3.5; export and delete-all; empty states; the
 promotion celebration; the PWA build on the Playtest Hub for a phone playtest. ✓ when: a full
-loop (place → log Hard → promotion → drop → hero advances → boss falls) works on a device.
+loop (place → log Hard → promotion → drop → hero advances → boss beaten) works on a device.
 
 ## 14. Hard prohibitions
 
@@ -705,8 +756,9 @@ After 72 steps: 3360. After 240 steps: 1680. After 408 steps: 0. After 500 steps
 
 **T6 — Travel and first boss.** Zone 1, position 0, nothing cleared, walk L2 (speed 140).
 After 71 steps: position 9940. After 72 steps with power 40: camped (position 10000,
-`boss_blocked_k` = 1, one `boss_blocked` entry). After 72 steps with power 60: boss cleared,
-zone 2, position 0, `frontier_zone` 2.
+`boss_blocked_k` = 1, one `boss_blocked` entry). After 72 steps with power 60: camped the same way,
+and still there 500 steps later at power 1000; winning then gives boss cleared, zone 2, position 0,
+`frontier_zone` 2.
 
 **T7 — Retreat and retaking.** (Tests reach a given power by setting levels and conditioning,
 or by injecting the power function into `advance`.) Zone 4, position 5000,
@@ -728,6 +780,14 @@ power it doesn't.
 **T11 — Unlocks.** Played weeks: W1 (2 sessions), W2 (0), W3 (1) → after W3, `weeksPlayed`
 is 2 and mobility unlocks; core does not.
 
+**T12 — The duel.** Boss 1 (B 55, health 14): power 54 can't face it. Hearts at
+55, 60, 61, 66, 72 and 500: 4, 4, 5, 6, 7, 7; at 55 with armor: 5. The Dragon's health is 32. Every cell of §7.6's table pays as written. The great blow
+needs 3 charge and deals 4. Time to answer boss 1: 6000 ms, 5100 raging; boss 10: 3750; boots
+add 1000. Over 200 seeded duels at power B (no gear at bosses 1 and 2, all five slots after):
+always right always wins; right one time in three wins under 35% at every boss; right 70% of the
+time wins more often at 1.3 × B than at B. Right 75% of the time beats boss 1 over 60% of the
+time, and right 85% beats the Dragon over half the time.
+
 ## 16. Explicitly future (do not build, but do not preclude)
 
 - **Equipment setting.** The user lists what they own (dumbbells, a pull-up bar, a resistance
@@ -744,8 +804,11 @@ is 2 and mobility unlocks; core does not.
 - **Logging other exercise** (from the Phase 2 playtest): a way to record a workout outside
   the day's three choices (a run, a class, a hike) with some equivalence to Easy, Medium or
   Hard. Not designed yet; §5.4's one session a day and §6's window are what it must fit.
-- **A mini-game** (from the Phase 4 playtest): something to play besides the task, opened by the
-  week's active days. Two sketches are on the Playtest Hub, a boss duel and a delve under the
-  road. Whatever is chosen must fit §14.4 (it pays gold and curios, never power, tokens or
-  items), §14.7 (it never notifies), and stay optional.
+- **A second mini-game** (from the round 5 playtest, which asked for at least two in the finished
+  game): the duel (§7.6) is the first. This one would be opened by activity, such as the week's
+  active days. A delve under the road was sketched and found dull. Whatever is chosen must fit
+  §14.4 (it pays gold and curios, never power, tokens or items), §14.7 (it never notifies), and
+  stay optional.
+- **A design pass** (from the round 5 playtest): better art and activity on the road, a week chest
+  worth opening, and a clearer way to let items go and see what comes back.
 - Social, sharing, cloud backup.

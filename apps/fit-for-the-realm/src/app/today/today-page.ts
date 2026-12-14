@@ -6,9 +6,9 @@
  * Logging ends on the reward screen (`RewardModal`), which marks the journal seen.
  *
  * At the top, the hero on the road and the next boss to strive for; tapping it opens the Hero
- * tab. Then, as cards (§11): the goal offer (§9.2), each week chest waiting (§9.1) and each
+ * tab, and a button under it opens the duel once that boss waits (§7.6). Then, as cards (§11): the goal offer (§9.2), each week chest waiting (§9.1) and each
  * newly unlocked track waiting for placement (§9.3). Playtest mode adds a bar that skips days
- * and opens the mini-game sketches.
+ * and opens a practice duel with any boss.
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -29,8 +29,9 @@ import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type TrackId } from '@metrum/fit-for-the-realm-content';
 import { DayAlreadyLoggedError, type GoalOffer, type Hero, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
-import { addDays, basePower, chestReward, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, weekStartOf, type Feel, type Offer, type Tier, type Week } from '@metrum/fit-for-the-realm-domain';
+import { addDays, basePower, canFace, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier, type Week } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
+import { Duels } from '../fight/duels';
 import { HeroCanvas } from '../hero/hero-canvas';
 import { NextGoalBar } from '../hero/next-goal';
 import { lookOf, nextGoal, type NextGoal } from '../hero/road';
@@ -39,7 +40,6 @@ import { isPlaytest, lastRoadSeen, rememberRoadSeen, skipDays, today } from '../
 import { localInstant, Reminders } from '../platform/reminders';
 import { PlacementModal } from '../settings/placement-modal';
 import { GOLD_USE, TOKEN_USE } from '../shared/gear-text';
-import { SketchModal } from '../sketches/sketch-modal';
 import { RewardModal } from './reward-modal';
 
 interface View {
@@ -58,8 +58,6 @@ interface View {
   readonly chests: readonly Week[];
   readonly goalOffer: GoalOffer | null;
   readonly realm: { readonly hero: Hero; readonly look: Look; readonly goal: NextGoal | null; readonly floor: number } | null;
-  /** Active days so far this week. */
-  readonly activeDays: number;
 }
 
 const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -90,7 +88,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
           <div class="playtest-bar" role="group" aria-label="Playtest">
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(1)">Skip day</ion-button>
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(7)">Skip week</ion-button>
-            <ion-button size="small" fill="outline" (click)="openSketches(v)">Mini-games</ion-button>
+            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="practise()">Boss duels</ion-button>
           </div>
         }
         @if (v.realm; as r) {
@@ -101,6 +99,11 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
               <ffr-next-goal [goal]="g" />
             }
           </button>
+          @if (r.goal; as g) {
+            @if (g.ready) {
+              <ion-button class="fight" expand="block" color="danger" [disabled]="busy()" (click)="fight(r.hero.zone)">Fight {{ g.boss }}</ion-button>
+            }
+          }
         }
         @for (entry of v.comebacks; track entry.id) {
           <ion-card color="light">
@@ -142,7 +145,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
               <ion-card-title>Week of {{ weekName(w.weekStart) }}</ion-card-title>
             </ion-card-header>
             <ion-card-content>
-              <p>{{ w.activeDays }} active days, goal {{ w.goal }}. Inside: {{ inside(w).tokens }} effort tokens to strengthen your gear, and {{ inside(w).gold }} gold for your village.</p>
+              <p>{{ w.activeDays }} active days, goal {{ w.goal }}.</p>
               <ion-button size="small" [disabled]="busy()" (click)="openChest(w.weekStart)">Open the chest</ion-button>
             </ion-card-content>
           </ion-card>
@@ -253,6 +256,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .yesterday { margin-top: 24px; }
     .realm { all: unset; box-sizing: border-box; display: block; width: 100%; margin-bottom: 18px; cursor: pointer; }
     .realm:focus-visible { outline: 2px solid var(--ion-color-primary); border-radius: 12px; }
+    .fight { margin: -6px 0 20px; text-transform: none; letter-spacing: 0; font-weight: 700; }
     .place { margin: 6px 0 0; color: var(--ion-color-medium); }
     .place strong { color: var(--ion-text-color); }
     .routine { margin: 8px 0 0; padding-left: 1.4em; }
@@ -272,12 +276,12 @@ export class TodayPage implements ViewWillEnter {
   private readonly modals = inject(ModalController);
   private readonly reminders = inject(Reminders);
   private readonly router = inject(Router);
+  private readonly duels = inject(Duels);
 
   protected readonly playtest = isPlaytest();
   protected readonly feels = FEELS;
   protected readonly tokenUse = TOKEN_USE;
   protected readonly goldUse = GOLD_USE;
-  protected readonly inside = chestReward;
   protected readonly view = signal<View | null>(null);
   protected readonly failure = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -363,13 +367,27 @@ export class TodayPage implements ViewWillEnter {
     }
   }
 
-  protected async openSketches(v: View): Promise<void> {
-    const hero = v.realm?.hero;
-    const modal = await this.modals.create({
-      component: SketchModal,
-      componentProps: { zone: Math.min(ZONES.length, (hero?.bossesCleared ?? 0) + 1), look: v.realm?.look, activeDays: v.activeDays },
+  /** §7.6: the boss the hero is camped before. */
+  protected async fight(zone: number): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      await this.duels.fight(zone, 'real');
+      await this.load();
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Playtest mode: any boss, at its own power at least, with nothing saved. */
+  protected async practise(): Promise<void> {
+    const sheet = await this.sheets.create({
+      header: 'Practice duel',
+      buttons: [...ZONES.map((z) => ({ text: `${z.k}. ${z.boss}`, data: z.k })), { text: 'Cancel', role: 'cancel' }],
     });
-    await modal.present();
+    await sheet.present();
+    const { data } = await sheet.onDidDismiss<number>();
+    if (data) await this.duels.fight(data, 'practice');
   }
 
   protected sessionLabel(s: Session): string {
@@ -493,6 +511,8 @@ export class TodayPage implements ViewWillEnter {
       game.items(),
     ]);
     const roadTo = hero ? { zone: hero.zone, position: hero.position } : null;
+    const camped = hero !== null && hero.bossBlockedK === hero.zone;
+    const bossReady = camped && canFace(hero.zone, result.power.after);
     const modal = await this.modals.create({
       component: RewardModal,
       componentProps: {
@@ -505,13 +525,15 @@ export class TodayPage implements ViewWillEnter {
         roadTo,
         look: lookOf(items),
         bossesCleared: hero?.bossesCleared ?? 0,
-        camped: hero?.bossBlockedK === hero?.zone,
+        camped,
+        bossReady,
       },
     });
     await modal.present();
-    await modal.onDidDismiss();
+    const { role } = await modal.onDidDismiss();
     await game.markSeen(away.map((e) => e.id));
     if (roadTo) rememberRoadSeen(roadTo);
+    if (role === 'fight' && hero) await this.duels.fight(hero.zone, 'real');
     await this.load();
   }
 
@@ -520,7 +542,7 @@ export class TodayPage implements ViewWillEnter {
       const game = await this.store.ready();
       await this.store.settled();
       const date = today();
-      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items, weeks] = await Promise.all([
+      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items] = await Promise.all([
         game.dueTrack(),
         game.tracks(),
         game.available(),
@@ -532,7 +554,6 @@ export class TodayPage implements ViewWillEnter {
         game.hero(),
         game.gear(),
         game.items(),
-        game.weeks(1),
       ]);
       const outlooks = Object.fromEntries(await Promise.all(available.map(async (id) => [id, await game.promotionOutlook(id)] as const)));
       if (this.view() && this.view()?.date !== date) {
@@ -560,7 +581,6 @@ export class TodayPage implements ViewWillEnter {
           goal: nextGoal(hero, power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1),
           floor: floorOf(hero.zone, hero.position),
         },
-        activeDays: weeks[0]?.weekStart === weekStartOf(date) ? weeks[0].activeDays : 0,
       });
       this.failure.set(null);
     } catch (error) {

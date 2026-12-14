@@ -3,6 +3,9 @@
  * hours from `simAt`. Pure: time arrives as `until`, and power as a function of
  * conditioning, so tests can inject it (T7) and the data layer can build it from levels
  * and gear (§7.1).
+ *
+ * The simulation never beats a boss: the hero camps before it, and `defeatBoss` is what the
+ * player's win in the duel (§7.6) does.
  */
 
 import { ZONES } from '@metrum/fit-for-the-realm-content';
@@ -73,7 +76,8 @@ export function advance(state: HeroState, inputs: SimInputs, until: string): Adv
   const last = ZONES.length;
   const drainFrom = state.lastSessionAt === null ? Infinity : Date.parse(state.lastSessionAt) + DRAIN_GRACE_HOURS * HOUR_MS;
   const events: SimEvent[] = [];
-  let { conditioning: c, zone, position, frontierZone, bossesCleared, bossBlockedK, gold } = state;
+  const { bossesCleared } = state;
+  let { conditioning: c, zone, position, frontierZone, bossBlockedK, gold } = state;
   let earned = 0;
 
   for (let i = 0; i < steps; i++) {
@@ -107,18 +111,13 @@ export function advance(state: HeroState, inputs: SimInputs, until: string): Adv
       const cleared = zone <= bossesCleared;
       // 4. Travel, unless camped at a boss.
       if (bossBlockedK !== zone) position += travelSpeed(inputs.walkLevel, cleared);
-      // 5. End of zone (a camped hero sits at the end, so this re-checks the boss each hour).
+      // 5. End of zone (a camped hero stays there).
       if (position >= here.length) {
         if (cleared) {
           if (zone < last && power >= ZONES[zone].holdAt) enter(zone + 1);
           else position = here.length;
-        } else if (power >= here.bossPower) {
-          bossesCleared = zone;
-          bossBlockedK = null;
-          events.push({ kind: 'boss_cleared', at: at(), zone });
-          if (zone < last) enter(zone + 1);
-          else position = here.length;
         } else {
+          // An unbeaten boss waits for the player, however strong the hero is (§7.6).
           position = here.length;
           if (bossBlockedK !== zone) {
             bossBlockedK = zone;
@@ -141,4 +140,19 @@ export function advance(state: HeroState, inputs: SimInputs, until: string): Adv
     events,
     steps,
   };
+}
+
+/**
+ * The player has won the duel with boss `zone` (§7.6): it is cleared, and a hero camped there
+ * moves on to the next zone. A hero who has since retreated stays where they are, with the boss
+ * beaten. After the Dragon the hero stays in its lair.
+ */
+export function defeatBoss(state: HeroState, zone: number, at: string): { readonly state: HeroState; readonly events: readonly SimEvent[] } {
+  if (zone !== state.bossesCleared + 1) throw new Error(`Boss ${zone} is not the next boss`);
+  const events: SimEvent[] = [{ kind: 'boss_cleared', at, zone }];
+  const cleared = { ...state, bossesCleared: zone, bossBlockedK: null };
+  if (state.zone !== zone || zone === ZONES.length) return { state: cleared, events };
+  const next = zone + 1;
+  if (next > state.frontierZone) events.push({ kind: 'zone_entered', at, zone: next });
+  return { state: { ...cleared, zone: next, position: 0, frontierZone: Math.max(state.frontierZone, next) }, events };
 }

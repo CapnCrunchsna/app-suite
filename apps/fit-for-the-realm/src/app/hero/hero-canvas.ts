@@ -7,6 +7,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, viewChild } from '@angular/core';
 import { ZONES } from '@metrum/fit-for-the-realm-content';
 import { floorOf } from '@metrum/fit-for-the-realm-domain';
+import { paint, reducedMotion } from './paint';
 import { BARE, drawScene, type Look } from './scene';
 
 const WALK_MS = 1400;
@@ -58,7 +59,7 @@ export class HeroCanvas {
     cancelAnimationFrame(this.frame);
     const from = this.from();
     const to = this.position();
-    const still = from === null || from === to || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const still = from === null || from === to || reducedMotion();
     this.draw(still ? to : from);
     if (still) return;
     let start = 0;
@@ -84,15 +85,6 @@ export class HeroCanvas {
       veiled: this.veiled(),
     };
     this.height();
-    const w = el.clientWidth;
-    const h = el.clientHeight;
-    if (!w || !h) return;
-    const dpr = globalThis.devicePixelRatio || 1;
-    el.width = Math.round(w * dpr);
-    el.height = Math.round(h * dpr);
-    const ctx = el.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawScene(ctx, w, h, scene);
+    paint(el, (ctx, w, h) => drawScene(ctx, w, h, scene));
   }
 }
