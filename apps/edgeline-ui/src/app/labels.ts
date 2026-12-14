@@ -41,6 +41,7 @@ const SPORT_LABELS: Readonly<Record<string, string>> = {
   basketball_nba: 'NBA',
   americanfootball_nfl: 'NFL',
   americanfootball_ncaaf: 'NCAAF',
+  basketball_ncaab: 'NCAAB',
   icehockey_nhl: 'NHL',
   soccer_epl: 'EPL',
 };

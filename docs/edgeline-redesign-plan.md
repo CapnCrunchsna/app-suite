@@ -39,17 +39,33 @@ Paper mode. NBA and NHL paused. A game Pinnacle does not price yields no Pinnacl
 `pinnacle` it is skipped, and under `consensus` it is unaffected.
 
 **The switch.** `fair_price_source` goes to `pinnacle` when Phase 1 ships, so the paper recommendations
-from then on are the new detector's, and the consensus detector runs as the shadow. **Read it after the
-bowls (about 2027-01-05)**, by the same rules as T4.4a:
+from then on are the new detector's, and the consensus detector runs as the shadow.
 
-- the Pinnacle detector's opportunity CLV against Pinnacle's close, positive with its interval clear of
-  zero;
-- beside the consensus detector's on the same weeks, on the What-if page's new detector toggle;
-- whichever is better stays in charge. If neither holds an edge, park the detector.
-- **If it holds, turn on real-time alerting.** Edgeline was always meant to hand over a finished bet
+**The go or no-go read: about 2027-02-08**, after the NFL's conference championships. It was 2027-01-05
+until 2026-12-13, when 13 picks had been measured in three weeks: college football had ended, and the
+worker was down or refusing to poll for 12 of the 21 days. The pass mark is set now so that it cannot
+drift to fit the result. All three must hold, over the Pinnacle detector's picks since 2026-11-22, one
+per pick at its best price, every sport:
+
+1. **At least 50 picks measured.** Too few is itself an answer: not enough bets to be worth running.
+2. **CLV against the retail close is positive, with its 90% interval above zero.** This is the stricter
+   test, because the detector chooses its picks by Pinnacle's own line.
+3. **CLV against Pinnacle's close is positive, with its 90% interval above zero.**
+
+- **If it fails, park Edgeline:** stop the worker and the watchdog, and keep the data and backups. The
+  date does not move again.
+- **If it passes, turn on real-time alerting.** Edgeline was always meant to hand over a finished bet
   for the user to place. Today recommendations go only to a log; going live needs alerts that arrive
   while the price is still there (Discord, §9). That is the step after this read, taken only once the
-  edge has shown it is worth acting on.
+  edge has shown it is worth acting on. What no paper result can show is whether the price is still up
+  when the user gets to it, so that is the first thing to measure once alerts are live.
+
+**College basketball added 2026-12-13.** `basketball_ncaab` is polled daily at 17:30 ET and Saturdays at
+11:30, with its alerts paused: detected, settled and measured like the NBA, never recommended. It is the
+nearest thing to college football, the one market where an edge has shown: a large daily slate of small
+games the retail books price loosely. It is a bet on volume, not a finding. A test on the evening of
+12-13 found no picks, in a quiet stretch with 11 games in 96 hours, 3 of them priced by Pinnacle. Its
+picks count toward the read above.
 
 ## 2. Phase 2 — the offer evaluator (dropped 2026-11-22)
 
@@ -108,4 +124,5 @@ props: the free tier cannot afford them.
 | 1b | What-if page: detector toggle (consensus or Pinnacle edge), shadow rows included | none | **Done 2026-11-22** |
 | 1c | Switch to `pinnacle`, moneylines only; spec §3.2, §4.3, §6.4, §11.1 amended | — | **Done 2026-11-22**: projected 404 credits a month, from 506 |
 | 2 | The offer evaluator | — | **Dropped 2026-11-22**: no hands-off way to get the offers in (§2) |
-| — | Read Phase 1 after the bowls, about 2027-01-05 | — | |
+| 1d | College basketball, measured with alerts paused | about 70 a month in polls, plus scores and closing lines | **Done 2026-12-13** |
+| — | The go or no-go read, about 2027-02-08 (§1) | — | |
