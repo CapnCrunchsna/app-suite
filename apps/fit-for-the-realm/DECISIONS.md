@@ -492,3 +492,6 @@ Hero tab (saved over a reload, zone 2 entered), a rematch, practice duels with t
 and left to time out, reduced motion (no clock, waits for the player), and the road's loop stopping
 off the tab, scrolled away, and starting again. The browser pane was hidden, so motion was checked
 frame by frame and not watched at speed.
+
+The next playtest is feedback ask `2026-12-14-2026-12-14-fit-for-the`. It settles the time to
+answer, how hard the duels are, the second mini-game and what is built next.
