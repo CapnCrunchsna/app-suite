@@ -1,5 +1,7 @@
 # Edgeline Redesign — Pinnacle as the Fair Price, and an Offer Evaluator
 
+> **Parked 2026-12-15.** The user called it before the read below: 13 Pinnacle picks in three weeks (+5.3% against Pinnacle's close, +4.0% against the retail close) were too few to judge, and even a real edge was worth a few dollars a week at this bankroll. Nothing runs; the data and backups are kept, and `apps/edgeline-api/README.md` says how to bring it back.
+
 By 2026-11-22 Edgeline had shown a real but small edge: football opportunities beat the closing line by
 about 2–3% since the 11-04 rule changes, and about the same against Pinnacle's close, mostly on long
 shots, in a college season that ends 11-29. On free data it polls one to three times a day, so many of
@@ -125,4 +127,4 @@ props: the free tier cannot afford them.
 | 1c | Switch to `pinnacle`, moneylines only; spec §3.2, §4.3, §6.4, §11.1 amended | — | **Done 2026-11-22**: projected 404 credits a month, from 506 |
 | 2 | The offer evaluator | — | **Dropped 2026-11-22**: no hands-off way to get the offers in (§2) |
 | 1d | College basketball, measured with alerts paused | about 70 a month in polls, plus scores and closing lines | **Done 2026-12-13** |
-| — | The go or no-go read, about 2027-02-08 (§1) | — | |
+| — | The go or no-go read, about 2027-02-08 (§1) | — | **Not needed: Edgeline parked 2026-12-15** |

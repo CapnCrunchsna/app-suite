@@ -35,7 +35,10 @@ inside it.
   the Realm; a data lib depends on the port only, never on a driver.
 - **Photo-to-Calendar** — Ionic + Capacitor (Android); Claude vision API (Haiku); Android
   CalendarProvider.
-- **Edgeline** — sports betting intelligence: +EV/arbitrage detection with Discord alerts and
+- **Edgeline** — **parked 2026-12-15** by the user: nothing runs (no worker, API, watchdog task or
+  Elasticsearch container). The data is in the `edgeline-api_esdata` Docker volume and in nightly
+  backups on Google Drive; `apps/edgeline-api/README.md` says how to bring it back. Sports betting
+  intelligence: +EV/arbitrage detection with Discord alerts and
   sportsbook deep links. Python engine at `apps/edgeline-api` (FastAPI API + APScheduler worker);
   Angular `edgeline-ui` is scaffolded as a shell, its pages are Phase 3 (that app's README records
   the generator bypass its creation needed, which any regeneration will need too).

@@ -1,5 +1,16 @@
 # edgeline-api
 
+> **Parked 2026-12-15.** The user called it after five months of paper betting. Football's detector
+> beat the closing line only modestly, too few bets came through once college football ended, and
+> at this bankroll the edge was worth a few dollars a week (`docs/edgeline-redesign-plan.md`).
+> Nothing runs: the worker, the API, the "Edgeline watchdog" task and the Elasticsearch container
+> were all stopped. The data is kept in the `edgeline-api_esdata` Docker volume, with a final
+> backup in `G:/My Drive/Edgeline backups` (270,197 documents).
+>
+> **To bring it back:** start Docker Desktop, then run `node tools/edgeline-up.mjs` from
+> `app-suite`. For the watchdog too, run `tools/install-edgeline-watchdog.ps1`. A new Odds API
+> month needs nothing special: the month-rollover fix of 2026-12-09 handles it.
+
 The Edgeline engine: odds ingest, +EV/arbitrage detection, staking, and Discord alerting.
 FastAPI serves the JSON API; a second process (`worker`) runs the polling, closing-line and
 grading jobs.
