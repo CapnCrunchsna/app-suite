@@ -527,3 +527,6 @@ real duel with the Boar won with a feint seen, a feint on screen against the Dra
 duel mid-fight, the arena (a one-spot tapper now loses hearts by wave 6), the forge (blind timing
 gives Rough), the playtest bar, and no console errors. The pane was hidden, so motion was checked
 frame by frame.
+
+Next ask: `2026-12-17-fit-for-the-realm-harder-duels` (the duel now, what the road still lacks, the arena
+against the forge, and what gets built next).
