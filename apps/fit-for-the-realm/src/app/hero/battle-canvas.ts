@@ -21,7 +21,7 @@ const STILL_MS = 1150;
   template: `<canvas #canvas role="img" [attr.aria-label]="label()"></canvas>`,
   styles: `
     :host { display: block; }
-    canvas { display: block; width: 100%; height: 190px; border-radius: 12px; }
+    canvas { display: block; width: 100%; height: var(--battle-height, 190px); border-radius: 12px; }
   `,
 })
 export class BattleCanvas {

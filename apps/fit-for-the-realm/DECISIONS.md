@@ -495,3 +495,35 @@ frame by frame and not watched at speed.
 
 The next playtest is feedback ask `2026-12-14-2026-12-14-fit-for-the`. It settles the time to
 answer, how hard the duels are, the second mini-game and what is built next.
+
+### After the round 6 phone playtest (2026-12-17)
+
+The playtest (feedback ask `2026-12-14-2026-12-14-fit-for-the`) rated the boss moment and the duel
+4/5 and the daily pull 4/5, the road's fights 3/5 ("closer… but still a bit on the boring side").
+Every boss was too easy and the time too long; the first half's signs were "pretty obvious", and
+"there was no point where it really felt like I was likely to lose". It asked for the fights on
+Today too, and for the arena and the forge to be sketched. Decisions:
+
+- **A heavy blow that lands costs two hearts** (the playtester's ask), and **hearts start at 3**.
+- **About half the time to answer**: 3.5 s at the first boss down to 2.15 s at the Dragon, less
+  while raging, boots +0.75 s. Reduced motion still has no clock.
+- **A raging boss feints**, the "curveballs" made a rule: a wrong sign first, then the real one.
+  It rewards waiting to be sure over answering at once, which more numbers could not.
+- **Why not harder numbers alone**: simulated, a player right 90% of the time still beats the first
+  boss 91% of the time on three hearts. The difficulty has to come from pressure that makes the
+  player wrong more often, so the numbers stay forgiving and the time and feints do the work.
+  T12 now holds that a careless player (one wrong in four) loses the first boss often.
+- **The player can leave a duel mid-fight**: there was no way out but the phone's back button.
+- **The road's fights show on Today too**, in place of the walking picture, with elites, hard blows
+  and sparks for "a little something". What is still missing is the next ask's question.
+- **The arena and the forge are sketched**, from Today's playtest bar, saving nothing. A tapper hitting
+  one spot cleared six waves of the first arena draft without a scratch, so foes now come in pairs,
+  waves speed up faster, and every strike has a moment's recovery.
+- **No phone checks in the asks** until the playtester asks for them (the reminder and the Android
+  boot wait "for quite some time"). Phase 4's acceptance waits with them.
+
+Verified on the web build at 375×812 in playtest mode, from a new game: the fights on Today, a
+real duel with the Boar won with a feint seen, a feint on screen against the Dragon, leaving a
+duel mid-fight, the arena (a one-spot tapper now loses hearts by wave 6), the forge (blind timing
+gives Rough), the playtest bar, and no console errors. The pane was hidden, so motion was checked
+frame by frame.

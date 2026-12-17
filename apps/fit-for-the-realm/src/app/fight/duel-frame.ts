@@ -5,7 +5,7 @@
  */
 
 import type { Duel, Round } from '@metrum/fit-for-the-realm-domain';
-import { STANDING, type FightScene, type Floater, type Look, type Pose } from '../hero/scene';
+import { STANDING, type FightScene, type Floater, type Look, type Pose, type Spark } from '../hero/scene';
 
 /** How long a round's blows take to play out, and the last one, with the fall. */
 export const ROUND_MS = 800;
@@ -21,13 +21,16 @@ export function duelFrame(d: Duel, look: Look, now: number, sinceRound: number |
   let hero: Pose = { ...STANDING, dy: -0.8 - 0.8 * Math.sin(now / 350) };
   let foePose: Pose = { ...STANDING, dy: -1.5 - 1.5 * breath, dx: 1.5 * breath };
   const floaters: Floater[] = [];
+  const sparks: Spark[] = [];
   let shake = 0;
 
   if (last && t < 1) {
     ({ hero, foePose, shake } = blows(last, t));
+    if (last.hit && t > 0.35 && t < 0.75) sparks.push({ side: 'foe', t: (t - 0.35) / 0.4 });
+    if (last.hurt && t > 0.3 && t < 0.7) sparks.push({ side: 'hero', t: (t - 0.3) / 0.4 });
     if (t > 0.35) {
       const rise = (t - 0.35) / 0.65;
-      if (last.hit) floaters.push({ side: 'foe', text: `−${last.hit}`, rise });
+      if (last.hit) floaters.push({ side: 'foe', text: `−${last.hit}`, rise, big: last.move === 'great' });
       if (last.hurt) floaters.push({ side: 'hero', text: `−${last.hurt} ♥`, rise });
       if (last.blocked) floaters.push({ side: 'hero', text: 'Shield!', rise });
       if (!last.hit && !last.hurt && !last.blocked) floaters.push({ side: 'foe', text: 'Missed it', rise });
@@ -37,7 +40,7 @@ export function duelFrame(d: Duel, look: Look, now: number, sinceRound: number |
     if (d.over === 'won') foePose = { dx: 8 * down, dy: 6 * down, turn: 0.9 * down, alpha: 1 - 0.75 * down };
     else hero = { dx: -14 * down, dy: 5 * down, turn: -0.45 * down, alpha: 1 - 0.3 * down };
   }
-  return { zone: d.zone, scroll: 0, look, hero, foe: 'boss', foePose, foeHealth: null, atBoss: true, floaters, shake };
+  return { zone: d.zone, scroll: 0, look, hero, foe: 'boss', foePose, foeHealth: null, atBoss: true, floaters, sparks, shake };
 }
 
 function blows(r: Round, t: number): { hero: Pose; foePose: Pose; shake: number } {

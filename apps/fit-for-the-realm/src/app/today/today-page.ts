@@ -8,7 +8,7 @@
  * At the top, the hero on the road and the next boss to strive for; tapping it opens the Hero
  * tab, and a button under it opens the duel once that boss waits (§7.6). Then, as cards (§11): the goal offer (§9.2), each week chest waiting (§9.1) and each
  * newly unlocked track waiting for placement (§9.3). Playtest mode adds a bar that skips days
- * and opens a practice duel with any boss.
+ * opens a practice duel with any boss, and the mini-game sketches.
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -32,7 +32,8 @@ import { DayAlreadyLoggedError, type GoalOffer, type Hero, type JournalEntry, ty
 import { addDays, basePower, canFace, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier, type Week } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { Duels } from '../fight/duels';
-import { HeroCanvas } from '../hero/hero-canvas';
+import type { Fighter } from '../hero/battle';
+import { BattleCanvas } from '../hero/battle-canvas';
 import { NextGoalBar } from '../hero/next-goal';
 import { lookOf, nextGoal, type NextGoal } from '../hero/road';
 import type { Look } from '../hero/scene';
@@ -40,6 +41,7 @@ import { isPlaytest, lastRoadSeen, rememberRoadSeen, skipDays, today } from '../
 import { localInstant, Reminders } from '../platform/reminders';
 import { PlacementModal } from '../settings/placement-modal';
 import { GOLD_USE, TOKEN_USE } from '../shared/gear-text';
+import { SketchModal } from '../sketches/sketch-modal';
 import { RewardModal } from './reward-modal';
 
 interface View {
@@ -57,7 +59,7 @@ interface View {
   /** Closed weeks whose chest waits (§9.1). */
   readonly chests: readonly Week[];
   readonly goalOffer: GoalOffer | null;
-  readonly realm: { readonly hero: Hero; readonly look: Look; readonly goal: NextGoal | null; readonly floor: number } | null;
+  readonly realm: { readonly hero: Hero; readonly look: Look; readonly goal: NextGoal | null; readonly floor: number; readonly fighter: Fighter } | null;
 }
 
 const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -69,7 +71,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
 
 @Component({
   selector: 'ffr-today-page',
-  imports: [HeroCanvas, NextGoalBar, IonHeader, IonToolbar, IonTitle, IonContent, IonSpinner, IonButton, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent],
+  imports: [BattleCanvas, NextGoalBar, IonHeader, IonToolbar, IonTitle, IonContent, IonSpinner, IonButton, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ion-header>
@@ -88,12 +90,13 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
           <div class="playtest-bar" role="group" aria-label="Playtest">
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(1)">Skip day</ion-button>
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(7)">Skip week</ion-button>
-            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="practise()">Boss duels</ion-button>
+            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="practise()">Duels</ion-button>
+            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="openSketches(v)">Mini-games</ion-button>
           </div>
         }
         @if (v.realm; as r) {
           <button type="button" class="realm" (click)="openHero()">
-            <ffr-hero-canvas [height]="120" [zone]="r.hero.zone" [position]="r.hero.position" [bossBeaten]="r.hero.zone <= r.hero.bossesCleared" [camped]="r.hero.bossBlockedK === r.hero.zone" [look]="r.look" />
+            <ffr-battle-canvas [fighter]="r.fighter" [covered]="covered()" />
             <p class="place"><strong>Floor {{ r.floor }}</strong> · {{ zoneName(r.hero.zone) }}</p>
             @if (r.goal; as g) {
               <ffr-next-goal [goal]="g" />
@@ -254,6 +257,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .feel-why { margin: 0 0 4px; font-size: 0.8rem; color: var(--ion-color-medium); text-align: center; }
     .links { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
     .yesterday { margin-top: 24px; }
+    .realm { --battle-height: 140px; }
     .realm { all: unset; box-sizing: border-box; display: block; width: 100%; margin-bottom: 18px; cursor: pointer; }
     .realm:focus-visible { outline: 2px solid var(--ion-color-primary); border-radius: 12px; }
     .fight { margin: -6px 0 20px; text-transform: none; letter-spacing: 0; font-weight: 700; }
@@ -261,7 +265,8 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .place strong { color: var(--ion-text-color); }
     .routine { margin: 8px 0 0; padding-left: 1.4em; }
     .routine li { margin-bottom: 4px; }
-    .playtest-bar { display: flex; gap: 6px; margin-bottom: 10px; }
+    .playtest-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .playtest-bar ion-button { margin: 0; white-space: nowrap; --padding-start: 8px; --padding-end: 8px; }
     .playtest-date { padding: 0 12px; font-size: 0.8rem; color: var(--ion-color-medium); }
     .error { color: var(--ion-color-danger); }
     .card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
@@ -285,6 +290,8 @@ export class TodayPage implements ViewWillEnter {
   protected readonly view = signal<View | null>(null);
   protected readonly failure = signal<string | null>(null);
   protected readonly busy = signal(false);
+  /** Something full screen is open over the page, so the road's fighting can stop. */
+  protected readonly covered = signal(false);
   protected readonly selected = signal<Tier | null>(null);
   /** The chest just opened, shown until dismissed. */
   protected readonly opened = signal<{ readonly tokens: number; readonly gold: number } | null>(null);
@@ -372,11 +379,30 @@ export class TodayPage implements ViewWillEnter {
     if (this.busy()) return;
     this.busy.set(true);
     try {
-      await this.duels.fight(zone, 'real');
+      await this.over(() => this.duels.fight(zone, 'real'));
       await this.load();
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** Runs something full screen over the page, with the road's fighting stopped meanwhile. */
+  private async over<T>(open: () => Promise<T>): Promise<T> {
+    this.covered.set(true);
+    try {
+      return await open();
+    } finally {
+      this.covered.set(false);
+    }
+  }
+
+  /** Playtest mode: the arena and forge sketches, at the hero's zone. */
+  protected async openSketches(v: View): Promise<void> {
+    const modal = await this.modals.create({ component: SketchModal, componentProps: { zone: v.realm?.hero.zone ?? 1, look: v.realm?.look } });
+    await this.over(async () => {
+      await modal.present();
+      await modal.onDidDismiss();
+    });
   }
 
   /** Playtest mode: any boss, at its own power at least, with nothing saved. */
@@ -387,7 +413,7 @@ export class TodayPage implements ViewWillEnter {
     });
     await sheet.present();
     const { data } = await sheet.onDidDismiss<number>();
-    if (data) await this.duels.fight(data, 'practice');
+    if (data) await this.over(() => this.duels.fight(data, 'practice'));
   }
 
   protected sessionLabel(s: Session): string {
@@ -529,11 +555,13 @@ export class TodayPage implements ViewWillEnter {
         bossReady,
       },
     });
-    await modal.present();
-    const { role } = await modal.onDidDismiss();
+    const { role } = await this.over(async () => {
+      await modal.present();
+      return modal.onDidDismiss();
+    });
     await game.markSeen(away.map((e) => e.id));
     if (roadTo) rememberRoadSeen(roadTo);
-    if (role === 'fight' && hero) await this.duels.fight(hero.zone, 'real');
+    if (role === 'fight' && hero) await this.over(() => this.duels.fight(hero.zone, 'real'));
     await this.load();
   }
 
@@ -580,6 +608,13 @@ export class TodayPage implements ViewWillEnter {
           look: lookOf(items),
           goal: nextGoal(hero, power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1),
           floor: floorOf(hero.zone, hero.position),
+          fighter: {
+            zone: hero.zone,
+            progress: hero.position / ZONES[hero.zone - 1].length,
+            power,
+            look: lookOf(items),
+            atBoss: hero.bossBlockedK === hero.zone,
+          },
         },
       });
       this.failure.set(null);

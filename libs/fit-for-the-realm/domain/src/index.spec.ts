@@ -8,6 +8,8 @@ import {
   addDays,
   advance,
   answerMs,
+  FEINT_SHARE,
+  feintChance,
   availableTracks,
   basePower,
   bossHealth,
@@ -473,20 +475,20 @@ describe('T12 — the duel', () => {
   it('opens at the boss power, and spare power and armor add hearts', () => {
     expect([canFace(1, 54), canFace(1, 55)]).toEqual([false, true]);
     // 60.5 is 10% over the Old Boar's 55.
-    expect([55, 60, 61, 66, 72, 500].map((power) => duelHearts(1, { power, slots: [] }))).toEqual([4, 4, 5, 6, 7, 7]);
-    expect(duelHearts(1, { power: 55, slots: ['armor'] })).toBe(5);
+    expect([55, 60, 61, 66, 72, 500].map((power) => duelHearts(1, { power, slots: [] }))).toEqual([3, 3, 4, 5, 6, 6]);
+    expect(duelHearts(1, { power: 55, slots: ['armor'] })).toBe(4);
     expect([bossHealth(1), bossHealth(10)]).toEqual([14, 32]);
   });
 
   it('pays every answer as the table says', () => {
     const table: [BossIntent, Move | null, number, number][] = [
-      ['heavy', 'dodge', 1, 0], ['heavy', 'guard', 0, 1], ['heavy', 'strike', 1, 2], ['heavy', null, 0, 1],
+      ['heavy', 'dodge', 1, 0], ['heavy', 'guard', 0, 2], ['heavy', 'strike', 1, 2], ['heavy', null, 0, 2],
       ['quick', 'guard', 1, 0], ['quick', 'dodge', 0, 1], ['quick', 'strike', 1, 1], ['quick', null, 0, 1],
       ['open', 'strike', 2, 0], ['open', 'guard', 0, 0], ['open', 'dodge', 0, 0], ['open', null, 0, 0],
     ];
     for (const [intent, move, hit, hurt] of table) {
       const d = playRound(at(intent), move, () => 0);
-      expect([intent, move, 14 - d.boss, 4 - d.hearts]).toEqual([intent, move, hit, hurt]);
+      expect([intent, move, 14 - d.boss, 3 - d.hearts]).toEqual([intent, move, hit, hurt]);
       expect(d.focus).toBe(move === RIGHT[intent] ? 1 : 0);
     }
   });
@@ -495,22 +497,22 @@ describe('T12 — the duel', () => {
     const early = at('heavy', { focus: 2 });
     expect(playRound(early, 'great', () => 0)).toBe(early);
     for (const intent of ['heavy', 'quick', 'open'] as const) {
-      expect(playRound(at(intent, { focus: 3 }), 'great', () => 0)).toMatchObject({ boss: 10, hearts: 4, focus: 0 });
+      expect(playRound(at(intent, { focus: 3 }), 'great', () => 0)).toMatchObject({ boss: 10, hearts: 3, focus: 0 });
     }
   });
 
   it('gives each equipped slot its perk', () => {
-    expect(answerMs(start(['boots'])) - answerMs(start())).toBe(1000);
+    expect(answerMs(start(['boots'])) - answerMs(start())).toBe(750);
     expect(playRound(at('open', { slots: ['weapon'] }), 'strike', () => 0).boss).toBe(11);
     expect(start(['trinket']).focus).toBe(1);
     const first = playRound(at('heavy', { shield: true }), 'strike', () => 0);
-    expect(first).toMatchObject({ hearts: 4, shield: false, last: { blocked: true, hurt: 0 } });
-    expect(playRound({ ...first, intent: 'heavy' }, 'guard', () => 0).hearts).toBe(3);
+    expect(first).toMatchObject({ hearts: 3, shield: false, last: { blocked: true, hurt: 0 } });
+    expect(playRound({ ...first, intent: 'heavy' }, 'guard', () => 0).hearts).toBe(1);
   });
 
   it('rages from half health, with less time to answer; later bosses give less', () => {
     expect([isRaging(at('open', { boss: 8 })), isRaging(at('open', { boss: 7 }))]).toEqual([false, true]);
-    expect([answerMs(at('open')), answerMs(at('open', { boss: 7 })), answerMs(start(NONE, 1000, 10))]).toEqual([6000, 5100, 3750]);
+    expect([answerMs(at('open')), answerMs(at('open', { boss: 7 })), answerMs(start(NONE, 1000, 10))]).toEqual([3500, 2800, 2150]);
   });
 
   it('ends when either side is out, a last exchange going to the hero, and then ignores moves', () => {
@@ -540,11 +542,34 @@ describe('T12 — the duel', () => {
     for (const z of ZONES) {
       const slots = z.k <= 2 ? NONE : ALL;
       expect(winRate(z.k, slots, z.bossPower, 1)).toBe(1);
-      expect(winRate(z.k, slots, z.bossPower, 1 / 3)).toBeLessThan(0.35);
+      expect(winRate(z.k, slots, z.bossPower, 1 / 3)).toBeLessThan(0.1);
       expect(winRate(z.k, slots, z.bossPower * 1.3, 0.7)).toBeGreaterThan(winRate(z.k, slots, z.bossPower, 0.7));
     }
-    expect(winRate(1, NONE, 55, 0.75)).toBeGreaterThan(0.6);
-    expect(winRate(10, ALL, 1000, 0.85)).toBeGreaterThan(0.5);
+    // One wrong answer in four can lose the first boss, and one in ten rarely does.
+    const careless = winRate(1, NONE, 55, 0.75);
+    expect(careless).toBeGreaterThan(0.45);
+    expect(careless).toBeLessThan(0.8);
+    expect(winRate(1, NONE, 55, 0.9)).toBeGreaterThan(0.85);
+    expect(winRate(10, ALL, 1000, 0.85)).toBeGreaterThan(0.75);
+  });
+
+  it('feints only while raging, more the further the boss, never with the real intent', () => {
+    expect([feintChance(1), feintChance(10)]).toEqual([0.18, 0.45]);
+    expect(FEINT_SHARE).toBe(0.4);
+    // Calm: the rng would feint, but a calm boss never does.
+    expect(playRound(at('open'), 'strike', () => 0).feint).toBeNull();
+    const rng = seededRng('feints');
+    let feints = 0;
+    let d: Duel = { ...start(NONE, 55, 10), boss: 1e6, maxBoss: 2e6, hearts: 1e9 };
+    for (let i = 0; i < 2000; i++) {
+      d = playRound(d, 'guard', rng);
+      if (d.feint) {
+        feints++;
+        expect(d.feint).not.toBe(d.intent);
+      }
+    }
+    expect(feints / 2000).toBeGreaterThan(0.4);
+    expect(feints / 2000).toBeLessThan(0.5);
   });
 
   it('never repeats an intent three times running, nor goes four rounds without an opening', () => {

@@ -5,7 +5,7 @@ import type { Round } from '@metrum/fit-for-the-realm-domain';
 
 /** What each equipped slot gives in a duel. */
 export const DUEL_PERKS: Readonly<Record<Slot, string>> = {
-  boots: 'a second longer to answer each tell',
+  boots: 'longer to answer each sign',
   weapon: 'a harder strike at an opening',
   armor: 'one more heart',
   trinket: 'the great blow starts part charged',
@@ -19,7 +19,7 @@ export function roundText(r: Round): string {
   switch (r.intent) {
     case 'heavy':
       if (r.move === 'dodge') return 'A heavy blow, and you were not there. You land one back.';
-      return r.move === 'guard' ? 'A heavy blow: too much to block.' : 'You trade hits, and the heavy blow is the worse half.';
+      return r.move === 'guard' ? 'A heavy blow, straight through your guard.' : 'You trade hits, and the heavy blow is the worse half.';
     case 'quick':
       if (r.move === 'guard') return 'A quick one, caught on your guard. You answer it.';
       return r.move === 'dodge' ? 'A quick one: it follows your dodge.' : 'You trade quick hits.';

@@ -98,10 +98,10 @@ export function drawScene(ctx: Ctx, w: number, h: number, scene: Scene): void {
   drawHero(ctx, x, ground + 9 * unit, 1.2 * unit, scene.look);
 }
 
-const groundOf = (h: number) => Math.round(h * 0.74);
+export const groundOf = (h: number) => Math.round(h * 0.74);
 
 /** The zone's sky, country and road; `scroll`, in scene units, moves the roadside past. */
-function drawLand(ctx: Ctx, w: number, h: number, zone: number, scroll: number): void {
+export function drawLand(ctx: Ctx, w: number, h: number, zone: number, scroll: number): void {
   const land = LANDS[zone - 1];
   const ground = groundOf(h);
   const unit = h / 160;
@@ -135,6 +135,14 @@ export interface Floater {
   readonly side: 'hero' | 'foe';
   readonly text: string;
   readonly rise: number;
+  /** A hard blow: larger and golden. */
+  readonly big?: boolean;
+}
+
+/** A burst where a blow lands; `t` runs 0 to 1. */
+export interface Spark {
+  readonly side: 'hero' | 'foe';
+  readonly t: number;
 }
 
 export interface FightScene {
@@ -147,6 +155,9 @@ export interface FightScene {
   readonly foePose: Pose;
   /** The foe's health left, 0 to 1, drawn over it; null for no bar. */
   readonly foeHealth: number | null;
+  /** A stronger foe than most: drawn larger, with a golden bar. */
+  readonly elite?: boolean;
+  readonly sparks?: readonly Spark[];
   /** The zone's boss looms behind a lesser foe, and the hero's tent stands by. */
   readonly atBoss: boolean;
   readonly floaters: readonly Floater[];
@@ -168,30 +179,54 @@ export function drawFight(ctx: Ctx, w: number, h: number, f: FightScene): void {
 
   const heroX = w * (isBoss ? 0.26 : 0.32);
   const foeX = w * (isBoss ? 0.7 : 0.6);
-  const size = isBoss ? 1.5 * u : 1.6 * u;
+  const size = isBoss ? 1.5 * u : (f.elite ? 2.1 : 1.6) * u;
   posed(ctx, foeX, ground + 8 * u, u, f.foePose, () => (f.foe === 'boss' ? drawBoss(ctx, f.zone, 0, 0, size) : drawFoe(ctx, f.foe, 0, 0, size)));
   posed(ctx, heroX, ground + 10 * u, u, f.hero, () => drawHero(ctx, 0, 0, 1.6 * u, f.look));
 
   if (f.foeHealth !== null && f.foePose.alpha > 0.3) {
     const x = foeX + f.foePose.dx * u - 18 * u;
-    const y = ground - 58 * u;
+    const y = ground - (f.elite ? 72 : 58) * u;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
     ctx.fillRect(x - u, y - u, 38 * u, 6 * u);
-    ctx.fillStyle = '#d64541';
+    ctx.fillStyle = f.elite ? '#f2b134' : '#d64541';
     ctx.fillRect(x, y, 36 * u * Math.max(0, f.foeHealth), 4 * u);
   }
+  for (const s of f.sparks ?? []) {
+    const x = s.side === 'hero' ? heroX + f.hero.dx * u + 8 * u : foeX + f.foePose.dx * u - 6 * u;
+    drawSpark(ctx, x, ground - (isBoss ? 34 : 18) * u, u * (isBoss ? 1.4 : 1), s.t, s.side === 'hero' ? '#ff8a7a' : '#fff1b0');
+  }
   ctx.textAlign = 'center';
-  ctx.font = `800 ${Math.round(15 * u)}px system-ui, sans-serif`;
   ctx.lineWidth = 3 * u;
   ctx.lineJoin = 'round';
   for (const t of f.floaters) {
     const x = t.side === 'hero' ? heroX : foeX;
     const y = ground - ((isBoss ? 76 : 48) + 26 * t.rise) * u;
+    ctx.font = `800 ${Math.round((t.big ? 21 : 15) * u)}px system-ui, sans-serif`;
     ctx.globalAlpha = 1 - t.rise ** 3;
     ctx.strokeStyle = 'rgba(20, 14, 10, 0.75)';
     ctx.strokeText(t.text, x, y);
-    ctx.fillStyle = t.side === 'hero' ? '#ff9a8f' : '#fff3c4';
+    ctx.fillStyle = t.side === 'hero' ? '#ff9a8f' : t.big ? '#ffc93c' : '#fff3c4';
     ctx.fillText(t.text, x, y);
+  }
+  ctx.restore();
+}
+
+/** A star of short rays bursting out and fading. */
+function drawSpark(ctx: Ctx, x: number, y: number, u: number, t: number, colour: string): void {
+  if (t <= 0 || t >= 1) return;
+  ctx.save();
+  ctx.globalAlpha = 1 - t;
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 2.2 * u;
+  ctx.lineCap = 'round';
+  const inner = (3 + 10 * t) * u;
+  const outer = (8 + 16 * t) * u;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.3;
+    ctx.beginPath();
+    ctx.moveTo(x + Math.cos(a) * inner, y + Math.sin(a) * inner);
+    ctx.lineTo(x + Math.cos(a) * outer, y + Math.sin(a) * outer);
+    ctx.stroke();
   }
   ctx.restore();
 }

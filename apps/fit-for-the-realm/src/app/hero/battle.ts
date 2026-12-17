@@ -1,12 +1,13 @@
 /**
  * The road's constant fighting (spec §12): bout after bout against the zone's lesser foes. It
  * shows the hero's real strength and changes nothing: a foe's power comes from the floor, so a
- * hero gaining power fells it in fewer blows. Pure: a bout is made from its number, and a
+ * hero gaining power fells it in fewer blows. Now and then a foe is an elite, tougher than the
+ * rest, and now and then a blow lands hard. Pure: a bout is made from its number, and a
  * moment of it from the time since it began.
  */
 
 import { FOES, ZONES, type Foe } from '@metrum/fit-for-the-realm-content';
-import { STANDING, type FightScene, type Floater, type Look, type Pose } from './scene';
+import { STANDING, type FightScene, type Floater, type Look, type Pose, type Spark } from './scene';
 
 export interface Fighter {
   readonly zone: number;
@@ -24,12 +25,20 @@ export interface Bout {
   readonly blows: readonly number[];
   /** After which blows (by index) the foe lands one back. */
   readonly answered: readonly number[];
+  /** Tougher than the rest, and larger. */
+  readonly elite: boolean;
+  /** Which blows (by index) land hard, for twice the damage. */
+  readonly hard: readonly number[];
 }
 
 const APPROACH = 900;
 const EXCHANGE = 720;
 const FALL = 650;
 const MOST_BLOWS = 8;
+/** About one foe in seven is an elite, taking this many times the blows. */
+const ELITE_SHARE = 0.14;
+const ELITE_BLOWS = 1.6;
+const HARD_SHARE = 0.15;
 
 /** A foe's strength here: from what the zone takes to hold, up to its boss. */
 export function foePower(zone: number, progress: number): number {
@@ -51,11 +60,15 @@ const roll = (n: number) => {
 
 export function boutOf(n: number, f: Fighter): Bout {
   const foes = FOES[f.zone - 1];
-  const count = blowsToWin(f);
+  const elite = roll(n * 7 + 1) < ELITE_SHARE;
+  const count = elite ? Math.round(blowsToWin(f) * ELITE_BLOWS) + 1 : blowsToWin(f);
+  const hard = Array.from({ length: count }, (_, i) => i).filter((i) => roll(n * 17 + i) < HARD_SHARE);
   return {
     foe: foes[Math.floor(roll(n) * foes.length)],
-    blows: Array.from({ length: count }, (_, i) => Math.max(1, Math.round((f.power / 4) * (0.8 + 0.4 * roll(n * 13 + i))))),
+    blows: Array.from({ length: count }, (_, i) => Math.max(1, Math.round((f.power / 4) * (0.8 + 0.4 * roll(n * 13 + i)) * (hard.includes(i) ? 2 : 1)))),
     answered: Array.from({ length: count - 1 }, (_, i) => i).filter((i) => roll(n * 29 + i) < 0.5),
+    elite,
+    hard,
   };
 }
 
@@ -78,6 +91,8 @@ export function boutFrame(n: number, b: Bout, f: Fighter, ms: number): FightScen
   let hero: Pose = { ...STANDING, dy: f.atBoss ? 0 : -Math.abs(Math.sin(walking * Math.PI * 4)) * 2 * (walking < 1 ? 1 : 0) };
   let foePose: Pose = { ...STANDING, dx: (1 - walking) * 90, dy: -2 * Math.abs(Math.sin(ms / 130)) * (walking < 1 ? 1 : 0.4) };
   const floaters: Floater[] = [];
+  const sparks: Spark[] = [];
+  let shake = 0;
   let landed = 0;
 
   if (since >= 0) {
@@ -90,7 +105,11 @@ export function boutFrame(n: number, b: Bout, f: Fighter, ms: number): FightScen
       const reply = answers ? wave((t - 0.55) / 0.4) : 0;
       foePose = { ...foePose, dx: 7 * struck - 24 * reply, turn: 0.12 * struck, alpha: 1 - 0.45 * struck };
       if (answers && t > 0.7) hero = { ...hero, dx: -5 * wave((t - 0.7) / 0.3), alpha: 1 - 0.4 * wave((t - 0.7) / 0.3) };
-      if (t >= 0.25) floaters.push({ side: 'foe', text: String(b.blows[i]), rise: (t - 0.25) / 0.75 });
+      const hard = b.hard.includes(i);
+      if (t >= 0.25) floaters.push({ side: 'foe', text: hard ? `${b.blows[i]}!` : String(b.blows[i]), rise: (t - 0.25) / 0.75, big: hard });
+      if (t >= 0.22 && t < 0.6) sparks.push({ side: 'foe', t: (t - 0.22) / 0.38 });
+      if (answers && t >= 0.68 && t < 1) sparks.push({ side: 'hero', t: (t - 0.68) / 0.32 });
+      if (hard) shake = 3 * Math.sin(t * 70) * wave((t - 0.22) / 0.3);
     } else {
       const down = Math.min(1, (since - b.blows.length * EXCHANGE) / (FALL * 0.7));
       foePose = { dx: 10 * down, dy: 0, turn: 1.3 * down, alpha: 1 - down };
@@ -107,6 +126,8 @@ export function boutFrame(n: number, b: Bout, f: Fighter, ms: number): FightScen
     foeHealth: 1 - dealt / total,
     atBoss: f.atBoss,
     floaters,
-    shake: 0,
+    sparks,
+    shake,
+    elite: b.elite,
   };
 }

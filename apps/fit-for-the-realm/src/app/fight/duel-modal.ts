@@ -10,7 +10,7 @@ import { IonButton } from '@ionic/angular/ion-button';
 import { IonContent } from '@ionic/angular/ion-content';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { BOSS_TELLS, LEGEND_TITLE, SLOT_NAMES, ZONES, type BossIntent, type Slot } from '@metrum/fit-for-the-realm-content';
-import { answerMs, duelHearts, FOCUS_FULL, isRaging, playRound, startDuel, type Duel, type Move } from '@metrum/fit-for-the-realm-domain';
+import { answerMs, duelHearts, FEINT_SHARE, FOCUS_FULL, isRaging, playRound, startDuel, type Duel, type Move } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { paint, reducedMotion } from '../hero/paint';
 import { BARE, drawFight, type Look } from '../hero/scene';
@@ -47,7 +47,8 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
             <li><strong>{{ m.text }}</strong> {{ m.why }}.</li>
           }
           <li>Three right answers charge your <strong>great blow</strong>, which always lands.</li>
-          <li>At half its health, it changes its signs.</li>
+          <li>A heavy blow that lands costs two hearts.</li>
+          <li>At half its health it changes its signs, and sometimes <strong>feints</strong>: watch for the sign to change.</li>
         </ul>
         @if (slots().length) {
           <h2>Your gear</h2>
@@ -94,7 +95,7 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
             <section class="ending" role="status">
               <h2>You fall back to camp</h2>
               <p>Nothing is lost, and {{ bossName() }} isn't going anywhere. {{ tip() }}</p>
-              @if (hearts() < 7) {
+              @if (hearts() < 6) {
                 <p class="quiet">Every 10% of power over its {{ bossPower() }} is another heart, up to three.</p>
               }
             </section>
@@ -102,7 +103,7 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
             <ion-button expand="block" fill="clear" (click)="close()">Back to the road</ion-button>
           }
         } @else {
-          <p class="tell" [class.said]="phase() === 'blows'" role="status">{{ line() }}</p>
+          <p class="tell" [class.said]="phase() === 'blows'" [class.turned]="turnedAt()" role="status">{{ line() }}</p>
           @if (timed) {
             <div class="clock" aria-hidden="true"><div [style.width.%]="phase() === 'tell' ? left() : 0"></div></div>
           }
@@ -117,6 +118,7 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
             <strong>Great blow</strong>
             <small>{{ d.focus >= full ? 'Ready' : d.focus + ' of ' + full }}</small>
           </button>
+          <ion-button class="leave" expand="block" fill="clear" size="small" (click)="close()">Leave the fight</ion-button>
         }
       }
     </ion-content>
@@ -137,6 +139,8 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
     .hearts { margin: 6px 0 0; font-size: 1.5rem; line-height: 1.2; color: #e0443e; letter-spacing: 2px; }
     .hearts .gone { color: var(--ion-color-light); }
     .tell { min-height: 3.9em; margin: 10px 0 8px; font-size: 1.25rem; line-height: 1.3; font-weight: 700; display: flex; align-items: center; justify-content: center; text-align: center; }
+    .tell.turned { color: #ff7a1a; animation: jolt 220ms ease-out; }
+    @keyframes jolt { 0% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 100% { transform: none; } }
     .tell.said { font-weight: 400; font-size: 1.05rem; min-height: 4.64em; color: var(--ion-color-medium); }
     .clock { height: 8px; border-radius: 4px; background: var(--ion-color-light); overflow: hidden; margin-bottom: 12px; }
     .clock div { height: 100%; background: var(--ion-color-primary); }
@@ -147,6 +151,7 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
     .great { width: 100%; margin-top: 8px; min-height: 52px; background: transparent; color: var(--ion-color-medium); border: 2px solid var(--ion-color-medium); }
     .great.ready { background: #f2b134; border-color: #f2b134; color: #2b1d05; }
     .great.ready:disabled { opacity: 0.5; }
+    .leave { margin-top: 18px; --color: var(--ion-color-medium); }
     .ending { text-align: center; margin: 12px 0 16px; }
     .ending h2 { font-size: 1.4rem; }
     .ending.won h2 { color: var(--ion-color-success); }
@@ -184,6 +189,11 @@ export class DuelModal {
   private lost: Record<BossIntent, number> = { heavy: 0, quick: 0, open: 0 };
   /** The round that brought on the boss's second set of signs. */
   private readonly turned = signal(false);
+  /** This round's feint is still showing. */
+  private readonly feinting = signal(false);
+  /** The feint has just given way to the real sign. */
+  protected readonly turnedAt = signal(false);
+  private feintTimer: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly bossName = computed(() => ZONES[this.zone() - 1].boss);
   protected readonly bossPower = computed(() => ZONES[this.zone() - 1].bossPower);
@@ -198,7 +208,9 @@ export class DuelModal {
     const d = this.duel();
     if (!d) return '';
     if (this.phase() === 'blows' && d.last) return `${roundText(d.last)}${this.turned() ? ' It is hurt, and its signs change.' : ''}`;
-    return BOSS_TELLS[d.zone - 1][isRaging(d) ? 'rage' : 'calm'][d.intent];
+    const tells = BOSS_TELLS[d.zone - 1][isRaging(d) ? 'rage' : 'calm'];
+    if (d.feint && this.feinting()) return tells[d.feint];
+    return d.feint ? `A feint! ${tells[d.intent]}` : tells[d.intent];
   });
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
@@ -223,6 +235,7 @@ export class DuelModal {
     inject(DestroyRef).onDestroy(() => {
       observer.disconnect();
       cancelAnimationFrame(this.frame);
+      clearTimeout(this.feintTimer);
     });
   }
 
@@ -274,7 +287,17 @@ export class DuelModal {
     if (!d) return;
     this.allowed = this.remaining = answerMs(d);
     this.left.set(100);
+    this.feinting.set(d.feint !== null);
+    this.turnedAt.set(false);
+    clearTimeout(this.feintTimer);
+    // Without a clock, the feint gives way after a moment all the same.
+    if (d.feint && !this.timed) this.feintTimer = setTimeout(() => this.unfeint(), 1500);
     this.phase.set('tell');
+  }
+
+  private unfeint(): void {
+    this.feinting.set(false);
+    this.turnedAt.set(true);
   }
 
   private settle(): void {
@@ -290,6 +313,7 @@ export class DuelModal {
     if (this.phase() === 'tell') {
       this.remaining -= dt;
       this.left.set(Math.max(0, Math.round((100 * this.remaining) / this.allowed)));
+      if (this.feinting() && this.allowed - this.remaining >= FEINT_SHARE * this.allowed) this.unfeint();
       if (this.remaining <= 0) this.answer(null);
     } else if (this.phase() === 'blows') {
       const d = this.duel();

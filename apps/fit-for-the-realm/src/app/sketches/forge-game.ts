@@ -1,0 +1,127 @@
+/** The forge sketch on screen: a glowing bar on the anvil. Tap while the glow is over the heart. */
+
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { IonButton } from '@ionic/angular/ion-button';
+import { paint } from '../hero/paint';
+import { finishOf, forgeScore, glowAt, startForge, strikeForge, STRIKES, type Forge, type Grade } from './forge';
+
+const WORDS: Readonly<Record<Grade, string>> = { perfect: 'Perfect!', good: 'Good', fair: 'Fair', miss: 'Missed' };
+/** The hammer's ring before the glow moves again. */
+const REST_MS = 600;
+
+@Component({
+  selector: 'ffr-forge-game',
+  imports: [IonButton],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <p class="hud" aria-live="polite">
+      <span>Strike {{ Math.min(strikes, forge().grades.length + 1) }} of {{ strikes }}</span>
+      <span class="said">{{ said() }}</span>
+    </p>
+    <canvas #canvas (pointerdown)="hit()" role="img" aria-label="A glow sweeps along the hot metal. Tap when it is over the bright middle."></canvas>
+    @if (forge().grades.length >= strikes) {
+      <section class="end" role="status">
+        <h2>{{ finish() }}</h2>
+        <p>{{ score() }} of 15. In the full game this would give one of your items a <strong>{{ finish() }}</strong> look. A look only: never more power.</p>
+        <ion-button expand="block" (click)="again()">Again</ion-button>
+      </section>
+    } @else if (!running()) {
+      <ion-button expand="block" (click)="again()">Start</ion-button>
+    } @else {
+      <ion-button expand="block" (click)="hit()">Strike</ion-button>
+    }
+  `,
+  styles: `
+    :host { display: block; }
+    canvas { display: block; width: 100%; height: 200px; border-radius: 12px; touch-action: none; background: #2a1d17; }
+    .hud { display: flex; justify-content: space-between; margin: 0 0 6px; font-weight: 700; }
+    .said { color: #f2b134; }
+    .end { text-align: center; }
+    .end h2 { margin: 14px 0 4px; color: #f2b134; }
+  `,
+})
+export class ForgeGame {
+  protected readonly Math = Math;
+  protected readonly strikes = STRIKES;
+  protected readonly forge = signal<Forge>(startForge());
+  protected readonly running = signal(false);
+  protected readonly said = signal('');
+  protected readonly score = () => forgeScore(this.forge());
+  protected readonly finish = () => finishOf(this.score());
+
+  private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
+  private frame = 0;
+  private prev = 0;
+  /** Milliseconds since the last strike, less the rest. */
+  private since = 0;
+  private struckAt = -1;
+
+  constructor() {
+    queueMicrotask(() => this.draw());
+    inject(DestroyRef).onDestroy(() => cancelAnimationFrame(this.frame));
+  }
+
+  protected again(): void {
+    this.forge.set(startForge());
+    this.said.set('');
+    this.since = 0;
+    this.prev = 0;
+    this.running.set(true);
+    cancelAnimationFrame(this.frame);
+    this.frame = requestAnimationFrame(this.step);
+  }
+
+  protected hit(): void {
+    if (!this.running() || this.since < 0) return;
+    const at = glowAt(this.forge(), this.since);
+    const next = strikeForge(this.forge(), at);
+    this.forge.set(next);
+    this.said.set(WORDS[next.grades[next.grades.length - 1]]);
+    this.struckAt = at;
+    this.since = -REST_MS;
+    if (next.grades.length >= STRIKES) this.running.set(false);
+  }
+
+  private readonly step = (now: number) => {
+    const dt = this.prev ? Math.min(100, now - this.prev) : 0;
+    this.prev = now;
+    this.since += dt;
+    this.draw();
+    if (this.running() || this.since < 0) this.frame = requestAnimationFrame(this.step);
+  };
+
+  private draw(): void {
+    const glow = glowAt(this.forge(), Math.max(0, this.since));
+    const ringing = this.since < 0 ? 1 + this.since / REST_MS : 1;
+    paint(this.canvas().nativeElement, (ctx, w, h) => {
+      // The anvil.
+      ctx.fillStyle = '#4a4f58';
+      ctx.fillRect(w * 0.12, h * 0.62, w * 0.76, h * 0.14);
+      ctx.fillRect(w * 0.38, h * 0.76, w * 0.24, h * 0.18);
+      // The bar: hottest in the middle.
+      const [x0, x1, y, bh] = [w * 0.16, w * 0.84, h * 0.47, h * 0.13];
+      const heat = ctx.createLinearGradient(x0, 0, x1, 0);
+      heat.addColorStop(0, '#7a2a12');
+      heat.addColorStop(0.42, '#e0601e');
+      heat.addColorStop(0.5, '#ffe9a6');
+      heat.addColorStop(0.58, '#e0601e');
+      heat.addColorStop(1, '#7a2a12');
+      ctx.fillStyle = heat;
+      ctx.fillRect(x0, y, x1 - x0, bh);
+      // The glow sweeping along it, or where the hammer fell.
+      const at = this.since < 0 ? this.struckAt : glow;
+      const gx = x0 + at * (x1 - x0);
+      ctx.fillStyle = this.since < 0 ? `rgba(255, 255, 255, ${0.9 * (1 - ringing)})` : 'rgba(255, 255, 255, 0.85)';
+      ctx.fillRect(gx - 3, y - 8, 6, bh + 16);
+      // The hammer, raised, or just come down.
+      const down = this.since < 0 ? 1 - ringing : 0;
+      ctx.save();
+      ctx.translate(gx, y - 10 - 40 * (1 - down));
+      ctx.fillStyle = '#9aa3ad';
+      ctx.fillRect(-18, -16, 36, 16);
+      ctx.fillStyle = '#7a5232';
+      ctx.fillRect(-3, -60, 6, 46);
+      ctx.restore();
+    });
+  }
+}

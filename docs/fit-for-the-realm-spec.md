@@ -460,7 +460,9 @@ While camped at boss `k` with `power < B[k]`, the Hero tab shows the boss name, 
 ### 7.6 The duel (exact)
 
 **The player fights every boss** (decided at the round 5 playtest: "gives you a sense of
-importance, and really feel the progress"). Camped at boss `k` with `power ≥ B[k]`, the hero is
+importance, and really feel the progress"). Round 6 found it too easy and too slow ("once you
+figure it out it is pretty simple"), so a heavy blow that lands costs two hearts, the time is
+shorter, and a raging boss feints. Camped at boss `k` with `power ≥ B[k]`, the hero is
 **ready**, and the duel opens from Today, the reward screen or the Hero tab. Exercise decides
 whether it opens and how forgiving it is; reading the boss decides it.
 
@@ -469,22 +471,27 @@ time runs out. Damage to the boss / hearts lost:
 
 | Intent | Strike | Guard | Dodge | No answer |
 |---|---|---|---|---|
-| Heavy blow | 1 / 2 | 0 / 1 | **1 / 0** | 0 / 1 |
+| Heavy blow | 1 / 2 | 0 / 2 | **1 / 0** | 0 / 2 |
 | Quick one | 1 / 1 | **1 / 0** | 0 / 1 | 0 / 1 |
 | Opening | **2 / 0** | 0 / 0 | 0 / 0 | 0 / 0 |
 
 - The bold answer is the right one. Three right answers charge the **great blow**: 4 damage, no
   hearts lost, whatever the intent. It uses up the charge and does not add to the next.
-- **Hearts:** `4 + min(3, floor(10 × (power − B) / B))`, +1 with armor equipped.
+- **Hearts:** `3 + min(3, floor(10 × (power − B) / B))`, +1 with armor equipped.
 - **Boss health:** `12 + 2k`. At half health or less it **rages**: it uses its second set of tells.
-- **Time to answer:** `6000 − 250 × (k − 1)` ms, ×0.85 (rounded) while raging, then +1000 with
+- **Time to answer:** `3500 − 150 × (k − 1)` ms, ×0.8 (rounded) while raging, then +750 with
   boots equipped. The clock stops while the app is in the background, and **with reduced motion
   there is no clock**.
-- **Gear,** by equipped slot: boots, the extra second; weapon, +1 damage for a strike at an
+- **Gear,** by equipped slot: boots, the extra time; weapon, +1 damage for a strike at an
   opening; armor, the extra heart; trinket, the great blow starts one answer charged; shield, the
   first blow that would cost hearts costs none.
 - **Intents** are drawn evenly at random, except: never the same one three times running, and
   after three rounds without an opening the next is one.
+- **Feints:** a raging boss feints with chance `(15 + 3k) / 100` a round (18% for the first boss,
+  45% for the Dragon): it shows the tell of another intent, drawn evenly, for the first 40% of the
+  time, then the real tell, marked "A feint!". The round is played on the real intent. Without a
+  clock the switch comes after 1.5 s. A calm boss never feints.
+- The player can leave a duel at any round.
 - The duel ends when the boss has no health (won, even if the same round takes the last heart) or
   the hero has no hearts (lost).
 
@@ -599,7 +606,7 @@ and stop if anything hurts. If you have a health condition, check with a doctor 
 (sets `disclaimer_seen`). Then: hero name, reminder time, and placement for walk, push and
 legs (§5.3).
 
-**Today** — at the top, the hero on the road (§12) with their floor and the **next boss**: its
+**Today** — at the top, the hero fighting along the road (§12) with their floor and the **next boss**: its
 name and floor, the hero's power against its power as a bar, and about how many days' walk is
 left; tapping it opens the Hero tab. When the boss is ready (§7.6), a **Fight** button sits under
 it. Then today's track name and the three tier cards (§5.1),
@@ -644,8 +651,8 @@ hero starts again on floor 1); export data (share a JSON dump of all tables); de
 (typed confirmation "DELETE"). Nothing else, except in **playtest mode**: the Playtest Hub opens the app with
 `?playtest=1`, which adds a Playtest section (the game date, skip one day, skip 10 days, back
 to the real date) that moves the app's clock by whole days so the daily loop can be played
-in minutes, and a bar on Today: skip a day, skip a week, and a practice duel with any boss at
-`max(power, B)`, which saves nothing. The installed app never shows any of it.
+in minutes, and a bar on Today: skip a day, skip a week, a practice duel with any boss at
+`max(power, B)`, and the mini-game sketches (§16), all of which save nothing. The installed app never shows any of it.
 
 **Empty states** — every list names the action that fills it (for example, the journal before
 any session: "Log your first task and your hero sets out").
@@ -661,9 +668,11 @@ the journal's `item` entries, which outlive the items. Placeholder art (simple s
 with a compatible licence, recorded in `DECISIONS.md`) is acceptable for all of v1. It is
 redrawn on state change only, apart from the reward screen's short walk.
 
-Two more canvases animate, sharing the same art. **The fights along the road** (Hero tab): the
-hero meets one of the zone's lesser foes (§3.3) after another, without end, taking fewer blows
-each the stronger they are for where they stand; camped, the boss looms behind. They are
+Two more canvases animate, sharing the same art. **The fights along the road** (Today and the Hero
+tab): the hero meets one of the zone's lesser foes (§3.3) after another, without end, taking fewer
+blows each the stronger they are for where they stand; camped, the boss looms behind. About one
+foe in seven is an **elite**, larger and taking 1.6 times the blows, and about one blow in seven
+lands hard, for double. Blows that land burst into sparks. They are
 presentation only: nothing is earned, lost or stored. The loop runs only while it is on screen.
 **The duel** (§7.6) shows each round's blows. With reduced motion none of the three moves.
 
@@ -697,7 +706,7 @@ unlocks; the reminder is not yet confirmed on a device.
 **Phase 5 — The fight.** The boss duel (§7.6), in place of bosses falling on their own; the
 boss on the reward screen; the fights along the road (§12). Added after the round 5 playtest.
 ✓ when: T6 and T12 pass, and a boss is reached, fought and beaten on the web build. Done
-2026-12-14; how hard the duel feels waits on a phone playtest.
+2026-12-14, and made harder after the round 6 playtest (2026-12-17).
 
 **Phase 6 — Village and polish.** Village §3.5; export and delete-all; empty states; the
 promotion celebration; the PWA build on the Playtest Hub for a phone playtest. ✓ when: a full
@@ -781,12 +790,14 @@ power it doesn't.
 is 2 and mobility unlocks; core does not.
 
 **T12 — The duel.** Boss 1 (B 55, health 14): power 54 can't face it. Hearts at
-55, 60, 61, 66, 72 and 500: 4, 4, 5, 6, 7, 7; at 55 with armor: 5. The Dragon's health is 32. Every cell of §7.6's table pays as written. The great blow
-needs 3 charge and deals 4. Time to answer boss 1: 6000 ms, 5100 raging; boss 10: 3750; boots
-add 1000. Over 200 seeded duels at power B (no gear at bosses 1 and 2, all five slots after):
-always right always wins; right one time in three wins under 35% at every boss; right 70% of the
-time wins more often at 1.3 × B than at B. Right 75% of the time beats boss 1 over 60% of the
-time, and right 85% beats the Dragon over half the time.
+55, 60, 61, 66, 72 and 500: 3, 3, 4, 5, 6, 6; at 55 with armor: 4. The Dragon's health is 32.
+Every cell of §7.6's table pays as written. The great blow needs 3 charge and deals 4. Time to
+answer boss 1: 3500 ms, 2800 raging; boss 10: 2150; boots add 750. Feint chance: 0.18 for boss 1,
+0.45 for the Dragon; never while calm, never the real intent, and between 40% and 50% of 2000
+raging Dragon rounds. Over 200 seeded duels at power B (no gear at bosses 1 and 2, all five slots
+after): always right always wins; right one time in three wins under 10% at every boss; right 70%
+of the time wins more often at 1.3 × B than at B. Right 75% of the time beats boss 1 between 45%
+and 80% of the time, right 90% over 85%, and right 85% beats the Dragon over 75%.
 
 ## 16. Explicitly future (do not build, but do not preclude)
 
@@ -806,9 +817,13 @@ time, and right 85% beats the Dragon over half the time.
   Hard. Not designed yet; §5.4's one session a day and §6's window are what it must fit.
 - **A second mini-game** (from the round 5 playtest, which asked for at least two in the finished
   game): the duel (§7.6) is the first. This one would be opened by activity, such as the week's
-  active days. A delve under the road was sketched and found dull. Whatever is chosen must fit
+  active days. A delve under the road was sketched and found dull. Two more are sketched in
+  playtest mode (round 6): **the arena**, waves of the road's foes to tap down within reach, and
+  **the forge**, five timed strikes making a finish (a look) for an item. Guarding a caravan is
+  kept for later. Whatever is chosen must fit
   §14.4 (it pays gold and curios, never power, tokens or items), §14.7 (it never notifies), and
   stay optional.
-- **A design pass** (from the round 5 playtest): better art and activity on the road, a week chest
+- **A design pass** (from the round 5 playtest): better art and activity on the road (round 6:
+  "a little something is missing"), a week chest
   worth opening, and a clearer way to let items go and see what comes back.
 - Social, sharing, cloud backup.

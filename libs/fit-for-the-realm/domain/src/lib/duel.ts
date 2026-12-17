@@ -3,6 +3,10 @@
  * the player answers it. Pure: randomness is injected, and time is the caller's (`answerMs`
  * says how long a round allows; running out is the `null` move).
  *
+ * A raging boss sometimes **feints**: it shows the tell for one intent, then, part way through
+ * the time, the tell for what it really does. The round is played on the real intent, so an
+ * answer given before the switch is an answer to the wrong thing.
+ *
  * Exercise decides how hard it is: power opens the duel at all (§7.5), power to spare adds
  * hearts, and each equipped slot gives its perk. Winning opens the road and nothing else.
  */
@@ -43,6 +47,8 @@ export interface Duel {
   readonly shield: boolean;
   readonly slots: readonly Slot[];
   readonly intent: BossIntent;
+  /** Shown first when the boss feints this round: an intent other than `intent`. */
+  readonly feint: BossIntent | null;
   /** The newest intents before this one, newest first, at most 3. */
   readonly recent: readonly BossIntent[];
   readonly last: Round | null;
@@ -51,7 +57,7 @@ export interface Duel {
 
 export const FOCUS_FULL = 3;
 const GREAT_DAMAGE = 4;
-const BASE_HEARTS = 4;
+const BASE_HEARTS = 3;
 /** Hearts from power to spare: one per full 10% above the boss's, at most this many. */
 const SPARE_HEARTS = 3;
 const INTENTS: readonly BossIntent[] = ['heavy', 'quick', 'open'];
@@ -73,8 +79,20 @@ export const isRaging = (d: Duel): boolean => d.boss * 2 <= d.maxBoss;
 
 /** How long the player has to answer this round. */
 export function answerMs(d: Duel): number {
-  const base = 6000 - 250 * (d.zone - 1);
-  return Math.round(isRaging(d) ? base * 0.85 : base) + (d.slots.includes('boots') ? 1000 : 0);
+  const base = 3500 - 150 * (d.zone - 1);
+  return Math.round(isRaging(d) ? base * 0.8 : base) + (d.slots.includes('boots') ? 750 : 0);
+}
+
+/** The share of the answering time a feint shows before the real tell. */
+export const FEINT_SHARE = 0.4;
+
+/** How often a raging boss feints: more the further along the road. A calm boss never does. */
+export const feintChance = (zone: number): number => (15 + 3 * zone) / 100;
+
+function feintFor(zone: number, raging: boolean, intent: BossIntent, rng: () => number): BossIntent | null {
+  if (!raging || rng() >= feintChance(zone)) return null;
+  const others = INTENTS.filter((i) => i !== intent);
+  return others[Math.min(others.length - 1, Math.floor(rng() * others.length))];
 }
 
 /** Never the same thing three times running, and never more than three rounds without an opening. */
@@ -98,6 +116,7 @@ export function startDuel(zone: number, kit: DuelKit, rng: () => number): Duel {
     shield: kit.slots.includes('shield'),
     slots: kit.slots,
     intent: nextIntent([], rng),
+    feint: null,
     recent: [],
     last: null,
     over: null,
@@ -106,7 +125,7 @@ export function startDuel(zone: number, kit: DuelKit, rng: () => number): Duel {
 
 /** [damage to the boss, hearts lost] by intent and answer; `null` is no answer. */
 const OUTCOMES: Readonly<Record<BossIntent, Readonly<Record<'strike' | 'guard' | 'dodge' | 'none', readonly [number, number]>>>> = {
-  heavy: { dodge: [1, 0], guard: [0, 1], strike: [1, 2], none: [0, 1] },
+  heavy: { dodge: [1, 0], guard: [0, 2], strike: [1, 2], none: [0, 2] },
   quick: { guard: [1, 0], dodge: [0, 1], strike: [1, 1], none: [0, 1] },
   open: { strike: [2, 0], guard: [0, 0], dodge: [0, 0], none: [0, 0] },
 };
@@ -125,13 +144,15 @@ export function playRound(d: Duel, move: Move | null, rng: () => number): Duel {
   const boss = Math.max(0, d.boss - hit);
   const hearts = Math.max(0, d.hearts - hurt);
   const recent = [d.intent, ...d.recent].slice(0, 3);
+  const intent = nextIntent(recent, rng);
   return {
     ...d,
     boss,
     hearts,
     focus: move === 'great' ? 0 : Math.min(FOCUS_FULL, d.focus + (right ? 1 : 0)),
     shield: d.shield && !blocked,
-    intent: nextIntent(recent, rng),
+    intent,
+    feint: feintFor(d.zone, boss * 2 <= d.maxBoss, intent, rng),
     recent,
     last: { intent: d.intent, move, right, hit, hurt, blocked },
     // A last exchange that fells both goes to the hero.
