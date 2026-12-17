@@ -535,8 +535,8 @@ against the forge, and what gets built next).
 
 The playtest (feedback ask `2026-12-17-fit-for-the-realm-harder-duels`) rated the duel 5/5, with
 the first boss, the late bosses and the time all "about right", the feints good, and "in a good
-spot for now"; it had felt it might lose, though it always won. The road's questions went
-unanswered; the daily pull held at 4/5. The arena got 2/5 ("not fun as it is"), the forge 4/5
+spot for now"; it had felt it might lose, though it always won. On what the road lacks, it
+wanted all three (things to find, moments, variety); the daily pull held at 4/5. The arena got 2/5 ("not fun as it is"), the forge 4/5
 ("needs some slight variation so it isn't all the same"), and the caravan was asked for. The
 village comes next. Decisions:
 
@@ -574,3 +574,8 @@ built with gold from skipped weeks, their story cards, and gold refusing what it
 data (all nine tables, the village rows included); Delete all data refusing a wrong word, then
 clearing everything and opening first run; the forge's varied heats; and the caravan drawn before
 the first tap, warning, holding and ending.
+
+Next ask: `2026-12-17-fit-for-the-realm-the-village` (the village and what it should do next, the
+caravan against the forge for the second mini-game, and what gets built next). Its last box still
+calls the road answer missing; it was not: finds, moments and variety on the road wait for the
+design pass.
