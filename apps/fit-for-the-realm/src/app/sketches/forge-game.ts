@@ -1,9 +1,9 @@
 /** The forge sketch on screen: a glowing bar on the anvil. Tap while the glow is over the heart. */
 
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
 import { paint } from '../hero/paint';
-import { finishOf, forgeScore, glowAt, startForge, strikeForge, STRIKES, type Forge, type Grade } from './forge';
+import { finishOf, forgeScore, glowAt, heatOf, startForge, strikeForge, STRIKES, type Forge, type Grade } from './forge';
 
 const WORDS: Readonly<Record<Grade, string>> = { perfect: 'Perfect!', good: 'Good', fair: 'Fair', miss: 'Missed' };
 /** The hammer's ring before the glow moves again. */
@@ -15,7 +15,7 @@ const REST_MS = 600;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p class="hud" aria-live="polite">
-      <span>Strike {{ Math.min(strikes, forge().grades.length + 1) }} of {{ strikes }}</span>
+      <span>Strike {{ Math.min(strikes, forge().grades.length + 1) }} of {{ strikes }}{{ running() && surging() ? ' · it surges' : '' }}</span>
       <span class="said">{{ said() }}</span>
     </p>
     <canvas #canvas (pointerdown)="hit()" role="img" aria-label="A glow sweeps along the hot metal. Tap when it is over the bright middle."></canvas>
@@ -48,6 +48,7 @@ export class ForgeGame {
   protected readonly said = signal('');
   protected readonly score = () => forgeScore(this.forge());
   protected readonly finish = () => finishOf(this.score());
+  protected readonly surging = () => heatOf(this.forge()).surge;
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   private frame = 0;
@@ -58,7 +59,13 @@ export class ForgeGame {
 
   constructor() {
     queueMicrotask(() => this.draw());
-    inject(DestroyRef).onDestroy(() => cancelAnimationFrame(this.frame));
+    // The first draw can come before the modal gives the canvas a size; draw again once it has one.
+    const observer = new ResizeObserver(() => this.draw());
+    effect(() => observer.observe(this.canvas().nativeElement));
+    inject(DestroyRef).onDestroy(() => {
+      observer.disconnect();
+      cancelAnimationFrame(this.frame);
+    });
   }
 
   protected again(): void {
@@ -98,16 +105,29 @@ export class ForgeGame {
       ctx.fillStyle = '#4a4f58';
       ctx.fillRect(w * 0.12, h * 0.62, w * 0.76, h * 0.14);
       ctx.fillRect(w * 0.38, h * 0.76, w * 0.24, h * 0.18);
-      // The bar: hottest in the middle.
+      // The bar: hottest at this heat's heart, and drawn out to a point as it is worked.
       const [x0, x1, y, bh] = [w * 0.16, w * 0.84, h * 0.47, h * 0.13];
+      const { heart, width } = heatOf(this.forge());
+      const stop = (at: number) => Math.min(1, Math.max(0, at));
       const heat = ctx.createLinearGradient(x0, 0, x1, 0);
       heat.addColorStop(0, '#7a2a12');
-      heat.addColorStop(0.42, '#e0601e');
-      heat.addColorStop(0.5, '#ffe9a6');
-      heat.addColorStop(0.58, '#e0601e');
+      heat.addColorStop(stop(heart - 0.09 * width), '#e0601e');
+      heat.addColorStop(stop(heart), '#ffe9a6');
+      heat.addColorStop(stop(heart + 0.09 * width), '#e0601e');
       heat.addColorStop(1, '#7a2a12');
       ctx.fillStyle = heat;
-      ctx.fillRect(x0, y, x1 - x0, bh);
+      const taper = (this.forge().grades.length / STRIKES) * bh * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1 - taper * 2, y);
+      ctx.lineTo(x1, y + bh / 2);
+      ctx.lineTo(x1 - taper * 2, y + bh);
+      ctx.lineTo(x0, y + bh);
+      ctx.lineTo(x0, y + taper * 0.3);
+      ctx.fill();
+      // Where the heart is, marked on the anvil's face.
+      ctx.fillStyle = 'rgba(255, 233, 166, 0.55)';
+      ctx.fillRect(x0 + heart * (x1 - x0) - 2, h * 0.62, 4, h * 0.05);
       // The glow sweeping along it, or where the hammer fell.
       const at = this.since < 0 ? this.struckAt : glow;
       const gx = x0 + at * (x1 - x0);

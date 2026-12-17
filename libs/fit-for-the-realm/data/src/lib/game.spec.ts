@@ -1,6 +1,6 @@
 import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
 import { hardDrop, heroPower, seededRng } from '@metrum/fit-for-the-realm-domain';
-import { CannotFightError, CannotLetGoError, CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
+import { CannotBuildError, CannotFightError, CannotLetGoError, CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
 import { migrate } from './migrations.js';
 
 async function setUp(placements = { walk: 3, push: 3, legs: 3 }) {
@@ -98,6 +98,51 @@ describe('GameRepo — reset progress (§11 Settings)', () => {
     const clock = testClock();
     await migrate(db, clock);
     await expect(new GameRepo(db, clock).resetProgress()).rejects.toThrow();
+  });
+});
+
+describe('GameRepo — the village (§3.5)', () => {
+  it('builds each building once, for its gold, and never touches power', async () => {
+    const { db, game } = await setUp();
+    expect(await game.village()).toEqual([]);
+    await db.run('UPDATE hero SET gold = 130 WHERE id = 1');
+    const power = async () => heroPower(0, await game.gear(), (await game.hero())?.conditioning ?? 0);
+    const before = await power();
+
+    await expect(game.build('smithy')).rejects.toThrow(CannotBuildError);
+    expect(await game.build('well')).toMatchObject({ built: { buildingId: 'well' }, gold: 80 });
+    await expect(game.build('well')).rejects.toThrow(CannotBuildError);
+    await expect(game.build('bakery')).rejects.toThrow('costs 120 gold');
+    await db.run('UPDATE hero SET gold = 200 WHERE id = 1');
+    expect((await game.build('bakery')).gold).toBe(80);
+    expect((await game.village()).map((b) => b.buildingId)).toEqual(['well', 'bakery']);
+    expect(await power()).toBe(before);
+    expect((await game.hero())?.gold).toBe(80);
+  });
+});
+
+describe('GameRepo — export and delete all (§11 Settings)', () => {
+  it('exports every table, and delete all leaves an empty game that first run can start again', async () => {
+    const { db, clock, game } = await setUp();
+    clock.tick(86_400);
+    await game.logSession({ localDate: day(2), trackId: 'walk', tier: 'hard', feel: 'right' });
+    await db.run('UPDATE hero SET gold = 60 WHERE id = 1');
+    await game.build('well');
+
+    const dump = await game.exportAll();
+    expect(dump.app).toBe('fit-for-the-realm');
+    expect(Object.keys(dump.tables)).toEqual(['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village']);
+    expect(dump.tables.settings).toEqual([expect.objectContaining({ hero_name: 'Aldric' })]);
+    expect(dump.tables.sessions).toHaveLength(1);
+    expect(dump.tables.village).toEqual([expect.objectContaining({ building_id: 'well' })]);
+    expect(JSON.parse(JSON.stringify(dump))).toEqual(dump);
+
+    await game.deleteAll();
+    expect(await game.settings()).toBeNull();
+    expect(await game.hero()).toBeNull();
+    for (const rows of Object.values((await game.exportAll()).tables)) expect(rows).toEqual([]);
+    await game.firstRun({ heroName: 'Mara', notifyTime: '08:00', placements: { walk: 2 } });
+    expect((await game.settings())?.heroName).toBe('Mara');
   });
 });
 

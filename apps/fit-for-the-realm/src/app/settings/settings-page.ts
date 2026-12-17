@@ -1,12 +1,13 @@
 /**
  * The Settings tab (spec §11): hero name, reminder time (§10), weekly goal (§9.1), redo
- * placement and reset progress. Export and Delete all data arrive in Phase 6. In playtest mode (the Playtest Hub) a
+ * placement, reset progress, export data and delete all data. In playtest mode (the Playtest Hub) a
  * Playtest section moves the calendar forward so the daily loop can be played quickly.
  *
  * Every field saves as soon as it holds a valid value, as in Meal Planner.
  */
 
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import type { ViewWillEnter } from '@ionic/angular';
 import { AlertController } from '@ionic/angular/alert-controller';
 import { ModalController } from '@ionic/angular/modal-controller';
@@ -31,6 +32,7 @@ import { Store } from '../data/store';
 import { Reminders, type ReminderPermission } from '../platform/reminders';
 import { dayOffset, forgetRoadSeen, hubUrl, isPlaytest, resetDayOffset, skipDays, today } from '../platform/playtest';
 import { eventValue } from '../shared/events';
+import { shareTextFile } from '../platform/share-file';
 import { PlacementModal } from './placement-modal';
 
 @Component({
@@ -84,6 +86,12 @@ import { PlacementModal } from './placement-modal';
           <ion-item button (click)="resetProgress()">
             <ion-label color="danger">Reset progress<p>Back to the start: floor 1, no history. Keeps your hero's name, these settings and your placements.</p></ion-label>
           </ion-item>
+          <ion-item button (click)="exportData()">
+            <ion-label>Export data<p>Everything your hero has done, as a JSON file to keep or send.</p></ion-label>
+          </ion-item>
+          <ion-item button (click)="deleteAll()">
+            <ion-label color="danger">Delete all data<p>Everything, your name and settings too. The app starts again from the beginning.</p></ion-label>
+          </ion-item>
           @if (resetDone()) {
             <ion-item lines="none">
               <ion-note class="ion-text-wrap" role="status">Progress reset. Your hero is back at floor 1.</ion-note>
@@ -120,6 +128,7 @@ export class SettingsPage implements ViewWillEnter {
   private readonly modals = inject(ModalController);
   private readonly alerts = inject(AlertController);
   private readonly reminders = inject(Reminders);
+  private readonly router = inject(Router);
 
   protected readonly playtest = isPlaytest();
   protected readonly settings = signal<Settings | null>(null);
@@ -206,6 +215,42 @@ export class SettingsPage implements ViewWillEnter {
       void this.reminders.reschedule();
       this.resetDone.set(true);
       await this.load();
+    } catch (error) {
+      this.failure.set(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** §11: a JSON dump of every table, handed to the share sheet (downloaded in a browser). */
+  protected async exportData(): Promise<void> {
+    try {
+      const dump = await (await this.store.ready()).exportAll();
+      await shareTextFile(`fit-for-the-realm-${today()}.json`, JSON.stringify(dump, null, 2), 'application/json');
+    } catch (error) {
+      // Closing the share sheet without sending rejects; that is not a failure.
+      if (error instanceof Error && /cancel|abort/i.test(error.message + error.name)) return;
+      this.failure.set(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** §11: typed confirmation "DELETE"; then first run again. */
+  protected async deleteAll(): Promise<void> {
+    const alert = await this.alerts.create({
+      header: 'Delete all data?',
+      message: 'Everything goes: your hero, every session, item and building, your name and these settings. This can’t be undone. Type DELETE to confirm.',
+      inputs: [{ name: 'confirm', type: 'text', placeholder: 'DELETE', attributes: { autocapitalize: 'characters' } }],
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        { text: 'Delete', role: 'destructive', handler: (v: { confirm?: string }) => (v.confirm ?? '').trim().toUpperCase() === 'DELETE' },
+      ],
+    });
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+    if (role !== 'destructive') return;
+    try {
+      await (await this.store.ready()).deleteAll();
+      forgetRoadSeen();
+      void this.reminders.reschedule();
+      await this.router.navigateByUrl('/welcome', { replaceUrl: true });
     } catch (error) {
       this.failure.set(error instanceof Error ? error.message : String(error));
     }

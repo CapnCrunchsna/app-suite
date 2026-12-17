@@ -11,9 +11,10 @@
  * Phase 4 adds the week to the same transaction (§5.4 step 4), and the rollover: closing
  * finished weeks, their chests, the goal offer and unlocks (§9).
  * Phase 5 adds the win over a boss (§7.6): the simulation camps before it, the player beats it.
+ * Phase 6 adds the village (§3.5), and Settings' export and delete all data (§11).
  */
 
-import { STARTING_TRACKS, TRACKS, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
+import { BUILDINGS, STARTING_TRACKS, TRACKS, type BuildingId, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
   addDays,
   advance,
@@ -204,6 +205,25 @@ export class CannotLetGoError extends Error {}
 /** The boss is not there to fight: the hero is not camped before it, or lacks the power (§7.6). */
 export class CannotFightError extends Error {}
 
+/** Building refused: it is already built, or the gold doesn't cover it (§3.5). */
+export class CannotBuildError extends Error {}
+
+/** A building of the village, and when it went up (§3.5). */
+export interface Built {
+  readonly buildingId: BuildingId;
+  readonly builtAt: string;
+}
+
+/** Every table that holds the player's game, in the order an export lists them (§11). */
+const GAME_TABLES = ['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village'] as const;
+
+/** Settings → Export data (§11): every table's rows, as stored. */
+export interface Export {
+  readonly app: 'fit-for-the-realm';
+  readonly exportedAt: string;
+  readonly tables: Readonly<Record<(typeof GAME_TABLES)[number], readonly Record<string, unknown>[]>>;
+}
+
 /** A session in a day that already has one (§5.4: one session per local day). */
 export class DayAlreadyLoggedError extends Error {
   constructor(readonly localDate: LocalDate) {
@@ -378,6 +398,49 @@ export class GameRepo {
         STARTING_TRACKS[0],
         now,
       ]);
+    });
+  }
+
+  /**
+   * Delete all data (§11 Settings): every row of the game, settings included, in one
+   * transaction, so the app opens on first run again. The schema stays.
+   */
+  async deleteAll(): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      for (const table of [...GAME_TABLES].reverse()) await tx.run(`DELETE FROM ${table}`);
+    });
+  }
+
+  /** Export data (§11 Settings): a JSON-ready dump of every table. */
+  async exportAll(): Promise<Export> {
+    const tables = {} as Record<(typeof GAME_TABLES)[number], Record<string, unknown>[]>;
+    for (const table of GAME_TABLES) tables[table] = await this.db.all<Record<string, unknown>>(`SELECT * FROM ${table} ORDER BY rowid`);
+    return { app: 'fit-for-the-realm', exportedAt: this.clock.now(), tables };
+  }
+
+  /** The buildings put up so far, oldest first (§3.5). */
+  async village(): Promise<Built[]> {
+    const rows = await this.db.all<{ building_id: string; built_at: string }>('SELECT * FROM village ORDER BY built_at, rowid');
+    return rows.map((r) => ({ buildingId: r.building_id as BuildingId, builtAt: r.built_at }));
+  }
+
+  /**
+   * Builds one of the village's buildings (§3.5) for its gold, once. Runs the simulation up to
+   * now first, so the gold walked in so far counts. Cosmetic: nothing here touches power.
+   */
+  async build(buildingId: BuildingId): Promise<{ readonly built: Built; readonly gold: number }> {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const building = BUILDINGS.find((b) => b.id === buildingId);
+      if (!building) throw new CannotBuildError(`There is no building called ${buildingId}`);
+      await simulate(tx, this.clock, now);
+      const [already] = await tx.all<{ n: number }>('SELECT COUNT(*) AS n FROM village WHERE building_id = ?', [buildingId]);
+      if (already.n > 0) throw new CannotBuildError(`The ${building.name} is already built`);
+      const [hero] = await tx.all<{ gold: number }>('SELECT gold FROM hero WHERE id = 1');
+      if (!hero || hero.gold < building.cost) throw new CannotBuildError(`The ${building.name} costs ${building.cost} gold`);
+      await tx.run('UPDATE hero SET gold = gold - ? WHERE id = 1', [building.cost]);
+      await tx.run('INSERT INTO village (building_id, built_at) VALUES (?, ?)', [buildingId, now]);
+      return { built: { buildingId, builtAt: now }, gold: hero.gold - building.cost };
     });
   }
 

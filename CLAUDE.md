@@ -26,9 +26,10 @@ inside it.
   `docs/fit-for-the-realm-spec.md` — normative, phases strict, §14 prohibitions are hard
   rules. Open choices go in the app's `DECISIONS.md`. **Phases 0–5 built** (the daily loop;
   the hero; gear; weeks and the daily reminder; then boss duels the player fights); Phase 4 still
-  waits on the reminder firing on a real device, and Phase 6 (village and polish) is next.
+  waits on the reminder firing on a real device. Phase 6 (village and polish) is under way: the
+  village, export and delete all are built.
   Playtests: its web build on the Playtest Hub, opened with `?playtest=1` for the day-skip
-  controls, practice duels with any boss and the arena and forge sketches (`scripts/playtest-hub/build.mjs fit-for-the-realm`); the reminder is native only.
+  controls, practice duels with any boss and the forge and caravan sketches (`scripts/playtest-hub/build.mjs fit-for-the-realm`); the reminder is native only.
 - **Shared SQLite** — `libs/shared/sqlite` (the `SqlDb` port, `runMigrations`, and a
   better-sqlite3 `SqlDb` at `@metrum/shared-sqlite/testing`) and
   `libs/shared/sqlite-capacitor` (the Capacitor adapter). Used by Meal Planner and Fit for

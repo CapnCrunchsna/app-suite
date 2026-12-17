@@ -3,8 +3,8 @@
  * and the way into its duel (§7.6), or the hint when camped short of it (§7.5), the road as one
  * scene per zone with a rematch at each beaten boss, power with its breakdown, the
  * conditioning bar and its state (§7.2), stats per track, what tokens and gold are for, the
- * equipment slots with equip, temper and let go (§8.2–8.4), and the journal. Opening the tab
- * runs the simulation up to now (§7.3).
+ * equipment slots with equip, temper and let go (§8.2–8.4), and the journal. Its Village side
+ * (Phase 6) builds the village with gold (§3.5). Opening the tab runs the simulation up to now (§7.3).
  */
 
 import { DecimalPipe } from '@angular/common';
@@ -22,8 +22,11 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { AlertController } from '@ionic/angular/alert-controller';
 import { IonButton } from '@ionic/angular/ion-button';
-import { LEGEND_TITLE, ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type Slot, type Zone } from '@metrum/fit-for-the-realm-content';
-import type { GameRepo, Hero, Item } from '@metrum/fit-for-the-realm-data';
+import { IonLabel } from '@ionic/angular/ion-label';
+import { IonSegment } from '@ionic/angular/ion-segment';
+import { IonSegmentButton } from '@ionic/angular/ion-segment-button';
+import { LEGEND_TITLE, ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type BuildingId, type Slot, type Zone } from '@metrum/fit-for-the-realm-content';
+import type { Built, GameRepo, Hero, Item } from '@metrum/fit-for-the-realm-data';
 import {
   basePower,
   bossHint,
@@ -48,6 +51,7 @@ import { HeroCanvas } from './hero-canvas';
 import { NextGoalBar } from './next-goal';
 import { fellOn, lookAt, lookOf, nextGoal, type NextGoal } from './road';
 import type { Look } from './scene';
+import { VillageView } from '../village/village-view';
 
 type RoadMark = 'cleared' | 'current' | 'frontier' | 'locked' | 'reached';
 
@@ -92,6 +96,8 @@ interface View {
   /** The road in floors: ten a zone, the boss on every tenth. */
   readonly floor: number;
   readonly journal: readonly { readonly id: string; readonly when: string; readonly text: string }[];
+  readonly look: Look;
+  readonly village: readonly Built[];
 }
 
 @Component({
@@ -112,6 +118,10 @@ interface View {
     IonCardSubtitle,
     IonCardContent,
     IonButton,
+    IonSegment,
+    IonSegmentButton,
+    IonLabel,
+    VillageView,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -131,6 +141,22 @@ interface View {
           }
         </header>
 
+        <ion-segment class="side" [value]="side()" (ionChange)="pickSide($event)">
+          <ion-segment-button value="hero"><ion-label>Hero</ion-label></ion-segment-button>
+          <ion-segment-button value="village"><ion-label>Village</ion-label></ion-segment-button>
+        </ion-segment>
+
+        @if (side() === 'village') {
+          <ffr-village
+            [built]="v.village"
+            [gold]="v.hero.gold"
+            [perHour]="v.zone.goldPerHour"
+            [look]="v.look"
+            [busy]="busy()"
+            [error]="gearError()"
+            (build)="build($event)"
+          />
+        } @else {
         <ffr-battle-canvas [fighter]="v.fighter" [covered]="fighting()" />
         <p class="where">
           <strong>Floor {{ v.floor }}</strong> · {{ v.zone.name }}
@@ -290,6 +316,7 @@ interface View {
             </ul>
           </ion-card-content>
         </ion-card>
+        }
       } @else {
         <div class="empty-state" aria-busy="true"><ion-spinner /></div>
       }
@@ -299,6 +326,7 @@ interface View {
     .who h1 { margin: 0; font-size: 1.6rem; }
     .who .title { margin: 2px 0 0; color: var(--ion-color-primary); font-weight: 700; }
     .who { margin-bottom: 12px; }
+    .side { margin-bottom: 12px; }
     .where { margin: 8px 4px 4px; color: var(--ion-color-medium); }
     .where strong { color: var(--ion-text-color); }
     ion-card { margin: 12px 0; }
@@ -375,6 +403,7 @@ export class HeroPage implements ViewWillEnter {
   protected readonly openSlot = signal<Slot | null>(null);
   protected readonly busy = signal(false);
   protected readonly gearError = signal<string | null>(null);
+  protected readonly side = signal<'hero' | 'village'>('hero');
 
   ionViewWillEnter(): void {
     void this.load();
@@ -391,6 +420,23 @@ export class HeroPage implements ViewWillEnter {
       this.fighting.set(false);
     }
     await this.load();
+  }
+
+  protected pickSide(event: Event): void {
+    const value = (event as CustomEvent<{ value?: unknown }>).detail.value;
+    this.side.set(value === 'village' ? 'village' : 'hero');
+    this.gearError.set(null);
+    const zone = this.view()?.hero.zone;
+    if (value !== 'village' && zone) {
+      // The road strip is drawn afresh, so bring the hero's scene back to the middle.
+      this.shownZone = 0;
+      this.centreRoad(zone);
+    }
+  }
+
+  /** §3.5: gold builds the village. Refusals (not enough gold) show under the list. */
+  protected build(id: BuildingId): Promise<void> {
+    return this.gearAction((game) => game.build(id));
   }
 
   protected toggle(slot: Slot): void {
@@ -453,7 +499,7 @@ export class HeroPage implements ViewWillEnter {
       // §7.3: the Hero tab opening is one of the points the simulation runs.
       await this.store.catchUp();
       const game = await this.store.ready();
-      const [settings, hero, tracks, gear, journal, items, found, falls] = await Promise.all([
+      const [settings, hero, tracks, gear, journal, items, found, falls, village] = await Promise.all([
         game.settings(),
         game.hero(),
         game.tracks(),
@@ -462,6 +508,7 @@ export class HeroPage implements ViewWillEnter {
         game.items(),
         game.journalOf(['item']),
         game.journalOf(['boss_cleared']),
+        game.village(),
       ]);
       if (!settings || !hero) {
         this.view.set(null);
@@ -508,6 +555,8 @@ export class HeroPage implements ViewWillEnter {
         waitingFor:
           hero.zone <= hero.bossesCleared && hero.zone < ZONES.length && hero.position >= zone.length ? ZONES[hero.zone] : null,
         journal: journal.map((j) => ({ id: j.id, when: journalWhen(j.at), text: journalText(j) })),
+        look,
+        village,
       });
       this.failure.set(null);
       this.centreRoad(hero.zone);

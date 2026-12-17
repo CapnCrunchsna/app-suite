@@ -3,7 +3,7 @@
  * cues, zones, item names, village buildings. Pure data, no logic, no imports.
  *
  * Phase 1 authors §3.1–3.2: the five tracks, their ladders and the how-to cues. Phase 2
- * adds the zones (§3.3), Phase 3 the item names (§3.4). The village arrives with Phase 6.
+ * adds the zones (§3.3), Phase 3 the item names (§3.4), Phase 6 the village (§3.5).
  */
 
 export type TrackId = 'walk' | 'push' | 'legs' | 'mobility' | 'core';
@@ -232,5 +232,57 @@ export const SLOT_NAMES: Readonly<Record<Slot, string>> = {
   shield: 'Shield',
 };
 
+/** §3.5: the village's buildings, in the order they cost. */
+export type BuildingId = 'well' | 'bakery' | 'smithy' | 'chapel' | 'tavern' | 'watchtower';
+
+export interface Building {
+  readonly id: BuildingId;
+  readonly name: string;
+  /** Gold, spent once. */
+  readonly cost: number;
+  /** The two-sentence story card it adds. */
+  readonly story: string;
+}
+
+/** §3.5, cheapest first. Cosmetic: a building never touches power (§14.4). */
+export const BUILDINGS: readonly Building[] = [
+  {
+    id: 'well',
+    name: 'Well',
+    cost: 50,
+    story: 'The first thing a village needs is water close at hand. Folk come to draw it in the morning and stay to talk about your hero.',
+  },
+  {
+    id: 'bakery',
+    name: 'Bakery',
+    cost: 120,
+    story: 'Bread goes in before dawn and comes out as the road grows light. The baker keeps a loaf aside for whoever comes home from the road.',
+  },
+  {
+    id: 'smithy',
+    name: 'Smithy',
+    cost: 250,
+    story: 'A forge for mending what the road breaks. The smith asks after every dent in your gear and wants the story behind each one.',
+  },
+  {
+    id: 'chapel',
+    name: 'Chapel',
+    cost: 400,
+    story: 'A quiet room, and a bell that rings at dusk. Travellers light one candle for the road ahead and one for the road behind.',
+  },
+  {
+    id: 'tavern',
+    name: 'Tavern',
+    cost: 600,
+    story: 'A long table, a low fire, and a song about your hero. It grows a verse with every boss, and everyone knows the chorus.',
+  },
+  {
+    id: 'watchtower',
+    name: 'Watchtower',
+    cost: 900,
+    story: 'From the top you can see the whole road, from Hearthfield to the smoke over the far hills. A lamp burns there every night so your hero can find the way home.',
+  },
+];
+
 /** The spec phase this lib's data is complete through. */
-export const CONTENT_PHASE = 3;
+export const CONTENT_PHASE = 6;

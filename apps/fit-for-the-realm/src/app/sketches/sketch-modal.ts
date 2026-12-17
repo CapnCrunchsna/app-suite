@@ -1,6 +1,7 @@
 /**
- * The mini-game sketches (round 6 playtest), from Today in playtest mode only: the arena and the
- * forge, for the second mini-game beside the duel. Not in the spec's v1 (§16); nothing is saved.
+ * The mini-game sketches, from Today in playtest mode only: the forge (round 6) and the caravan
+ * (round 7), for the second mini-game beside the duel. The arena was tried in round 6 and dropped.
+ * Not in the spec's v1 (§16); nothing is saved.
  */
 
 import { ChangeDetectionStrategy, Component, inject, input, signal, type InputSignal } from '@angular/core';
@@ -12,14 +13,14 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { BARE, type Look } from '../hero/scene';
-import { ArenaGame } from './arena-game';
+import { CaravanGame } from './caravan-game';
 import { ForgeGame } from './forge-game';
 
-type Pick = 'arena' | 'forge';
+type Pick = 'caravan' | 'forge';
 
 @Component({
   selector: 'ffr-sketch-modal',
-  imports: [IonHeader, IonToolbar, IonTitle, IonButtons, IonButton, IonContent, ArenaGame, ForgeGame],
+  imports: [IonHeader, IonToolbar, IonTitle, IonButtons, IonButton, IonContent, CaravanGame, ForgeGame],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ion-header>
@@ -30,14 +31,14 @@ type Pick = 'arena' | 'forge';
     </ion-header>
     <ion-content class="ion-padding">
       <div class="pick" role="tablist">
-        <button type="button" role="tab" [attr.aria-selected]="pick() === 'arena'" [class.on]="pick() === 'arena'" (click)="pick.set('arena')">The arena</button>
+        <button type="button" role="tab" [attr.aria-selected]="pick() === 'caravan'" [class.on]="pick() === 'caravan'" (click)="pick.set('caravan')">The caravan</button>
         <button type="button" role="tab" [attr.aria-selected]="pick() === 'forge'" [class.on]="pick() === 'forge'" (click)="pick.set('forge')">The forge</button>
       </div>
-      @if (pick() === 'arena') {
-        <p class="how">Foes come at your hero in waves. <strong>Tap a foe</strong> once it crosses the dashed line to strike it; a swing out of reach leaves you open for a moment. Golden ones take two blows. A foe that gets through costs a heart.</p>
-        <ffr-arena-game [zone]="zone()" [look]="look()" />
+      @if (pick() === 'caravan') {
+        <p class="how">Your cart rolls along the road with three guards. Raiders come from ahead and behind; the road's edge glows red, and the horn says how many, a moment before they show. <strong>Tap the road</strong> to send your nearest free guard there. A guard holds one raider at a time, so a group needs more than one. A raider that reaches the cart takes a crate.</p>
+        <ffr-caravan-game [zone]="zone()" [look]="look()" />
       } @else {
-        <p class="how">A glow sweeps along the hot metal. <strong>Strike</strong> while it is over the bright middle. Five strikes, each faster than the last.</p>
+        <p class="how">A glow sweeps along the hot metal. <strong>Strike</strong> while it is over the heart, the brightest part. Each heat is different: the heart moves, narrows, and some heats surge through the middle. Five strikes, each faster than the last.</p>
         <ffr-forge-game />
       }
       <p class="quiet">Sketches to try, not finished games. In the full game being active would open them, and they would pay gold or a look for your gear, never power.</p>
@@ -55,7 +56,7 @@ export class SketchModal {
   private readonly modals = inject(ModalController);
   readonly zone = input(1);
   readonly look: InputSignal<Look> = input<Look>(BARE);
-  protected readonly pick = signal<Pick>('arena');
+  protected readonly pick = signal<Pick>('caravan');
 
   protected close(): void {
     void this.modals.dismiss();

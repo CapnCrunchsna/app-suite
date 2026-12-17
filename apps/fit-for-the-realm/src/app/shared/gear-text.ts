@@ -18,7 +18,7 @@ export const RARITY_NAMES: Readonly<Record<Rarity, string>> = { common: 'Common'
 
 /** What each currency is for, said wherever it is earned or shown. */
 export const TOKEN_USE = 'Earned by every task. Spend them on the Hero tab, under Equipment, to make your gear stronger.';
-export const GOLD_USE = 'Found on the road and in week chests. It builds your hero’s village, starting with a Well for 50. Building opens in a later version.';
+export const GOLD_USE = 'Found on the road and in week chests. It builds your hero’s village: see the Village side of the Hero tab.';
 
 /** "6", or "6 + 2" with tempers. */
 export function powerText(item: { readonly power: number; readonly tempers: number }): string {

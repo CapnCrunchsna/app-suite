@@ -182,8 +182,9 @@ Rarity prefix: common → none, rare → "Fine ", epic → "Heroic ".
 ### 3.5 Village buildings (Phase 6)
 
 Well 50 · Bakery 120 · Smithy 250 · Chapel 400 · Tavern 600 · Watchtower 900 (gold). Each is
-built once and adds a sprite to the village and a two-sentence story card (text authored in
-Phase 6). Buildings are cosmetic and never affect power.
+built once, in any order, from the Village side of the Hero tab (§11), and adds a sprite to the
+village and a two-sentence story card (the text is in `content`). Building runs the simulation up
+to now first, so the gold walked in so far counts. Buildings are cosmetic and never affect power.
 
 ## 4. Database schema (SQLite DDL — normative)
 
@@ -635,7 +636,11 @@ zone not reached yet is in shadow; power with its breakdown (base, gear ×, cond
 the conditioning bar and its state (§7.2); stats per track (L and stat name); equipment slots,
 one per placed track, each tappable to see the owned items for that slot, equip, temper
 (§8.3) and let go (§8.4); what effort tokens and gold are for; the hero's floor (§3.3); the boss
-hint (§7.5) when camped short of the power; the journal. A **Village** segment appears in Phase 6.
+hint (§7.5) when camped short of the power; the journal. A **Hero | Village** switch at the top
+opens the **Village** side (§3.5): the village picture, with a villager beside each building and
+the hero on the green; the hero's gold and the zone's gold an hour; then each building with its
+cost and a Build button, or how much more gold it needs and about how long the road takes to find
+it, and once built, the date and its story card.
 
 **Progress** — per track: today's Easy/Medium/Hard, the ladder with the current level
 marked, and the **progress mirror**: one sentence comparing the current offers with the
@@ -652,7 +657,7 @@ hero starts again on floor 1); export data (share a JSON dump of all tables); de
 `?playtest=1`, which adds a Playtest section (the game date, skip one day, skip 10 days, back
 to the real date) that moves the app's clock by whole days so the daily loop can be played
 in minutes, and a bar on Today: skip a day, skip a week, a practice duel with any boss at
-`max(power, B)`, and the mini-game sketches (§16), all of which save nothing. The installed app never shows any of it.
+`max(power, B)`, and the mini-game sketches (the forge and the caravan, §16), all of which save nothing. The installed app never shows any of it.
 
 **Empty states** — every list names the action that fills it (for example, the journal before
 any session: "Log your first task and your hero sets out").
@@ -711,6 +716,8 @@ boss on the reward screen; the fights along the road (§12). Added after the rou
 **Phase 6 — Village and polish.** Village §3.5; export and delete-all; empty states; the
 promotion celebration; the PWA build on the Playtest Hub for a phone playtest. ✓ when: a full
 loop (place → log Hard → promotion → drop → hero advances → boss beaten) works on a device.
+Under way: the village, export and delete all are built (2026-12-17, after the round 7 playtest
+chose the village next); the empty states, the promotion celebration and the device check remain.
 
 ## 14. Hard prohibitions
 
@@ -817,10 +824,12 @@ and 80% of the time, right 90% over 85%, and right 85% beats the Dragon over 75%
   Hard. Not designed yet; §5.4's one session a day and §6's window are what it must fit.
 - **A second mini-game** (from the round 5 playtest, which asked for at least two in the finished
   game): the duel (§7.6) is the first. This one would be opened by activity, such as the week's
-  active days. A delve under the road was sketched and found dull. Two more are sketched in
-  playtest mode (round 6): **the arena**, waves of the road's foes to tap down within reach, and
-  **the forge**, five timed strikes making a finish (a look) for an item. Guarding a caravan is
-  kept for later. Whatever is chosen must fit
+  active days. A delve under the road was sketched and found dull, and so was **the arena**
+  (round 6: waves of foes to tap down; round 7 rated it 2/5, "not fun as it is"). Two are sketched
+  in playtest mode: **the forge** (4/5), five timed strikes making a finish (a look) for an item,
+  each heat varied since round 7 (the heart moves and narrows, and some heats surge); and **guarding
+  the caravan** (round 7), three guards placed along the road against raiders from ahead and
+  behind, warned of by a horn. Whatever is chosen must fit
   §14.4 (it pays gold and curios, never power, tokens or items), §14.7 (it never notifies), and
   stay optional.
 - **A design pass** (from the round 5 playtest): better art and activity on the road (round 6:

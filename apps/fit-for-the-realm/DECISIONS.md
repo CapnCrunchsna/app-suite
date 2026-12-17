@@ -530,3 +530,47 @@ frame by frame.
 
 Next ask: `2026-12-17-fit-for-the-realm-harder-duels` (the duel now, what the road still lacks, the arena
 against the forge, and what gets built next).
+
+### After the round 7 playtest (2026-12-17): the village
+
+The playtest (feedback ask `2026-12-17-fit-for-the-realm-harder-duels`) rated the duel 5/5, with
+the first boss, the late bosses and the time all "about right", the feints good, and "in a good
+spot for now"; it had felt it might lose, though it always won. The road's questions went
+unanswered; the daily pull held at 4/5. The arena got 2/5 ("not fun as it is"), the forge 4/5
+("needs some slight variation so it isn't all the same"), and the caravan was asked for. The
+village comes next. Decisions:
+
+- **The duel stays as it is.** Nothing about it changes this round.
+- **The village is built** (§3.5, Phase 6): the six buildings with their story cards in `content`,
+  `GameRepo.village()` and `build()`, and a Hero | Village switch on the Hero tab. Building runs
+  the simulation first, as equipping does, so gold walked in counts. Any order: the costs already
+  make the Well first and the Watchtower last, and a forced order would only stop a player saving
+  up for the one they want.
+- **No journal entry for a building.** The journal's `kind` CHECK has no such kind, and widening it
+  means rebuilding the table in a migration; the village table's `built_at` already records it,
+  and the story card is the moment. Revisit if the journal should tell it.
+- **The village picture** is placeholder art like the road's (§12): two rows of plots, each
+  building drawn in shapes, and a villager beside each one so the green fills as the village grows.
+  Each building says how much more gold it needs and about how long the road takes to find it,
+  from the zone's gold an hour, so gold has a visible use at last.
+- **Export data and Delete all data** (§11) are in Settings. Export hands a JSON dump of every
+  table to the share sheet (Meal Planner's helper; a download in the browser), so
+  `@capacitor/filesystem` and `@capacitor/share` join the app's own package.json. Delete all
+  clears every table in one transaction and opens first run again.
+- **The arena is dropped**, as the playtest asked. **The forge varies** each heat after the first: the
+  heart moves, narrows by 8% a strike, and about half the heats surge (slow at the ends, quick
+  through the middle, which the HUD names). The first heat stays plain to learn on.
+- **The caravan is sketched.** Three guards start at the cart; raiders come from ahead and behind,
+  a horn (and a red edge) warns which way and how many three seconds before; a tap sends the
+  nearest free guard; a guard holds one raider at a time, so a group needs guards in depth. A
+  first version caught raiders again after they had slipped past a guard, which made standing
+  still win every crate; fixed. Simulated over 400 trips each: no taps brings home 2.75 crates of
+  6, one guard sent toward the horn 3.85, a player who splits the guards by side and staggers them
+  5.3 (all six in 53% of trips). Spreading the starting guards made standing still worth 4.2, so
+  they start at the cart and placing them is the first choice.
+
+Verified on the web build at 375×812 in playtest mode: the Village side, all five cheaper buildings
+built with gold from skipped weeks, their story cards, and gold refusing what it can't cover; Export
+data (all nine tables, the village rows included); Delete all data refusing a wrong word, then
+clearing everything and opening first run; the forge's varied heats; and the caravan drawn before
+the first tap, warning, holding and ending.
