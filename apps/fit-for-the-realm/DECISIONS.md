@@ -579,3 +579,30 @@ Next ask: `2026-12-17-fit-for-the-realm-the-village` (the village and what it sh
 caravan against the forge for the second mini-game, and what gets built next). Its last box still
 calls the road answer missing; it was not: finds, moments and variety on the road wait for the
 design pass.
+
+### After the round 8 playtest (2026-12-19): revisit the design
+
+The playtest (feedback ask `2026-12-17-fit-for-the-realm-the-village`) gave the village 2/5 ("a
+sink for gold, but it is meaningless"), the caravan 3/5 (too easy), the forge 5/5, and the daily
+pull 3/5, down from 4. It chose the forge as the second mini-game, asked for ten mini-game
+concepts, and put the design pass next, with a note that the overall design needs revisiting: the
+RPG should be what drives the exercise, and rewards walled off from progress feel worthless.
+
+- **Nothing in the game's rules is changed this round.** The note questions spec §14.4 itself, the
+  rule that kept every non-exercise reward from counting, so changing the rules before the player
+  picks a direction would be guessing. Instead `docs/fit-for-the-realm-design-revisit.md` (a
+  registered artifact) diagnoses why nothing pulls (one number, no choices, rewards walled off,
+  nothing waiting), proposes restating §14.4 as "nothing raises power without exercise behind it",
+  and offers six proposals (stats that bosses demand, choosing today's training, a village whose
+  buildings act on exercise, quests, rewards that count, road events) and ten mini-game concepts.
+- **The design pass waits** on that choice: art for rules that are about to change would be made
+  twice. The next ask says so and asks for the order.
+- **The forge's late strikes are eased:** the heart narrows 5% a strike (was 8%) and the glow
+  quickens 15% a strike (was 25%), so the fifth strike is about 1.75 times as hard as the first,
+  not 2.9.
+- **The caravan stays a sketch** for now; the next ask asks whether to drop it.
+
+Verified: the app's lint, typecheck and tests (the forge's widths and speed).
+
+Next ask: `2026-12-19-fit-for-the-realm-design-revisit` (the restated rule, which proposals and in
+what order, which mini-game concepts to sketch, the forge's late strikes).

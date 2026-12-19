@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fit for the Realm — Design Revisit: Rewards That Count — MetrumDigital</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%20role='img'%20aria-label='MetrumDigital'%3E%20%3Cdefs%3E%20%3ClinearGradient%20id='mdg'%20x1='0'%20y1='0'%20x2='32'%20y2='32'%20gradientUnits='userSpaceOnUse'%3E%20%3Cstop%20offset='0'%20stop-color='%230ea5e9'/%3E%20%3Cstop%20offset='.55'%20stop-color='%2314b8a6'/%3E%20%3Cstop%20offset='1'%20stop-color='%2322c55e'/%3E%20%3C/linearGradient%3E%20%3C/defs%3E%20%3Crect%20x='1'%20y='1'%20width='30'%20height='30'%20rx='8'%20fill='%230d9488'/%3E%20%3Cg%20fill='%235eead4'%3E%20%3Crect%20x='1'%20y='8.5'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='1'%20y='14.7'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='1'%20y='20.9'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='27'%20y='8.5'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='27'%20y='14.7'%20width='4'%20height='2.6'/%3E%20%3Crect%20x='27'%20y='20.9'%20width='4'%20height='2.6'/%3E%20%3C/g%3E%20%3Crect%20x='5'%20y='5'%20width='22'%20height='22'%20rx='3'%20fill='url(%23mdg)'/%3E%20%3Cpath%20d='M9%2022V10.5l7%206.5%207-6.5V22'%20fill='none'%20stroke='%23ffffff'%20stroke-width='2.4'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%20%3C/svg%3E">
+
+<!-- Restore saved theme before paint to avoid flash. Default is dark. -->
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem('md-theme');
+      if (t) document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {}
+  })();
+</script>
+
+<style>
+  :root{
+    --bg:#0a1517; --surface:#0f2124; --surface-2:#143034; --border:#1f4a47;
+    --text:#dcefeb; --text-dim:#7ea8a1; --accent:#2dd4bf; --accent-2:#34d399;
+    --code-bg:#0f2124; --shadow:0 1px 3px rgba(0,0,0,.5);
+    --radius:10px; --maxw:880px;
+  }
+  html[data-theme="light"]{
+    --bg:#ffffff; --surface:#f0faf8; --surface-2:#e0f3ef; --border:#bfe3dc;
+    --text:#0b2a27; --text-dim:#48706a; --accent:#0d9488; --accent-2:#059669;
+    --code-bg:#f0faf8; --shadow:0 1px 3px rgba(140,149,159,.3);
+  }
+  html[data-theme="dark"]{color-scheme:dark}
+  html[data-theme="light"]{color-scheme:light}
+
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    transition:background .2s ease,color .2s ease;
+  }
+
+  .topbar{
+    position:sticky; top:0; z-index:10;
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+    padding:12px 20px; background:var(--surface); border-bottom:1px solid var(--border);
+    box-shadow:var(--shadow);
+  }
+  .topbar a{color:var(--accent); text-decoration:none; font-weight:600}
+  .topbar a:hover{text-decoration:underline}
+  .home{white-space:nowrap; display:inline-flex; align-items:center; gap:8px}
+  .brand-mark{width:22px; height:22px; flex:none}
+  .related{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:14px}
+  .related .label{color:var(--text-dim); font-weight:400}
+  .related a{font-weight:500; padding:3px 10px; border:1px solid var(--border);
+    border-radius:999px; background:var(--surface-2)}
+  .spacer{flex:1}
+  .toggle{
+    cursor:pointer; border:1px solid var(--border); background:var(--surface-2);
+    color:var(--text); border-radius:999px; padding:6px 14px; font-size:14px; font-weight:600;
+  }
+  .toggle:hover{border-color:var(--accent)}
+
+  main{max-width:var(--maxw); margin:0 auto; padding:40px 24px 80px}
+  h1{font-size:2rem; line-height:1.2; margin:0 0 6px}
+  h2{margin-top:2em; padding-bottom:.3em; border-bottom:1px solid var(--border)}
+  .meta{color:var(--text-dim); font-size:14px; margin:0 0 32px}
+  .meta .tag{display:inline-block; padding:2px 10px; border-radius:999px;
+    background:var(--surface-2); border:1px solid var(--border); margin-right:8px; font-weight:600}
+  a{color:var(--accent)}
+  code{background:var(--code-bg); border:1px solid var(--border); border-radius:6px;
+    padding:.15em .4em; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.9em}
+  pre{background:var(--code-bg); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; overflow:auto}
+  pre code{background:none; border:none; padding:0}
+  blockquote{margin:1em 0; padding:.5em 1em; border-left:4px solid var(--accent);
+    background:var(--surface); border-radius:0 var(--radius) var(--radius) 0; color:var(--text-dim)}
+  table{border-collapse:collapse; width:100%; margin:1em 0}
+  th,td{border:1px solid var(--border); padding:8px 12px; text-align:left}
+  th{background:var(--surface-2)}
+  hr{border:none; border-top:1px solid var(--border); margin:2em 0}
+  footer{max-width:var(--maxw); margin:0 auto; padding:24px; color:var(--text-dim);
+    font-size:14px; border-top:1px solid var(--border)}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="home" href="../../dashboard.html">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <defs>
+        <linearGradient id="mdLogoT" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#0ea5e9"/><stop offset=".55" stop-color="#14b8a6"/><stop offset="1" stop-color="#22c55e"/>
+        </linearGradient>
+      </defs>
+      <rect x="1" y="1" width="30" height="30" rx="8" fill="#0d9488"/>
+      <g fill="#5eead4"><rect x="1" y="8.5" width="4" height="2.6"/><rect x="1" y="14.7" width="4" height="2.6"/><rect x="1" y="20.9" width="4" height="2.6"/><rect x="27" y="8.5" width="4" height="2.6"/><rect x="27" y="14.7" width="4" height="2.6"/><rect x="27" y="20.9" width="4" height="2.6"/></g>
+      <rect x="5" y="5" width="22" height="22" rx="3" fill="url(#mdLogoT)"/>
+      <path d="M9 22V10.5l7 6.5 7-6.5V22" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>← Dashboard</span>
+  </a>
+  <nav class="related">
+    <span class="label">Related:</span>
+    <a href="../../artifacts/plans/fit-for-the-realm-concept.html">Fit for the Realm — Concept</a>
+  </nav>
+  <span class="spacer"></span>
+  <button id="themeToggle" class="toggle" onclick="toggleTheme()">☀ Light</button>
+</header>
+
+<main>
+<h1>Fit for the Realm — Design Revisit: Rewards That Count</h1>
+<p class="meta"><span class="tag">plans</span> 2026-12-19</p>
+<p>The round 8 playtest (2026-12-19) asked to revisit the overall design. The game has to make<br>
+the player want to exercise, and the RPG is supposed to be what drives that: *I need to get further<br>
+on this quest, so I need to get stronger.* As built, it is a one-dimensional auto battler, with<br>
+nothing pulling the player back in, and its rewards outside exercise are walled off from progress,<br>
+so they feel worthless. This document says why, restates the rule that caused it, and proposes<br>
+changes for the player to choose from, plus ten mini-game concepts. Nothing here is built. The next<br>
+feedback ask picks, and the spec (<code>fit-for-the-realm-spec.md</code>) changes only once it has.</p>
+<h2 id="s1">1. What the playtest said</h2>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>Question</th><th>Round 8 answer</th></tr>
+<tr><td>The village</td><td>2/5. "Charming, but too bare." Story cards: "read them, didn't care. It wasn't a real reward."</td></tr>
+<tr><td>What the village needs</td><td>Upgrades and a festival, "but also a purpose. Right now it is a sink for gold, but it is meaningless."</td></tr>
+<tr><td>The caravan</td><td>3/5, too easy, "a bit simplistic"</td></tr>
+<tr><td>The forge</td><td>5/5, chosen as the second mini-game; "a bit too hard in the later hits"</td></tr>
+<tr><td>Mini-games</td><td>"I don't think we have enough mini games yet": asked for ten concepts</td></tr>
+<tr><td>Next to build</td><td>The design pass</td></tr>
+<tr><td>Daily pull</td><td>3/5, down from 4/5</td></tr>
+</table></div>
+<h2 id="s2">2. Why nothing pulls</h2>
+<ol><li><strong>One number.</strong> Five tracks, five stats and five gear slots all sum into one power figure, and every boss checks only that figure. Which exercise the player does makes no difference to the quest.</li><li><strong>No choices.</strong> The app picks the track (rotation, spec <a href="#s5">§5.2</a>), the hero walks by themself, and gear equips itself. The player's only decision in a day is the tier.</li><li><strong>Rewards walled off.</strong> Spec §14.4 ("nothing raises power except exercise") was written so play could never replace exercise. As worded, it also stops anything the player earns <em>by</em> exercising, in another form, from mattering: a beaten boss, week-chest gold, the village, the mini-games. The only reward that counts is the one the app hands out automatically.</li><li><strong>Nothing waiting.</strong> Opening the app after a day away shows a hero who walked further. Nothing is half-done, and nothing asks for the player.</li></ol>
+<h2 id="s3">3. The rule, restated</h2>
+<p>Today: <strong>"Nothing raises power except exercise."</strong> Proposed: <strong>"Nothing raises power without exercise behind it."</strong></p>
+<p>Exercise stays the engine. Base power still comes only from ladder levels, and conditioning still drains. Everything else becomes the gearbox: a reward may multiply, direct or unlock what exercise earned, and a reward that counts is opened only by sessions.</p>
+<p>Every proposal below must pass one test: <strong>a player who stops exercising cannot move forward by playing.</strong> Multipliers act on a base that has stopped growing, mini-games and quests need sessions to open, and conditioning drains as before. Still no purchases, energy timers, loot boxes or paid boosts, and still no streaks or guilt copy.</p>
+<h2 id="s4">4. Proposals</h2>
+<p>Each can be chosen on its own; the letters are the ones the feedback ask uses.</p>
+<h3>A. Stats that matter (recommended)</h3>
+<ul><li><strong>Every boss demands one or two stats</strong> besides total power, for example the Hill Troll needs Strength (Push), the Bracken Wolf Stamina (Walking), the Bog Hag Agility (Mobility). The boss hint becomes "The Hill Troll needs Strength 40: about two Push promotions away."</li><li><strong>In the duel, stats do the work gear slots do now:</strong> Strength sets strike damage, Endurance the hearts, Stamina the time to answer, Agility how early a feint shows, Guard how many blows are blocked.</li><li><strong>Why:</strong> "I need to get stronger" becomes specific: "I need stronger legs for the troll." That is the quest's pull, aimed at a real exercise.</li><li><strong>Changes:</strong> spec §7.1, §7.5 and §7.6, the bosses in <code>content</code>, and the duel's tests.</li></ul>
+<h3>B. Choose today's training (pairs with A)</h3>
+<ul><li>Today still offers the rotation's track, plus <strong>Train something else</strong>: any unlocked track. Still one session a day. Today marks the track the next boss demands.</li><li><strong>Why:</strong> it gives the player the decision that matters, and it is an exercise decision.</li><li><strong>Risk:</strong> a player skips the tracks they dislike. The ease-off rules (<a href="#s6">§6</a>) keep each level honest, and the week chest could pay more for a balanced week.</li></ul>
+<h3>C. A village that does something (recommended)</h3>
+<p>Each building has an effect that acts only on exercise, and can be <strong>upgraded</strong> three times:</p>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>Building</th><th>Effect, at levels 1 / 2 / 3</th></tr>
+<tr><td>Well</td><td>Conditioning starts to drain 1 / 2 / 3 days later</td></tr>
+<tr><td>Bakery</td><td>Each session gives 10 / 20 / 30% more conditioning</td></tr>
+<tr><td>Smithy</td><td>Tempering costs 1 / 2 / 3 tokens less; opens the forge</td></tr>
+<tr><td>Chapel</td><td>1 / 2 / 3 extra hearts in duels</td></tr>
+<tr><td>Tavern</td><td>The quest board (D); more quests a week at each level</td></tr>
+<tr><td>Watchtower</td><td>Scouts the next boss: its demands, then its tells, then its feints</td></tr>
+</table></div>
+<ul><li><strong>A festival</strong> follows each boss beaten: the village celebrates, the picture goes in the journal, and gold follows.</li><li><strong>Why:</strong> gold now buys things that make each session go further, never a session itself.</li><li><strong>Changes:</strong> spec <a href="#s3">§3.5</a>, §7 and §8; prices rebalanced against gold an hour.</li></ul>
+<h3>D. Quests</h3>
+<ul><li>The Tavern's board offers two or three <strong>quests</strong> a week, each a fitness goal with a story, for example "The miller's bridge: three Hard Legs days this week". The reward counts: tokens, a guaranteed rare item, or a shortcut that makes a zone shorter.</li><li><strong>Why:</strong> something half-done is always waiting, and finishing it means exercising.</li><li><strong>Rule:</strong> a quest that runs out leaves the board quietly. Nothing says it was missed (§14.6).</li></ul>
+<h3>E. Rewards that count</h3>
+<ul><li><strong>Boss trophies:</strong> winning a duel the first time gives a trophy for a sixth slot, the relic, with its own effect (the Boar's Tusk: one more heart). Rematches still pay nothing.</li><li><strong>The forge</strong>, the chosen mini-game, is opened by the week's active days. A Masterwork gives one item a free temper (+1), at most once a week.</li><li><strong>The week chest</strong> offers a choice of three rewards instead of a fixed grant.</li></ul>
+<h3>F. Something waiting</h3>
+<ul><li><strong>Road events while away:</strong> a traveller with news, a found map, a rival who passed through. One for each day the player exercised, read on return. Cheap to write, and a reason to open the app.</li></ul>
+<h2 id="s5">5. Recommended order</h2>
+<ol><li><strong>A and B:</strong> stats with demands, and choosing the training. This is the core pull.</li><li><strong>C and E:</strong> a village that does something, and rewards that count, the forge among them.</li><li><strong>D:</strong> quests.</li><li><strong>Then the design pass:</strong> art made for rules that are about to change would be made twice.</li></ol>
+<p>Once the order is picked, these change spec <a href="#s5">§5.2</a>, §7, §8, §14.4 and §16 in a v2 edit, phase by phase as before.</p>
+<h2 id="s6">6. Ten mini-game ideas</h2>
+<p>Concepts only, none built. Each would be opened by being active (the week's active days), take under two minutes with one thumb, and pay something that counts under <a href="#s3">§3</a>. The forge is already chosen, and the arena, the delve and the caravan were tried.</p>
+<div style="overflow-x:auto;margin:1em 0"><table>
+<tr><th>#</th><th>Idea</th><th>What you do</th><th>What it could pay</th><th>The risk</th></tr>
+<tr><td>1</td><td>Archery at the butts</td><td>Hold to draw, release; the wind drifts the arrow and flags show it. Three arrows.</td><td>Extra time in the next duel</td><td>Timing again, close to the forge</td></tr>
+<tr><td>2</td><td>Picking the chest lock</td><td>Turn the pick; each pin gives at an unseen spot, felt as a buzz and heard as a click.</td><td>A better week-chest choice</td><td>Hidden spots can feel random</td></tr>
+<tr><td>3</td><td>Fishing the fen</td><td>Cast, wait for the bite, then reel, keeping the line's tension inside a band as the fish runs.</td><td>Food: a little conditioning</td><td>Waiting is dull</td></tr>
+<tr><td>4</td><td>Tavern bones</td><td>Roll five dice, keep some, roll again twice; push your luck against a rival's score.</td><td>Gold</td><td>A gambling feel; never tokens</td></tr>
+<tr><td>5</td><td>Tracking the beast</td><td>A grid of ground; each look says how many signs lie near; find the lair in few looks.</td><td>The next boss's demand or tells</td><td>A puzzle, slower to play</td></tr>
+<tr><td>6</td><td>Brewing</td><td>Add herbs in turn, each shifting the colour; reach the recipe's colour in few steps.</td><td>A potion: one more heart in a duel</td><td>The colour logic must be clear</td></tr>
+<tr><td>7</td><td>River crossing</td><td>Stones rise and sink in a rhythm; hop when the next one is up.</td><td>A shortcut: the zone is shorter for a day</td><td>Rhythm only</td></tr>
+<tr><td>8</td><td>Sparring in the yard</td><td>The trainer shows a sequence of strikes and guards; repeat it, one longer each round.</td><td>A new move for duels</td><td>Memory games can be dry</td></tr>
+<tr><td>9</td><td>The map table</td><td>Fog over a map of hexes; a few steps to reveal; find the hidden pass and avoid ambushes.</td><td>A shortcut or a cache of gold</td><td>Needs map content</td></tr>
+<tr><td>10</td><td>Ringing the bells</td><td>The village rings for a festival: tap the bells in time as the tune quickens.</td><td>Festival gold, a look for the village</td><td>Rhythm, close to 7</td></tr>
+</table></div>
+</main>
+
+<footer>
+  Generated by Claude Code · <a href="../../dashboard.html">Back to dashboard</a>
+</footer>
+
+<script>
+  function toggleTheme(){
+    var next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('md-theme', next); } catch (e) {}
+    syncToggleLabel();
+  }
+  function syncToggleLabel(){
+    var theme = document.documentElement.getAttribute('data-theme') || 'dark';
+    var btn = document.getElementById('themeToggle');
+    if (btn) btn.textContent = theme === 'light' ? '🌙 Dark' : '☀ Light';
+  }
+  syncToggleLabel();
+</script>
+</body>
+</html>

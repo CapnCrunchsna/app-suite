@@ -72,14 +72,14 @@ describe('sketch: the forge', () => {
   it('sweeps back and forth, faster with each strike', () => {
     const f = startForge(() => 0);
     expect([glowAt(f, 0), glowAt(f, 625), glowAt(f, 1250), glowAt(f, 1875)].map((x) => +x.toFixed(2))).toEqual([0, 0.5, 1, 0.5]);
-    expect(strikeForge(f, 0.5).speed).toBe(1);
+    expect(strikeForge(f, 0.5).speed).toBeCloseTo(0.92, 9);
   });
 
   it('varies each heat after the first: a new heart, narrower, and some surge', () => {
     const heats = planHeats(() => 0.1);
     expect(heats[0]).toEqual({ heart: 0.5, width: 1, surge: false });
     expect(heats.slice(1).map((h) => [h.heart, h.surge])).toEqual(Array(STRIKES - 1).fill([0.3, true]));
-    expect(heats.map((h) => h.width)).toEqual([1, 0.92, 0.84, 0.76, 0.68]);
+    expect(heats.map((h) => h.width)).toEqual([1, 0.95, 0.9, 0.85, 0.8]);
     // A surging glow is slow at the ends and quick through the middle.
     const surging = { heats: [{ heart: 0.3, width: 1, surge: true }], grades: [], speed: 1 };
     expect(glowAt(surging, 250)).toBeCloseTo(0.146, 3);

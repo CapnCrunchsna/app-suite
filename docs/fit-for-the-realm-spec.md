@@ -829,9 +829,13 @@ and 80% of the time, right 90% over 85%, and right 85% beats the Dragon over 75%
   in playtest mode: **the forge** (4/5), five timed strikes making a finish (a look) for an item,
   each heat varied since round 7 (the heart moves and narrows, and some heats surge); and **guarding
   the caravan** (round 7), three guards placed along the road against raiders from ahead and
-  behind, warned of by a horn. Whatever is chosen must fit
+  behind, warned of by a horn. Round 8 chose **the forge** (5/5) and found the caravan too easy
+  (3/5); the forge's late strikes were eased. Whatever is chosen must fit
   §14.4 (it pays gold and curios, never power, tokens or items), §14.7 (it never notifies), and
   stay optional.
+- **A design revisit** (round 8: "a basically one dimensional auto battler isn't going to cut it"):
+  rewards that count toward the quest, under a restated §14.4. Proposals and ten mini-game concepts
+  are in `fit-for-the-realm-design-revisit.md`; nothing is decided until the playtest picks.
 - **A design pass** (from the round 5 playtest): better art and activity on the road (round 6:
   "a little something is missing"), a week chest
   worth opening, and a clearer way to let items go and see what comes back.

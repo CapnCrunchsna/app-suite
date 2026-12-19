@@ -26,11 +26,14 @@ export interface Forge {
 export const STRIKES = 5;
 const POINTS: Readonly<Record<Grade, number>> = { perfect: 3, good: 2, fair: 1, miss: 0 };
 
-/** The five heats: the first plain and centred, then a new heart each time, narrowing, about half of them surging. */
+/**
+ * The five heats: the first plain and centred, then a new heart each time, narrowing 5% a strike,
+ * about half of them surging. Round 8 found the late strikes too hard at 8% and a 25% quicker glow.
+ */
 export function planHeats(rng: () => number): Heat[] {
   const heats: Heat[] = [{ heart: 0.5, width: 1, surge: false }];
   for (let i = 1; i < STRIKES; i++) {
-    heats.push({ heart: 0.25 + 0.5 * rng(), width: Math.round(100 - 8 * i) / 100, surge: rng() < 0.5 });
+    heats.push({ heart: 0.25 + 0.5 * rng(), width: Math.round(100 - 5 * i) / 100, surge: rng() < 0.5 });
   }
   return heats;
 }
@@ -54,7 +57,7 @@ export function gradeOf(at: number, heat: Heat = { heart: 0.5, width: 1, surge: 
 
 export function strikeForge(f: Forge, at: number): Forge {
   if (f.grades.length >= STRIKES) return f;
-  return { ...f, grades: [...f.grades, gradeOf(at, heatOf(f))], speed: f.speed * 1.25 };
+  return { ...f, grades: [...f.grades, gradeOf(at, heatOf(f))], speed: f.speed * 1.15 };
 }
 
 export const forgeScore = (f: Forge): number => f.grades.reduce((sum, g) => sum + POINTS[g], 0);
