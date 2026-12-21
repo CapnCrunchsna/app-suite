@@ -16,6 +16,9 @@ import {
   bossHint,
   canFace,
   comebackDue,
+  demandStatus,
+  demandTargets,
+  demandsMet,
   conditioningState,
   defeatBoss,
   duelHearts,
@@ -584,6 +587,35 @@ describe('T12 — the duel', () => {
       expect(new Set(seen.slice(i - 2, i + 1)).size).toBeGreaterThan(1);
       expect(seen.slice(i - 3, i + 1)).toContain('open');
     }
+  });
+});
+
+describe('T13 — what a boss demands (§7.7)', () => {
+  const placed = (entries: [TrackId, number][]) => new Map(entries);
+
+  it('asks one level above where each demanded track stands on entering the zone', () => {
+    expect(demandTargets(1, placed([['walk', 3], ['push', 5], ['legs', 2]]))).toEqual([{ trackId: 'legs', target: 3 }]);
+    expect(demandTargets(10, placed([['walk', 9], ['push', 8], ['legs', 8], ['mobility', 5]]))).toEqual([
+      { trackId: 'walk', target: 10 },
+      { trackId: 'push', target: 9 },
+      { trackId: 'legs', target: 9 },
+    ]);
+  });
+
+  it('asks nothing of a track not placed yet, and no more than its ceiling', () => {
+    expect(demandTargets(4, placed([['walk', 4], ['push', 4], ['legs', 4]]))).toEqual([]);
+    expect(demandTargets(8, placed([['walk', 12], ['mobility', 5]]))).toEqual([
+      { trackId: 'walk', target: 12 },
+      { trackId: 'mobility', target: 5 },
+    ]);
+  });
+
+  it('is met once every target is reached, and canFace needs it as well as power', () => {
+    const status = demandStatus([{ trackId: 'legs', target: 4 }], placed([['legs', 3]]));
+    expect(status).toEqual([{ trackId: 'legs', target: 4, stat: 'Endurance', level: 3, met: false }]);
+    expect([demandsMet(status), canFace(1, 60, status), canFace(1, 60)]).toEqual([false, false, true]);
+    const met = demandStatus([{ trackId: 'legs', target: 4 }], placed([['legs', 5]]));
+    expect([demandsMet(met), canFace(1, 55, met), canFace(1, 54, met)]).toEqual([true, true, false]);
   });
 });
 

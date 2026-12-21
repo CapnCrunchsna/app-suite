@@ -1,5 +1,5 @@
 import { ITEM_NAMES, ZONES, type Slot } from '@metrum/fit-for-the-realm-content';
-import type { Hero, JournalEntry } from '@metrum/fit-for-the-realm-data';
+import type { Demand, Hero, JournalEntry } from '@metrum/fit-for-the-realm-data';
 import { fellOn, lookAt, nextGoal } from './road';
 import { bandOf } from './scene';
 
@@ -34,6 +34,15 @@ describe('nextGoal', () => {
     expect(nextGoal(hero({}), 60, 2)).toMatchObject({ ready: false, note: 'Gets there in about 3 days. Strong enough to face it.' });
     expect(nextGoal(hero({ position: 10000, bossBlockedK: 1 }), 54, 2)?.ready).toBe(false);
     expect(nextGoal(hero({ position: 10000, bossBlockedK: 1 }), 55, 2)).toMatchObject({ ready: true, note: 'You are strong enough. It waits for you.' });
+  });
+
+  it('waits on what the boss demands as well as power (§7.7)', () => {
+    const legs = (level: number): Demand => ({ trackId: 'legs', stat: 'Endurance', target: 4, level, met: level >= 4, hardDays: level >= 4 ? null : 2 });
+    const camped = hero({ position: 10000, bossBlockedK: 1 });
+    expect(nextGoal(camped, 60, 2, [legs(3)])).toMatchObject({ ready: false, note: 'Camped at the gate. It demands more Endurance.', needs: [legs(3)] });
+    expect(nextGoal(camped, 50, 2, [legs(3)])?.note).toBe('Camped at the gate, 5 power short. It demands more Endurance.');
+    expect(nextGoal(hero({}), 60, 2, [legs(3)])?.note).toBe('Gets there in about 3 days. Strong enough to face it. It demands more Endurance.');
+    expect(nextGoal(camped, 60, 2, [legs(4)])).toMatchObject({ ready: true, note: 'You are strong enough. It waits for you.' });
   });
 
   it('is null once the Dragon has fallen', () => {

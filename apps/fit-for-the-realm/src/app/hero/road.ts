@@ -5,7 +5,7 @@
  */
 
 import { ZONES, type Slot } from '@metrum/fit-for-the-realm-content';
-import type { Hero, Item, JournalEntry } from '@metrum/fit-for-the-realm-data';
+import type { Demand, Hero, Item, JournalEntry } from '@metrum/fit-for-the-realm-data';
 import { canFace, travelSpeed } from '@metrum/fit-for-the-realm-domain';
 import { BARE, bandOf, type Look } from './scene';
 
@@ -18,15 +18,19 @@ export interface NextGoal {
   /** 0–100. */
   readonly pct: number;
   readonly note: string;
-  /** The hero is camped before the boss with the power to face it: it waits for the player (§7.6). */
+  /** The hero is camped before the boss with the power to face it and its demands met: it waits for the player (§7.6). */
   readonly ready: boolean;
+  /** What the boss demands besides power (§7.7), met or not. */
+  readonly needs: readonly Demand[];
 }
 
 /** The next unbeaten boss, or null once the Dragon has fallen. */
-export function nextGoal(hero: Hero, power: number, walkLevel: number): NextGoal | null {
+export function nextGoal(hero: Hero, power: number, walkLevel: number, demands: readonly Demand[] = []): NextGoal | null {
   const zone = ZONES[hero.bossesCleared];
   if (!zone) return null;
   const strong = canFace(zone.k, power);
+  const unmet = demands.filter((d) => !d.met).map((d) => d.stat);
+  const wants = unmet.length ? ` It demands more ${unmet.join(' and ')}.` : '';
   return {
     boss: zone.boss,
     floor: zone.k * 10,
@@ -34,12 +38,16 @@ export function nextGoal(hero: Hero, power: number, walkLevel: number): NextGoal
     bossPower: zone.bossPower,
     pct: Math.min(100, (100 * power) / zone.bossPower),
     note: goalNote(),
-    ready: strong && hero.bossBlockedK === zone.k,
+    ready: strong && !unmet.length && hero.bossBlockedK === zone.k,
+    needs: demands,
   };
 
   function goalNote(): string {
-    if (hero.bossBlockedK === zone.k) return strong ? 'You are strong enough. It waits for you.' : `Camped at the gate, ${zone.bossPower - power} power short.`;
-    const ready = strong ? 'Strong enough to face it.' : `${zone.bossPower - power} more power to face it.`;
+    if (hero.bossBlockedK === zone.k) {
+      if (!strong) return `Camped at the gate, ${zone.bossPower - power} power short.${wants}`;
+      return unmet.length ? `Camped at the gate.${wants}` : 'You are strong enough. It waits for you.';
+    }
+    const ready = (strong ? 'Strong enough to face it.' : `${zone.bossPower - power} more power to face it.`) + wants;
     if (hero.zone !== zone.k) return ready;
     const days = Math.ceil((zone.length - hero.position) / travelSpeed(walkLevel, false) / 24);
     return `Gets there in about ${days} ${days === 1 ? 'day' : 'days'}. ${ready}`;

@@ -499,7 +499,7 @@ export class HeroPage implements ViewWillEnter {
       // §7.3: the Hero tab opening is one of the points the simulation runs.
       await this.store.catchUp();
       const game = await this.store.ready();
-      const [settings, hero, tracks, gear, journal, items, found, falls, village] = await Promise.all([
+      const [settings, hero, tracks, gear, journal, items, found, falls, village, demands] = await Promise.all([
         game.settings(),
         game.hero(),
         game.tracks(),
@@ -509,6 +509,7 @@ export class HeroPage implements ViewWillEnter {
         game.journalOf(['item']),
         game.journalOf(['boss_cleared']),
         game.village(),
+        game.demands(),
       ]);
       if (!settings || !hero) {
         this.view.set(null);
@@ -529,7 +530,7 @@ export class HeroPage implements ViewWillEnter {
         zone,
         camped,
         fighter: { zone: hero.zone, progress: hero.position / zone.length, power: power.power, look, atBoss: camped },
-        goal: nextGoal(hero, power.power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1),
+        goal: nextGoal(hero, power.power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1, demands),
         power,
         conditioningPct: (100 * hero.conditioning) / CONDITIONING_MAX,
         conditioningText: stateText(hero.conditioning, hero.lastSessionAt, appClock.now()),

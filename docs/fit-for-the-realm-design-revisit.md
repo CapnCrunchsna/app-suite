@@ -5,8 +5,9 @@ the player want to exercise, and the RPG is supposed to be what drives that: *I 
 on this quest, so I need to get stronger.* As built, it is a one-dimensional auto battler, with
 nothing pulling the player back in, and its rewards outside exercise are walled off from progress,
 so they feel worthless. This document says why, restates the rule that caused it, and proposes
-changes for the player to choose from, plus ten mini-game concepts. Nothing here is built. The next
-feedback ask picks, and the spec (`fit-for-the-realm-spec.md`) changes only once it has.
+changes for the player to choose from, plus ten mini-game concepts. The round 9 playtest
+(2026-12-20) made its picks; section 7 says what they were, what research into idle RPGs found,
+and what was built.
 
 ## 1. What the playtest said
 
@@ -139,3 +140,36 @@ chosen, and the arena, the delve and the caravan were tried.
 | 8 | Sparring in the yard | The trainer shows a sequence of strikes and guards; repeat it, one longer each round. | A new move for duels | Memory games can be dry |
 | 9 | The map table | Fog over a map of hexes; a few steps to reveal; find the hidden pass and avoid ambushes. | A shortcut or a cache of gold | Needs map content |
 | 10 | Ringing the bells | The village rings for a festival: tap the bells in time as the tune quickens. | Festival gold, a look for the village | Rhythm, close to 7 |
+
+## 7. What round 9 picked, and what was built
+
+The round 9 playtest (2026-12-20) took the restated rule, "nothing raises power without exercise
+behind it" (now spec §14.4); wanted all five of A to E, **A and B first**; asked for the caravan
+reworked now; and picked six ideas to sketch: archery, brewing, the river, sparring, the map and the
+bells. Its note: "remember the driver needs to be strong. There are lots of idle RPGs that are very
+successful, do some research to find characteristics of the pull."
+
+### What pulls players into idle RPGs
+
+| Finding | Source | What it means here |
+|---|---|---|
+| Idle and clicker players are driven most by **completion and power**, least by excitement. | Quantic Foundry's motivation data, in gamedeveloper.com's "The surprising profile of idle/clicker gamers" | A list of things to finish and a number that keeps rising. Boss demands are that list, tied to exercise. |
+| A **core loop alone has a finite draw**; the long tail comes from a meta loop that re-frames progress (prestige, new game plus). | Machinations, "Idle games and how to design them"; Anthony Pecorella, GDC Europe 2016, "Quest for Progress" | After the Dragon, a second journey with something carried over is worth designing, later. |
+| **Pacing of rewards** and where the first prestige falls are the main retention levers. | onirealms.com, "How to design an idle game" | Keep a reward due within the next few sessions, always. |
+| **Something waiting at every return:** AFK Arena's chest fills while away, caps at 12 hours, sits on the main screen; bounties are short jobs to send out. | gamedeveloper.com, "Flexible time session design in AFK Arena" | Quests (D) and a village that acts on exercise (C) are this game's version; road events (F) too. |
+| **Fitness gamification fades** unless it adapts to the person; habit and reward keep people going; too much gamification causes stress. | JMIR Serious Games 2020 (e19968); Frontiers in Psychology 2023 (1286463); PMC10807424 | Demands are set relative to the player's own levels, not fixed numbers; the game still never guilts or streaks (§14.6). |
+
+### Built in round 10
+
+- **A, stats that matter:** each boss demands one to three stats (spec §7.7), set when the hero
+  reaches the zone as one level above the track's level then, so they are fair to any placement.
+  A steady player meets them on the way; one who trained a single track is about four Hard days
+  short of each other demand. The duel itself is unchanged.
+- **B, choosing today's training:** Today offers "Train Legs today for Endurance" while a demand
+  is unmet, and a task on a demanded track says the boss demands it.
+- **The caravan, reworked:** bigger raids from both sides, and archers who stop out of reach and
+  shoot crates until a guard goes out to them.
+- **Sketches:** archery, brewing and sparring. The river, the map and the bells come next.
+
+Next, in the order picked: C and E (a village that does something, rewards that count), then D
+(quests), then the design pass.

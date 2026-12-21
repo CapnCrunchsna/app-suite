@@ -7,7 +7,7 @@
  * the time, the tell for what it really does. The round is played on the real intent, so an
  * answer given before the switch is an answer to the wrong thing.
  *
- * Exercise decides how hard it is: power opens the duel at all (§7.5), power to spare adds
+ * Exercise decides how hard it is: power and the boss's demands open the duel at all (§7.5, §7.7), power to spare adds
  * hearts, and each equipped slot gives its perk. Winning opens the road and nothing else.
  */
 
@@ -62,8 +62,9 @@ const BASE_HEARTS = 3;
 const SPARE_HEARTS = 3;
 const INTENTS: readonly BossIntent[] = ['heavy', 'quick', 'open'];
 
-/** Whether the hero can face boss `zone` now: power ≥ B (§7.5). */
-export const canFace = (zone: number, power: number): boolean => power >= ZONES[zone - 1].bossPower;
+/** Whether the hero can face boss `zone` now: power ≥ B (§7.5), and every stat it demands met (§7.7). */
+export const canFace = (zone: number, power: number, demands: readonly { readonly met: boolean }[] = []): boolean =>
+  power >= ZONES[zone - 1].bossPower && demands.every((d) => d.met);
 
 export const duelHearts = (zone: number, kit: DuelKit): number => {
   const b = ZONES[zone - 1].bossPower;

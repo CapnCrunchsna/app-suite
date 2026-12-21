@@ -33,7 +33,7 @@ while writing the spec, and win over the concept:
 | A weekday plan with planned rest days | A **rotation** that advances only when you complete the track due next (§5.2) | A missed day never skips a track, and there's no plan to edit. Rest is any day you don't log; the 3-day drain grace covers it. |
 | Comeback after 10 days without *that track* | Comeback after 10 days without *any* session (§6.4) | With a rotation, an active player can go 10+ days between sessions on one track. |
 | A level never drops below its starting rung | A level never drops below rung 1 | A placement that was too optimistic has to be correctable. |
-| Separate combat roles per stat | **One power number** (§7.1); stats are shown on the hero sheet but don't have separate combat effects yet | Keeps the simulation small and testable. Separate roles are future (§16). |
+| Separate combat roles per stat | **One power number** (§7.1), and since the round 9 playtest each boss also **demands stats** (§7.7); stats have no separate combat effects in the duel yet | Keeps the simulation small and testable while making which exercise you do matter. Duel roles are future (§16). |
 | Gear sets | Future (§16) | Not needed to prove the loop. |
 
 ## 1. Product summary
@@ -161,6 +161,11 @@ floor `(k − 1) × 10 + min(9, ⌊10 × position / length⌋) + 1`. Floors are 
 the simulation (§7) and its tests still work in zones and milli-leagues. (Chosen at the
 Phase 2 follow-up playtest.)
 
+Each boss also **demands stats** (§7.7), by track: Hearthfield legs; Brackenwood walk; Greystone
+Hills push; Fenmire Marsh mobility; the Sunken Road core; Ruins of Calder push and core; Ironpeak
+Pass legs and push; the Frostspine walk and mobility; Ashen Reach mobility and core; the Dragon's
+Lair walk, push and legs. They are authored in `content` with the zone (`Zone.demands`).
+
 Each zone also has **two lesser foes**, which the hero fights along the road (§12), and each boss
 **two sets of three tells** for its duel (§7.6): one line each for a heavy blow, a quick one and
 an opening. Both are authored in `content`; the foes are presentation only.
@@ -247,7 +252,15 @@ CREATE TABLE hero (                          -- exactly one row, id = 1
   boss_blocked_k   INTEGER,                         -- set while camped at an unbeaten boss
   gold             INTEGER NOT NULL DEFAULT 0,
   tokens           INTEGER NOT NULL DEFAULT 0,
-  sim_at           TEXT NOT NULL                    -- UTC; the simulation has run up to here
+  sim_at           TEXT NOT NULL,                   -- UTC; the simulation has run up to here
+  demands_for      INTEGER NOT NULL DEFAULT 0       -- the boss whose demands are set (§7.7); migration 3
+);
+
+CREATE TABLE boss_demands (                  -- §7.7; migration 3
+  zone      INTEGER NOT NULL,                       -- the boss's zone k
+  track_id  TEXT NOT NULL,
+  target    INTEGER NOT NULL,                       -- the level the boss demands
+  PRIMARY KEY (zone, track_id)
 );
 
 CREATE TABLE items (                         -- removed only by the player (§8.4)
@@ -463,8 +476,8 @@ While camped at boss `k` with `power < B[k]`, the Hero tab shows the boss name, 
 **The player fights every boss** (decided at the round 5 playtest: "gives you a sense of
 importance, and really feel the progress"). Round 6 found it too easy and too slow ("once you
 figure it out it is pretty simple"), so a heavy blow that lands costs two hearts, the time is
-shorter, and a raging boss feints. Camped at boss `k` with `power ≥ B[k]`, the hero is
-**ready**, and the duel opens from Today, the reward screen or the Hero tab. Exercise decides
+shorter, and a raging boss feints. Camped at boss `k` with `power ≥ B[k]` and every demand met
+(§7.7), the hero is **ready**, and the duel opens from Today, the reward screen or the Hero tab. Exercise decides
 whether it opens and how forgiving it is; reading the boss decides it.
 
 Each round the boss shows a tell for one of three **intents**, and the player answers before the
@@ -501,6 +514,34 @@ writes `boss_cleared` (already seen), and when `k < 10` moves to `zone + 1` at `
 `frontier_zone` and `zone_entered` as in §7.4. It gives nothing else: no items, tokens, gold or
 power (§14.4). **Losing or leaving costs nothing**, and the player can fight again at once. A beaten
 boss can be fought again from the Hero tab at `max(power, B)`, for nothing. No duel is stored.
+
+### 7.7 What a boss demands
+
+Added after the round 9 playtest, which restated §14.4 and asked first for **stats that matter**
+and **choosing today's training**. Power alone let any exercise carry the hero; now each boss
+also demands one to three stats (§3.3), each as a level on its track.
+
+- **Targets are relative and set once.** When the hero first reaches zone `k` (`frontier_zone ≥ k`)
+  with `bosses_cleared = k − 1`, each demanded track that is placed gets `target = min(L + 1,
+  ceiling)`, `L` its level then; a demanded track not yet placed is left out. The targets are
+  stored in `boss_demands` and `hero.demands_for = k`, and never move after. This runs at the end
+  of first run, reset progress, each simulation catch-up and each boss win, so an existing save
+  gets its current boss's demands at its next catch-up. Relative targets keep placement fair: a
+  strong placement isn't let off, a weak one isn't walled.
+- **Calibration.** A steady player (Hard, five days a week, the rotation) keeps walk, push and legs
+  within a level of each other and reaches each boss with every demand met or a few days short; one
+  focused on a single track is about four Hard days short of each other demand.
+- **Met** when the track's level is at least the target (a level eased off below it unmeets it).
+  The hero is ready (§7.6) only with power and every demand met; winning with one unmet is refused
+  ("Boss N still demands Endurance 3").
+- **Shown** wherever the next boss is (Today, the Hero tab): one row per demand, "Endurance · Legs
+  level", the level against the target, ✓ when met, else "About N Hard Legs days to get there" (the
+  promotion outlook for its next level, §11). The goal line adds "It demands more Endurance."
+- **Training for it** (choosing today's training): while today's task is still open and a demand is
+  unmet on another available track, Today offers **"Train Legs today for Endurance"**, which is
+  §5.2's swap to that track (today only; the rotation stays where it was). A task on a track with
+  an unmet demand says "<Boss> demands this. Hard counts most."
+- The duel itself is unchanged: stats decide whether it opens, not how it plays.
 
 ## 8. Rewards (exact)
 
@@ -609,8 +650,10 @@ legs (§5.3).
 
 **Today** — at the top, the hero fighting along the road (§12) with their floor and the **next boss**: its
 name and floor, the hero's power against its power as a bar, and about how many days' walk is
-left; tapping it opens the Hero tab. When the boss is ready (§7.6), a **Fight** button sits under
-it. Then today's track name and the three tier cards (§5.1),
+left; tapping it opens the Hero tab. Under it, what the boss **demands** (§7.7), and while one is
+unmet and today's task is open, **"Train <track> today for <stat>"**. When the boss is ready (§7.6),
+a **Fight** button sits under it. Then today's track name (with "<Boss> demands this" when it
+works toward an unmet demand) and the three tier cards (§5.1),
 the selected one with its cue (and, for mobility, the six stretches); the **promotion outlook** on the Hard card ("about N more to level up": the Hard
 sessions rated *About right* that would fire §6.2 rule 2, with the window sliding; absent at
 the ceiling); "Do something else today" (§5.2); "Log yesterday" when it applies (§5.5);
@@ -657,7 +700,7 @@ hero starts again on floor 1); export data (share a JSON dump of all tables); de
 `?playtest=1`, which adds a Playtest section (the game date, skip one day, skip 10 days, back
 to the real date) that moves the app's clock by whole days so the daily loop can be played
 in minutes, and a bar on Today: skip a day, skip a week, a practice duel with any boss at
-`max(power, B)`, and the mini-game sketches (the forge and the caravan, §16), all of which save nothing. The installed app never shows any of it.
+`max(power, B)`, and the mini-game sketches (the caravan, the forge, archery, brewing and sparring, §16), all of which save nothing. The installed app never shows any of it.
 
 **Empty states** — every list names the action that fills it (for example, the journal before
 any session: "Log your first task and your hero sets out").
@@ -726,8 +769,12 @@ chose the village next); the empty states, the promotion celebration and the dev
    reporting that leaves the device.
 3. **No health-data integrations or sensors** (Health Connect, HealthKit, step counters,
    GPS). Entry is manual.
-4. **Nothing raises power except exercise.** No in-app purchases, no energy timers, loot
-   boxes or paid boosts. Gold never buys power or tokens; idle play never drops items.
+4. **Nothing raises power without exercise behind it.** No in-app purchases, no energy timers,
+   loot boxes or paid boosts. Gold never buys power or tokens; idle play never drops items.
+   (Restated at the round 9 playtest from "nothing raises power except exercise". The test: a
+   reward that adds power must be earned by logged exercise, as items and tempering are, never by
+   time, gold alone or play. A mini-game may change how a reward looks or when it comes, not how
+   much power exists.)
 5. **Never take earned things away.** Items, cleared bosses, journal and history are
    permanent. Only conditioning drains; only §6 changes levels. The one exception is the
    player's own choice: letting a spare item go (§8.4), behind a confirm, and Reset progress and
@@ -806,6 +853,10 @@ after): always right always wins; right one time in three wins under 10% at ever
 of the time wins more often at 1.3 × B than at B. Right 75% of the time beats boss 1 between 45%
 and 80% of the time, right 90% over 85%, and right 85% beats the Dragon over 75%.
 
+**T13 — What a boss demands.** Hearthfield demands legs: legs placed at L 3 → target 4; at the
+ceiling → the ceiling; unplaced → no demand. Status at L 3 against 4 is unmet, at 4 met. Boss 1 at
+power 55 can face it only with every demand met.
+
 ## 16. Explicitly future (do not build, but do not preclude)
 
 - **Equipment setting.** The user lists what they own (dumbbells, a pull-up bar, a resistance
@@ -815,7 +866,8 @@ and 80% of the time, right 90% over 85%, and right 85% beats the Dragon over 75%
   missing equipment are skipped when building offers.
 - Health Connect / HealthKit step import for the walk track.
 - iOS.
-- Separate combat roles per stat (Stamina speed is the only one in v1).
+- Separate combat roles per stat in the duel (Stamina speed and the boss demands, §7.7, are the
+  only roles in v1).
 - Gear sets and set bonuses; regions beyond the Dragon's Lair (decided 2026-12-13: the
   road stops at the Dragon).
 - Multiple sessions per day; a planned-rest-day calendar.
@@ -830,12 +882,20 @@ and 80% of the time, right 90% over 85%, and right 85% beats the Dragon over 75%
   each heat varied since round 7 (the heart moves and narrows, and some heats surge); and **guarding
   the caravan** (round 7), three guards placed along the road against raiders from ahead and
   behind, warned of by a horn. Round 8 chose **the forge** (5/5) and found the caravan too easy
-  (3/5); the forge's late strikes were eased. Whatever is chosen must fit
+  (3/5); the forge's late strikes were eased. Round 9 asked for the caravan reworked: raids come
+  sooner and bigger, and **archers** stop out of reach and shoot a crate every 4 s (three arrows)
+  until a guard goes out to them. Round 9 also picked six of ten concepts to sketch; three are in
+  playtest mode: **archery** (draw, aim against the wind, loose; three arrows), **brewing** (match a
+  recipe's colour from four herbs in as few as the brewer would) and **sparring** (repeat the
+  trainer's growing sequence of strike, guard and dodge). The river, the map and the bells come
+  next. Whatever is chosen must fit
   §14.4 (it pays gold and curios, never power, tokens or items), §14.7 (it never notifies), and
   stay optional.
 - **A design revisit** (round 8: "a basically one dimensional auto battler isn't going to cut it"):
   rewards that count toward the quest, under a restated §14.4. Proposals and ten mini-game concepts
-  are in `fit-for-the-realm-design-revisit.md`; nothing is decided until the playtest picks.
+  are in `fit-for-the-realm-design-revisit.md`. Round 9 wanted all five proposals and built first
+  **stats that matter** and **choosing today's training** (§7.7). Still future: a village that does
+  something, quests, and rewards that count.
 - **A design pass** (from the round 5 playtest): better art and activity on the road (round 6:
   "a little something is missing"), a week chest
   worth opening, and a clearer way to let items go and see what comes back.

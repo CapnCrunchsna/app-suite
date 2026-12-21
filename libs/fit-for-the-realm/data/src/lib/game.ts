@@ -14,7 +14,7 @@
  * Phase 6 adds the village (§3.5), and Settings' export and delete all data (§11).
  */
 
-import { BUILDINGS, STARTING_TRACKS, TRACKS, type BuildingId, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
+import { BUILDINGS, STARTING_TRACKS, TRACKS, ZONES, type BuildingId, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
   addDays,
   advance,
@@ -34,12 +34,15 @@ import {
   basePower,
   canFace,
   clampLevel,
+  type DemandStatus,
   comebackDue,
   defeatBoss,
   dueTrack,
   effectivePower,
   evaluateScaling,
   gainConditioning,
+  demandStatus,
+  demandTargets,
   hardDaysToPromote,
   hardDrop,
   headAfterSession,
@@ -116,6 +119,11 @@ export interface FirstRun {
 }
 
 /** The `hero` row (§4). */
+/** One stat the next boss demands (§7.7), with the Hard days still needed for its next level. */
+export interface Demand extends DemandStatus {
+  readonly hardDays: number | null;
+}
+
 export interface Hero extends HeroState {
   readonly tokens: number;
 }
@@ -215,7 +223,7 @@ export interface Built {
 }
 
 /** Every table that holds the player's game, in the order an export lists them (§11). */
-const GAME_TABLES = ['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village'] as const;
+const GAME_TABLES = ['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village', 'boss_demands'] as const;
 
 /** Settings → Export data (§11): every table's rows, as stored. */
 export interface Export {
@@ -357,6 +365,7 @@ export class GameRepo {
         await tx.run('INSERT INTO track_state (track_id, level, unlocked_at, updated_at) VALUES (?, 1, ?, ?)', [trackId, now, now]);
         await place(tx, this.clock, trackId, input.placements[trackId] ?? null, now);
       }
+      await setDemands(tx);
     });
   }
 
@@ -379,7 +388,7 @@ export class GameRepo {
         );
         if (p) baseline.set(trackId, p.to_level);
       }
-      for (const table of ['items', 'level_changes', 'sessions', 'journal', 'weeks', 'village', 'hero', 'track_state']) {
+      for (const table of ['items', 'level_changes', 'sessions', 'journal', 'weeks', 'village', 'boss_demands', 'hero', 'track_state']) {
         await tx.run(`DELETE FROM ${table}`);
       }
       await tx.run('INSERT INTO hero (id, sim_at) VALUES (1, ?)', [now]);
@@ -398,6 +407,7 @@ export class GameRepo {
         STARTING_TRACKS[0],
         now,
       ]);
+      await setDemands(tx);
     });
   }
 
@@ -752,6 +762,14 @@ export class GameRepo {
     return hardDaysToPromote(trackId, row.level, await windowOf(this.db, trackId, row.level));
   }
 
+  /**
+   * What the next unbeaten boss demands besides power (§7.7), each against the track's level now.
+   * Empty before first run, once the Dragon has fallen, and before the hero reaches the zone.
+   */
+  async demands(): Promise<Demand[]> {
+    return demandsIn(this.db);
+  }
+
   /** Null until first run has written the hero. */
   async hero(): Promise<Hero | null> {
     const [r] = await this.db.all<HeroRow>('SELECT * FROM hero WHERE id = 1');
@@ -786,11 +804,14 @@ export class GameRepo {
       const placed = await tx.all<{ level: number }>('SELECT level FROM track_state WHERE placed_at IS NOT NULL');
       const power = heroPower(basePower(placed.map((t) => t.level)), await gearIn(tx), before.conditioning);
       if (!canFace(zone, power)) throw new CannotFightError(`Power ${power} is not enough to face boss ${zone}`);
+      const unmet = (await demandsIn(tx)).filter((d) => !d.met);
+      if (unmet.length) throw new CannotFightError(`Boss ${zone} still demands ${unmet.map((d) => `${d.stat} ${d.target}`).join(' and ')}`);
 
       await simulate(tx, this.clock, now);
       const { state, events } = defeatBoss(await heroIn(tx), zone, now);
       await writeHero(tx, state);
       await writeEvents(tx, this.clock, events, true);
+      await setDemands(tx);
       return heroIn(tx);
     });
   }
@@ -961,11 +982,45 @@ async function simulate(ex: SqlExecutor, clock: Clock, until: string): Promise<S
   const result = advance(toHero(row), { walkLevel, power: (c) => heroPower(base, gear, c) }, until);
   const s = result.state;
   const outcome = { steps: result.steps, events: result.events, from, to: { zone: s.zone, position: s.position } };
-  if (result.steps === 0) return outcome;
-
-  await writeHero(ex, s);
-  await writeEvents(ex, clock, result.events, false);
+  if (result.steps > 0) {
+    await writeHero(ex, s);
+    await writeEvents(ex, clock, result.events, false);
+  }
+  await setDemands(ex);
   return outcome;
+}
+
+/**
+ * §7.7: once the hero has reached the zone of the next unbeaten boss, writes that boss's targets
+ * from the placed tracks' levels now, once. Runs after anything that can move the hero on.
+ */
+async function setDemands(ex: SqlExecutor): Promise<void> {
+  const [h] = await ex.all<{ frontier_zone: number; bosses_cleared: number; demands_for: number }>(
+    'SELECT frontier_zone, bosses_cleared, demands_for FROM hero WHERE id = 1',
+  );
+  if (!h) return;
+  const k = h.bosses_cleared + 1;
+  if (k > ZONES.length || h.frontier_zone < k || h.demands_for >= k) return;
+  const placed = await ex.all<TrackRow>('SELECT * FROM track_state WHERE placed_at IS NOT NULL');
+  for (const d of demandTargets(k, new Map(placed.map((t) => [t.track_id as TrackId, t.level])))) {
+    await ex.run('INSERT OR REPLACE INTO boss_demands (zone, track_id, target) VALUES (?, ?, ?)', [k, d.trackId, d.target]);
+  }
+  await ex.run('UPDATE hero SET demands_for = ? WHERE id = 1', [k]);
+}
+
+async function demandsIn(ex: SqlExecutor): Promise<Demand[]> {
+  const [h] = await ex.all<{ bosses_cleared: number }>('SELECT bosses_cleared FROM hero WHERE id = 1');
+  if (!h) return [];
+  const rows = await ex.all<{ track_id: string; target: number }>('SELECT track_id, target FROM boss_demands WHERE zone = ? ORDER BY rowid', [h.bosses_cleared + 1]);
+  const tracks = await ex.all<TrackRow>('SELECT * FROM track_state');
+  const levels = new Map(tracks.map((t) => [t.track_id as TrackId, t.level]));
+  const statuses = demandStatus(rows.map((r) => ({ trackId: r.track_id as TrackId, target: r.target })), levels);
+  return Promise.all(
+    statuses.map(async (d) => ({
+      ...d,
+      hardDays: d.met ? null : hardDaysToPromote(d.trackId, d.level, await windowOf(ex, d.trackId, d.level)),
+    })),
+  );
 }
 
 async function heroIn(ex: SqlExecutor): Promise<Hero> {

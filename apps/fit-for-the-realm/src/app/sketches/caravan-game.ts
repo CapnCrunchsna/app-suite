@@ -20,7 +20,7 @@ import { CRATES, caravanGold, JOURNEY_MS, send, setOff, startCaravan, stepCarava
     @if (state().over) {
       <section class="end" role="status">
         <h2>{{ state().crates ? state().crates + ' crates home' : 'The cart was emptied' }}</h2>
-        <p>{{ state().felled }} raiders beaten. In the full game this trip would pay <strong>{{ gold() }} gold</strong>. Here, nothing is saved.</p>
+        <p>{{ state().felled }} raiders beaten{{ state().shot ? ', ' + state().shot + ' crates lost to arrows' : '' }}. In the full game this trip would pay <strong>{{ gold() }} gold</strong>. Here, nothing is saved.</p>
         <ion-button expand="block" (click)="reset()">Again</ion-button>
       </section>
     } @else if (!state().started) {
@@ -131,7 +131,32 @@ export class CaravanGame {
         ctx.translate(at(r.x), ground + 8 * u);
         if (r.side < 0) ctx.scale(-1, 1);
         drawFoe(ctx, r.foe, 0, 0, (r.maxHp > 1 ? 1.5 : 1.2) * u);
+        if (r.archer) {
+          // A bow, held toward the cart.
+          ctx.strokeStyle = '#6b4a2b';
+          ctx.lineWidth = 2 * u;
+          ctx.beginPath();
+          ctx.arc(-8 * u, -16 * u, 9 * u, Math.PI * 0.6, Math.PI * 1.4);
+          ctx.stroke();
+          ctx.strokeStyle = '#e8e0cf';
+          ctx.lineWidth = 0.8 * u;
+          ctx.beginPath();
+          ctx.moveTo(-8 * u + 9 * u * Math.cos(Math.PI * 0.6), -16 * u + 9 * u * Math.sin(Math.PI * 0.6));
+          ctx.lineTo(-8 * u + 9 * u * Math.cos(Math.PI * 1.4), -16 * u + 9 * u * Math.sin(Math.PI * 1.4));
+          ctx.stroke();
+        }
         ctx.restore();
+        if (r.archer && r.heldBy === null && r.side * r.x <= 0.56 && r.shotIn < 600) {
+          // The arrow in flight, the last moment before it lands.
+          const p = 1 - r.shotIn / 600;
+          const ax = at(r.x * (1 - p));
+          ctx.strokeStyle = '#2b2118';
+          ctx.lineWidth = 1.5 * u;
+          ctx.beginPath();
+          ctx.moveTo(ax, ground - 10 * u - 18 * u * Math.sin(Math.PI * p));
+          ctx.lineTo(ax + r.side * 9 * u, ground - 10 * u - 18 * u * Math.sin(Math.PI * p));
+          ctx.stroke();
+        }
         if (r.maxHp > 1) {
           ctx.fillStyle = '#f2b134';
           ctx.fillRect(at(r.x) - 10 * u, ground - 40 * u, 20 * u * (r.hp / r.maxHp), 3 * u);

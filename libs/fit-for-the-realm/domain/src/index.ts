@@ -8,6 +8,7 @@
  * Phase 3: item drops, auto-equip and tempering (§8.2–8.3).
  * Phase 4: weeks, chests, the goal offer and unlocks (§9); the reminder schedule (§10).
  * Phase 5: the boss duel (§7.6); a boss no longer falls in the simulation.
+ * Round 9 design revisit: each boss demands stats as well as power (§7.7).
  */
 
 export * from './lib/dates.js';
@@ -18,6 +19,7 @@ export * from './lib/mirror.js';
 export * from './lib/hero.js';
 export * from './lib/simulation.js';
 export * from './lib/duel.js';
+export * from './lib/demands.js';
 export * from './lib/gear.js';
 export * from './lib/weeks.js';
 export * from './lib/reminders.js';

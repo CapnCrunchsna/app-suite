@@ -176,9 +176,21 @@ export interface Zone {
   readonly goldPerHour: number;
   /** The canvas backdrop (§12); placeholder art. */
   readonly colour: string;
+  /** The tracks whose stats the boss demands besides power (§7.7), in the order shown. */
+  readonly demands: readonly TrackId[];
 }
 
-const zone = (k: number, name: string, length: number, holdAt: number, boss: string, bossPower: number, goldPerHour: number, colour: string): Zone => ({
+const zone = (
+  k: number,
+  name: string,
+  length: number,
+  holdAt: number,
+  boss: string,
+  bossPower: number,
+  goldPerHour: number,
+  colour: string,
+  demands: readonly TrackId[],
+): Zone => ({
   k,
   name,
   length,
@@ -187,20 +199,21 @@ const zone = (k: number, name: string, length: number, holdAt: number, boss: str
   bossPower,
   goldPerHour,
   colour,
+  demands,
 });
 
 /** §3.3, in order; `ZONES[k - 1]` is zone `k`. */
 export const ZONES: readonly Zone[] = [
-  zone(1, 'Hearthfield', 10000, 0, 'Old Boar of the Barley', 55, 2, '#c9dd9a'),
-  zone(2, 'Brackenwood', 12000, 50, 'The Bracken Wolf', 100, 4, '#7fa86a'),
-  zone(3, 'Greystone Hills', 14000, 90, 'Hill Troll', 155, 6, '#a9ab9c'),
-  zone(4, 'Fenmire Marsh', 16000, 140, 'The Bog Hag', 220, 8, '#7d8c6b'),
-  zone(5, 'The Sunken Road', 18000, 200, 'Bandit Captain', 310, 10, '#b9a07a'),
-  zone(6, 'Ruins of Calder', 20000, 280, 'The Hollow Knight-Captain', 420, 12, '#9a8f86'),
-  zone(7, 'Ironpeak Pass', 22000, 380, 'Stone Giant', 550, 14, '#8e97a3'),
-  zone(8, 'The Frostspine', 24000, 500, 'Frost Wyrm', 715, 16, '#cfe2ec'),
-  zone(9, 'Ashen Reach', 26000, 650, 'The Ash Witch', 880, 18, '#8a7470'),
-  zone(10, "The Dragon's Lair", 30000, 800, 'The Dragon', 1000, 20, '#a5574a'),
+  zone(1, 'Hearthfield', 10000, 0, 'Old Boar of the Barley', 55, 2, '#c9dd9a', ['legs']),
+  zone(2, 'Brackenwood', 12000, 50, 'The Bracken Wolf', 100, 4, '#7fa86a', ['walk']),
+  zone(3, 'Greystone Hills', 14000, 90, 'Hill Troll', 155, 6, '#a9ab9c', ['push']),
+  zone(4, 'Fenmire Marsh', 16000, 140, 'The Bog Hag', 220, 8, '#7d8c6b', ['mobility']),
+  zone(5, 'The Sunken Road', 18000, 200, 'Bandit Captain', 310, 10, '#b9a07a', ['core']),
+  zone(6, 'Ruins of Calder', 20000, 280, 'The Hollow Knight-Captain', 420, 12, '#9a8f86', ['push', 'core']),
+  zone(7, 'Ironpeak Pass', 22000, 380, 'Stone Giant', 550, 14, '#8e97a3', ['legs', 'push']),
+  zone(8, 'The Frostspine', 24000, 500, 'Frost Wyrm', 715, 16, '#cfe2ec', ['walk', 'mobility']),
+  zone(9, 'Ashen Reach', 26000, 650, 'The Ash Witch', 880, 18, '#8a7470', ['mobility', 'core']),
+  zone(10, "The Dragon's Lair", 30000, 800, 'The Dragon', 1000, 20, '#a5574a', ['walk', 'push', 'legs']),
 ];
 
 export * from './lib/fights.js';

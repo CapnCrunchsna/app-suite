@@ -3,7 +3,10 @@
  * along the road; raiders come at it from ahead and from behind, and a horn warns which way and
  * how many a moment before they show. The player places three guards along the road and moves
  * them, one tap at a time, to meet each raid. A raider that reaches the cart takes a crate. The
- * planning is where to stand, not how fast to tap. A playtest sketch, not in the spec (§16):
+ * planning is where to stand, not how fast to tap. Round 8 found it too easy and simple, so
+ * **archers** join from a quarter of the way: they stop at range and shoot a crate every few
+ * seconds until a guard goes out to them, which leaves the cart thinner behind that guard.
+ * A playtest sketch, not in the spec (§16):
  * pure rules, nothing saved, and the gold it shows is what it would pay.
  *
  * Positions are along the road from the cart: 0 at the cart, +1 the edge ahead, −1 behind.
@@ -23,6 +26,12 @@ export interface Raider {
   readonly speed: number;
   readonly hp: number;
   readonly maxHp: number;
+  /** An archer stops at `ARCHER_RANGE` and shoots instead of closing in. */
+  readonly archer: boolean;
+  /** Until an archer's next arrow, once it has stopped. */
+  readonly shotIn: number;
+  /** Arrows an archer has left. */
+  readonly arrows: number;
   /** The guard holding it, and how long until the next blow lands. */
   readonly heldBy: number | null;
   readonly blowIn: number;
@@ -39,6 +48,7 @@ export interface Spawn {
   readonly at: number;
   readonly side: Side;
   readonly tough: boolean;
+  readonly archer: boolean;
 }
 
 export interface Caravan {
@@ -51,6 +61,8 @@ export interface Caravan {
   /** Still to come, soonest first. */
   readonly spawns: readonly Spawn[];
   readonly felled: number;
+  /** Crates lost to arrows, of those lost. */
+  readonly shot: number;
   readonly nextId: number;
   readonly over: boolean;
 }
@@ -66,22 +78,27 @@ export const BLOW_MS = 800;
 export const GUARD_SPEED = 0.55;
 /** A raider this close to the cart takes a crate. */
 export const CART = 0.08;
+/** Where an archer stops, how often it hits a crate from there, and how many arrows it carries before it slips away. */
+export const ARCHER_RANGE = 0.55;
+export const ARROW_MS = 4000;
+export const QUIVER = 3;
 const CONTACT = 0.06;
 const EDGE = 0.95;
 
 /**
- * The raids of one journey: a group every 4–6 s from 3 s in, ahead or behind, of one to three
- * raiders half a second apart, growing over the trip; past a third of the way, some raids come
- * from both sides at once.
+ * The raids of one journey: a group every 3.5–5.5 s from 3 s in, ahead or behind, of one to three
+ * raiders 0.4 s apart, growing over the trip; past a third of the way, some raids come from both
+ * sides at once. From a quarter of the way, about one raid in three brings an archer behind it.
  */
 export function planRaids(rng: () => number): Spawn[] {
   const spawns: Spawn[] = [];
-  for (let at = 3000; at < JOURNEY_MS - 7000; at += 4000 + 2000 * rng()) {
+  for (let at = 3000; at < JOURNEY_MS - 7000; at += 3500 + 2000 * rng()) {
     const late = at / JOURNEY_MS;
-    const sides: Side[] = late > 0.33 && rng() < 0.3 ? [1, -1] : [rng() < 0.5 ? 1 : -1];
+    const sides: Side[] = late > 0.33 && rng() < 0.35 ? [1, -1] : [rng() < 0.5 ? 1 : -1];
     for (const side of sides) {
-      const count = 1 + Math.floor(rng() * (1 + 2 * late + 0.4));
-      for (let i = 0; i < count; i++) spawns.push({ at: at + 400 * i, side, tough: rng() < 0.35 * late });
+      const count = 1 + Math.floor(rng() * (1 + 2 * late + 0.6));
+      for (let i = 0; i < count; i++) spawns.push({ at: at + 400 * i, side, tough: rng() < 0.4 * late, archer: false });
+      if (late > 0.25 && rng() < 0.35) spawns.push({ at: at + 400 * count, side, tough: false, archer: true });
     }
   }
   return spawns.sort((a, b) => a.at - b.at);
@@ -98,6 +115,7 @@ export function startCaravan(zone: number, rng: () => number = Math.random): Car
     raiders: [],
     spawns: planRaids(rng),
     felled: 0,
+    shot: 0,
     nextId: 1,
     over: false,
   };
@@ -105,7 +123,7 @@ export function startCaravan(zone: number, rng: () => number = Math.random): Car
 
 export const setOff = (c: Caravan): Caravan => (c.started ? c : { ...c, started: true });
 
-/** How many raiders the horn warns of: due within `WARN_MS`, by side. */
+/** How many raiders the horn warns of: due within `WARN_MS`, by side (archers included). */
 export function warnings(c: Caravan): { readonly ahead: number; readonly behind: number } {
   const soon = c.spawns.filter((s) => s.at <= c.t + WARN_MS);
   return { ahead: soon.filter((s) => s.side === 1).length, behind: soon.filter((s) => s.side === -1).length };
@@ -133,7 +151,7 @@ export function send(c: Caravan, x: number): Caravan {
 export function stepCaravan(c: Caravan, dt: number, rng: () => number): Caravan {
   if (c.over || !c.started) return c;
   const t = c.t + dt;
-  let { crates, felled, nextId } = c;
+  let { crates, felled, shot, nextId } = c;
   const held = new Map<number, number>(); // guard id → raider id
   for (const r of c.raiders) if (r.heldBy !== null) held.set(r.heldBy, r.id);
 
@@ -157,7 +175,8 @@ export function stepCaravan(c: Caravan, dt: number, rng: () => number): Caravan 
       }
       continue;
     }
-    const x = r.x - (r.side * r.speed * dt) / 1000;
+    // An archer stops at range and shoots; the others close in on the cart.
+    const x = r.archer ? r.side * Math.max(ARCHER_RANGE, r.side * r.x - (r.speed * dt) / 1000) : r.x - (r.side * r.speed * dt) / 1000;
     // A free guard it comes up to, or would walk past, holds it; one that is already past a
     // guard (it slipped by while the guard was busy) is not caught again from behind.
     const ahead = (g: Guard, at: number) => r.side * (at - g.x);
@@ -167,6 +186,15 @@ export function stepCaravan(c: Caravan, dt: number, rng: () => number): Caravan 
       raiders.push({ ...r, x: guard.x + r.side * CONTACT * 0.6, heldBy: guard.id, blowIn: BLOW_MS });
     } else if (r.side * x <= CART) {
       crates--;
+    } else if (r.archer && r.side * x <= ARCHER_RANGE) {
+      const shotIn = r.shotIn - dt;
+      if (shotIn > 0) raiders.push({ ...r, x, shotIn });
+      else {
+        crates--;
+        shot++;
+        // Out of arrows, it slips away.
+        if (r.arrows > 1) raiders.push({ ...r, x, shotIn: shotIn + ARROW_MS, arrows: r.arrows - 1 });
+      }
     } else {
       raiders.push({ ...r, x });
     }
@@ -180,9 +208,13 @@ export function stepCaravan(c: Caravan, dt: number, rng: () => number): Caravan 
       foe: kinds[Math.min(kinds.length - 1, Math.floor(rng() * kinds.length))],
       side: s.side,
       x: s.side,
-      speed: (0.16 + 0.06 * rng()) * (s.tough ? 0.85 : 1),
+      speed: (0.17 + 0.06 * rng()) * (s.tough ? 0.85 : 1),
       hp: s.tough ? 2 : 1,
       maxHp: s.tough ? 2 : 1,
+      archer: s.archer,
+      // The first arrow comes a moment after it stops, so a guard already on the way can stop it.
+      shotIn: 1500,
+      arrows: QUIVER,
       heldBy: null,
       blowIn: 0,
     });
@@ -193,6 +225,7 @@ export function stepCaravan(c: Caravan, dt: number, rng: () => number): Caravan 
     t,
     crates,
     felled,
+    shot,
     nextId,
     guards,
     raiders,

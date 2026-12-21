@@ -28,7 +28,7 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type TrackId } from '@metrum/fit-for-the-realm-content';
-import { DayAlreadyLoggedError, type GoalOffer, type Hero, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
+import { DayAlreadyLoggedError, type Demand, type GoalOffer, type Hero, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
 import { addDays, basePower, canFace, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier, type Week } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { Duels } from '../fight/duels';
@@ -105,6 +105,10 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
           @if (r.goal; as g) {
             @if (g.ready) {
               <ion-button class="fight" expand="block" color="danger" [disabled]="busy()" (click)="fight(r.hero.zone)">Fight {{ g.boss }}</ion-button>
+            } @else if (trainFor(v, g); as d) {
+              <ion-button class="train" expand="block" fill="outline" (click)="train(d.trackId)">
+                Train {{ trackName(d.trackId) }} today for {{ d.stat }}
+              </ion-button>
             }
           }
         }
@@ -173,6 +177,9 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
                 <p class="mode">Logging yesterday</p>
               }
               <h1>{{ trackName(id) }}</h1>
+              @if (demandedBy(v, id); as boss) {
+                <p class="demand">{{ boss }} demands this. Hard counts most.</p>
+              }
               <p class="unit">{{ unitNote(id) }}</p>
               @for (offer of offers(); track offer.tier) {
                 <ion-card button class="tier" [class.selected]="selected() === offer.tier" (click)="selected.set(offer.tier)">
@@ -261,6 +268,8 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .realm { all: unset; box-sizing: border-box; display: block; width: 100%; margin-bottom: 18px; cursor: pointer; }
     .realm:focus-visible { outline: 2px solid var(--ion-color-primary); border-radius: 12px; }
     .fight { margin: -6px 0 20px; text-transform: none; letter-spacing: 0; font-weight: 700; }
+    .train { margin: -6px 0 20px; text-transform: none; letter-spacing: 0; }
+    .demand { margin: -4px 0 6px; color: var(--ion-color-warning); font-weight: 600; }
     .place { margin: 6px 0 0; color: var(--ion-color-medium); }
     .place strong { color: var(--ion-text-color); }
     .routine { margin: 8px 0 0; padding-left: 1.4em; }
@@ -498,6 +507,29 @@ export class TodayPage implements ViewWillEnter {
     await sheet.present();
   }
 
+  /**
+   * §7.7 with §5.2's swap: the first stat the next boss still demands whose track isn't today's,
+   * when there is a task to pick and that track is in the rotation.
+   */
+  protected trainFor(v: View, goal: NextGoal): Demand | null {
+    if (!this.pickingDate()) return null;
+    return goal.needs.find((d) => !d.met && d.trackId !== this.trackId() && v.available.includes(d.trackId)) ?? null;
+  }
+
+  /** Swaps today's task to the demanded track (§5.2: today only). */
+  protected train(trackId: TrackId): void {
+    const date = this.pickingDate();
+    if (!date) return;
+    this.swapped.set({ date, trackId });
+    this.selected.set(null);
+  }
+
+  /** The boss whose unmet demand this track's task works toward, if any (§7.7). */
+  protected demandedBy(v: View, id: TrackId): string | null {
+    const g = v.realm?.goal;
+    return g && g.needs.some((d) => !d.met && d.trackId === id) ? g.boss : null;
+  }
+
   protected outlookText(id: TrackId): string | null {
     const n = this.view()?.outlooks[id];
     if (n === null || n === undefined) return null;
@@ -530,15 +562,16 @@ export class TodayPage implements ViewWillEnter {
   /** §11 reward screen; closing it marks "While you were away" seen. */
   private async showRewards(result: LogResult, yesterday: boolean): Promise<void> {
     const game = await this.store.ready();
-    const [away, hero, outlook, items] = await Promise.all([
+    const [away, hero, outlook, items, demands] = await Promise.all([
       game.unseenJournal(),
       game.hero(),
       game.promotionOutlook(result.session.trackId),
       game.items(),
+      game.demands(),
     ]);
     const roadTo = hero ? { zone: hero.zone, position: hero.position } : null;
     const camped = hero !== null && hero.bossBlockedK === hero.zone;
-    const bossReady = camped && canFace(hero.zone, result.power.after);
+    const bossReady = camped && canFace(hero.zone, result.power.after, demands);
     const modal = await this.modals.create({
       component: RewardModal,
       componentProps: {
@@ -570,7 +603,7 @@ export class TodayPage implements ViewWillEnter {
       const game = await this.store.ready();
       await this.store.settled();
       const date = today();
-      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items] = await Promise.all([
+      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items, demands] = await Promise.all([
         game.dueTrack(),
         game.tracks(),
         game.available(),
@@ -582,6 +615,7 @@ export class TodayPage implements ViewWillEnter {
         game.hero(),
         game.gear(),
         game.items(),
+        game.demands(),
       ]);
       const outlooks = Object.fromEntries(await Promise.all(available.map(async (id) => [id, await game.promotionOutlook(id)] as const)));
       if (this.view() && this.view()?.date !== date) {
@@ -606,7 +640,7 @@ export class TodayPage implements ViewWillEnter {
         realm: hero && {
           hero,
           look: lookOf(items),
-          goal: nextGoal(hero, power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1),
+          goal: nextGoal(hero, power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1, demands),
           floor: floorOf(hero.zone, hero.position),
           fighter: {
             zone: hero.zone,

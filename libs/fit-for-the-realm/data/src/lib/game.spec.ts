@@ -14,6 +14,10 @@ async function setUp(placements = { walk: 3, push: 3, legs: 3 }) {
 
 const day = (n: number) => `2026-03-${String(n).padStart(2, '0')}`;
 
+/** Raises a track's level by hand, as promotions would, so a boss's demand (§7.7) is met. */
+const setLevel = (db: Awaited<ReturnType<typeof setUp>>['db'], trackId: string, level: number) =>
+  db.run('UPDATE track_state SET level = ? WHERE track_id = ?', [level, trackId]);
+
 describe('GameRepo — first run and placement (§5.3, §11)', () => {
   it('writes settings, hero, the three starting tracks and their placement rows', async () => {
     const { db, game } = await setUp({ walk: 0, push: 5, legs: 99 });
@@ -131,7 +135,7 @@ describe('GameRepo — export and delete all (§11 Settings)', () => {
 
     const dump = await game.exportAll();
     expect(dump.app).toBe('fit-for-the-realm');
-    expect(Object.keys(dump.tables)).toEqual(['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village']);
+    expect(Object.keys(dump.tables)).toEqual(['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village', 'boss_demands']);
     expect(dump.tables.settings).toEqual([expect.objectContaining({ hero_name: 'Aldric' })]);
     expect(dump.tables.sessions).toHaveLength(1);
     expect(dump.tables.village).toEqual([expect.objectContaining({ building_id: 'well' })]);
@@ -209,7 +213,7 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
   });
 
   it('catches up to the Old Boar and camps; winning the duel clears it and opens Brackenwood', async () => {
-    const { clock, game } = await setUp();
+    const { db, clock, game } = await setUp();
     clock.tick(72 * HOUR);
     expect((await game.catchUp()).steps).toBe(72);
     // Base 90 at c 1120 is power 60, enough for the Old Boar's 55: it still waits for the player.
@@ -218,6 +222,7 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
     expect((await game.catchUp()).steps).toBe(0);
 
     clock.tick(2 * HOUR);
+    await setLevel(db, 'legs', 4); // the Old Boar's demand (§7.7)
     const won = await game.defeatBoss(1);
     expect(won).toMatchObject({ zone: 2, position: 0, frontierZone: 2, bossesCleared: 1, bossBlockedK: null, gold: 148, tokens: 0 });
     expect(won).toEqual(await game.hero());
@@ -238,10 +243,13 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
   });
 
   it('drains after a month away and retreats, but keeps the cleared boss', async () => {
-    const { clock, game } = await setUp();
+    const { db, clock, game } = await setUp();
     clock.tick(72 * HOUR);
     await game.catchUp();
+    await setLevel(db, 'legs', 4);
     await game.defeatBoss(1);
+    // Back where it was, so the drain takes power (base 90) under Brackenwood's hold of 50.
+    await setLevel(db, 'legs', 3);
     await game.logSession({ localDate: day(1), trackId: 'push', tier: 'medium', feel: 'right' });
     clock.tick(30 * 24 * HOUR);
     const r = await game.catchUp();
@@ -264,6 +272,51 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
     await item('b', 4, 1, 1);
     await item('c', 9, 0, 0);
     expect(await game.gear()).toBe(11);
+  });
+});
+
+describe('GameRepo — what a boss demands (§7.7)', () => {
+  const HOUR = 3600;
+
+  it('sets the Old Boar\'s demand at first run: one Legs level above placement', async () => {
+    const { game } = await setUp({ walk: 3, push: 3, legs: 3 });
+    expect(await game.demands()).toEqual([{ trackId: 'legs', stat: 'Endurance', target: 4, level: 3, met: false, hardDays: 4 }]);
+    const strong = await setUp({ walk: 9, push: 9, legs: 9 });
+    expect((await strong.game.demands()).map((d) => d.target)).toEqual([10]);
+  });
+
+  it('refuses the win until the demand is met, then sets the next boss\'s from the levels then', async () => {
+    const { db, clock, game } = await setUp();
+    clock.tick(72 * HOUR);
+    await game.catchUp();
+    await expect(game.defeatBoss(1)).rejects.toThrow('Boss 1 still demands Endurance 4');
+    await game.logSession({ localDate: day(1), trackId: 'legs', tier: 'hard', feel: 'right' });
+    expect((await game.demands())[0]).toMatchObject({ met: false, hardDays: 3 });
+    await setLevel(db, 'legs', 4);
+    expect((await game.demands())[0]).toMatchObject({ met: true, hardDays: null });
+    await setLevel(db, 'walk', 5);
+    await game.defeatBoss(1);
+    expect(await game.demands()).toEqual([{ trackId: 'walk', stat: 'Stamina', target: 6, level: 5, met: false, hardDays: 4 }]);
+  });
+
+  it('gives a hero already on the road the current boss\'s demand at the next catch-up', async () => {
+    const { db, game } = await setUp();
+    await db.run('DELETE FROM boss_demands');
+    await db.run('UPDATE hero SET demands_for = 0');
+    expect(await game.demands()).toEqual([]);
+    await setLevel(db, 'legs', 6);
+    await game.catchUp();
+    expect((await game.demands()).map((d) => [d.trackId, d.target])).toEqual([['legs', 7]]);
+  });
+
+  it('starts again with the reset, and goes with delete all', async () => {
+    const { db, game } = await setUp();
+    await setLevel(db, 'legs', 8);
+    await game.resetProgress();
+    expect((await game.demands()).map((d) => d.target)).toEqual([4]);
+    expect((await game.exportAll()).tables.boss_demands).toHaveLength(1);
+    await game.deleteAll();
+    expect(await game.demands()).toEqual([]);
   });
 });
 

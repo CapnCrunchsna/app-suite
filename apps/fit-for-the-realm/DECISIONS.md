@@ -606,3 +606,81 @@ Verified: the app's lint, typecheck and tests (the forge's widths and speed).
 
 Next ask: `2026-12-19-fit-for-the-realm-design-revisit` (the restated rule, which proposals and in
 what order, which mini-game concepts to sketch, the forge's late strikes).
+
+### After the round 9 playtest (2026-12-20): stats that matter, choosing today's training
+
+The playtest (feedback ask `2026-12-19-fit-for-the-realm-design-revisit`) took the restatement of
+§14.4, "nothing raises power without exercise behind it"; wanted all five proposals (stats that
+matter, choosing today's training, a village that does something, quests, rewards that count) and
+**stats that matter and choosing today's training first**; asked for the caravan reworked now; found
+the forge's late strikes about right; picked six mini-game concepts to sketch (archery, brewing,
+the river, sparring, the map, the bells); and asked for research into what pulls players into
+successful idle RPGs, since "the driver needs to be strong".
+
+**What the research says** (read 2026-12-20):
+
+- Idle and clicker players are driven most by **completion and power** and least by excitement
+  (Quantic Foundry's motivation profile of the genre, via gamedeveloper.com, "The surprising
+  profile of idle/clicker gamers"). A visible list of things to finish and a power number that
+  keeps rising are the core of the pull, not twitch play.
+- A **core loop alone has a finite draw**; the long tail comes from a meta loop that resets and
+  re-frames progress (prestige, new game plus) (Machinations, "Idle games and how to design them";
+  Anthony Pecorella, GDC Europe 2016, "Quest for Progress"). Reward pacing and where the first
+  prestige falls are the main retention levers (onirealms.com, "How to design an idle game").
+- **Something waiting at every return:** AFK Arena's chest fills while you are away, caps at 12
+  hours and sits on the main screen, so every session opens on new possibilities; bounties give a
+  short list of jobs to send out (gamedeveloper.com, "Flexible time session design in AFK Arena").
+  The shape is log in, spend everything, log out.
+- **Fitness gamification fades** over months unless it adapts to the person: personalised goals
+  (player modelling) sustain activity, long-term persistence comes from habit and reward
+  motivation, and too much gamification causes stress (JMIR Serious Games 2020, e19968; Frontiers
+  in Psychology 2023, 1286463; PMC10807424).
+
+What that means here: boss demands are a completion list tied to exercise (this round); quests and
+a village that acts on exercise would be the "something waiting" (next); a prestige layer fits
+after the Dragon and is a later question. Demands are relative to the player's own levels because
+of the personalisation finding.
+
+**Stats that matter: each boss demands stats (spec §7.7).**
+
+- Each zone's boss demands one to three tracks (`Zone.demands` in `content`), first one at a time
+  so each new track is introduced (legs, walk, push, mobility, core), then pairs, then walk, push
+  and legs for the Dragon. Mobility and core only come into demands from the fourth boss, after
+  they normally unlock; a demanded track not yet placed is left out rather than walling the road.
+- **Targets are relative, set at zone entry, stored once** (`boss_demands`, `hero.demands_for`,
+  migration 3): the level then plus one, capped at the ceiling. Absolute levels would punish a
+  low placement and ignore a high one. Stored, so a target never moves under the player.
+- **Calibration** (`r10-calib.mjs` in the session scratchpad, a steady player logging Hard five
+  days a week in rotation): walk, push and legs stay within a level of each other, about L 2 at
+  boss 1, L 4 at boss 4, L 6 at boss 7 and L 9 at the Dragon (about day 175). So +1 at entry is met
+  by steady rotation by the time power arrives, and a player who trained one track only is about
+  four Hard days short per demand: a nudge, not a wall.
+- **The duel is unchanged.** Stats decide whether the duel opens, not how it plays: giving each
+  stat a duel effect would undo the round 6 and 7 tuning that the player rated 5/5. The next ask
+  asks whether stats should also act in the duel.
+- Existing saves get their current boss's demands at the next catch-up; reset progress and first
+  run set them for boss 1; delete all clears them with the rest.
+
+**Choosing today's training.** §5.2's swap already let the player pick another track. What was
+missing was a reason: Today now offers **"Train Legs today for Endurance"** while a demand is unmet
+on another available track and today's task is open (the same swap, today only), and a task on a
+demanded track says "Old Boar of the Barley demands this. Hard counts most." The Hero tab and
+Today show each demand: level against target, ✓, or about how many Hard days to get there.
+
+**The caravan, reworked** (round 8 found it too easy): groups every 3.5 to 5.5 s, larger as the
+trip goes, from both sides more often, and **archers** from a quarter of the way: they stop out of
+a guard's reach (0.55 of the road) and shoot a crate 1.5 s after stopping, then every 4 s, three
+arrows, unless a guard goes out to them. Simulated 400 trips per strategy (`r8-sim.mjs`): a
+careful player (guards split by the horn and staggered, then out to each archer) keeps 4.6 crates
+of 6 and all six 27% of the time; one guard sent to each horn plus out to archers keeps 2.0; one
+guard to each horn without chasing archers keeps 0.2; idle keeps 0.1.
+
+**Mini-game sketches:** three of the six picks, archery, brewing and sparring, chosen to try three
+different skills (aim and timing, a puzzle, memory). The river, the map and the bells are next
+round's: six at once was more than one round could make well.
+
+Verified: the libs' and the app's lint, typecheck and tests (T13; demands set at first run, reset,
+catch-up and each win; a win refused while a demand is unmet; the caravan's archers; the brewing,
+sparring and archery rules), and the production web build at phone size: a fresh game's Today shows
+the Old Boar's Endurance demand, "Train Legs today for Endurance" swaps the task, and all five
+sketches play, with no console errors.

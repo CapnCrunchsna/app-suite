@@ -1,0 +1,111 @@
+/** The sparring sketch on screen: the trainer lights up a sequence, then the player taps it back. */
+
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { IonButton } from '@ionic/angular/ion-button';
+import { answer, DRILLS, LEARN_AT, showMs, startSpar, type Drill, type Spar } from './sparring';
+
+const NAMES: Readonly<Record<Drill, string>> = { strike: 'Strike', guard: 'Guard', dodge: 'Dodge' };
+const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', dodge: '↷' };
+
+@Component({
+  selector: 'ffr-sparring-game',
+  imports: [IonButton],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @let s = spar();
+    <p class="hud" aria-live="polite">
+      <span>{{ phase() === 'show' ? 'Watch the trainer' : phase() === 'answer' ? 'Your turn: ' + s.at + ' of ' + s.seq.length : 'Ready?' }}</span>
+      <span>Best {{ s.best }}</span>
+    </p>
+    <div class="yard" aria-hidden="true">
+      @for (d of drills; track d) {
+        <div class="post" [class.lit]="lit() === d">{{ marks[d] }}</div>
+      }
+    </div>
+    @if (s.over) {
+      <section class="end" role="status">
+        <h2>{{ s.best >= learnAt ? 'A move learned' : s.best + ' in a row' }}</h2>
+        <p>
+          @if (s.best >= learnAt) {
+            In the full game repeating {{ learnAt }} would teach your hero a new move for duels.
+          } @else {
+            Repeat {{ learnAt }} in a row and, in the full game, your hero would learn a new duel move.
+          }
+        </p>
+        <ion-button expand="block" (click)="start()">Again</ion-button>
+      </section>
+    } @else if (phase() === 'idle') {
+      <ion-button expand="block" (click)="start()">Start</ion-button>
+    } @else {
+      <div class="answers">
+        @for (d of drills; track d) {
+          <ion-button [disabled]="phase() !== 'answer'" (click)="tap(d)">{{ names[d] }}</ion-button>
+        }
+      </div>
+    }
+  `,
+  styles: `
+    :host { display: block; }
+    .hud { display: flex; justify-content: space-between; font-weight: 700; margin: 0 0 8px; }
+    .yard { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 16px; border-radius: 12px; background: #6d8c4e; }
+    .post { display: grid; place-items: center; height: 72px; font-size: 2rem; border-radius: 10px; background: #8a6a44; color: #f4ead6; transition: transform 0.08s, background 0.08s; }
+    .post.lit { background: #f2b134; color: #2b2118; transform: scale(1.08); }
+    .answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+    .end { text-align: center; }
+    .end h2 { margin: 12px 0 4px; color: #f2b134; }
+  `,
+})
+export class SparringGame {
+  protected readonly drills = DRILLS;
+  protected readonly names = NAMES;
+  protected readonly marks = MARKS;
+  protected readonly learnAt = LEARN_AT;
+  protected readonly spar = signal<Spar>(startSpar());
+  protected readonly phase = signal<'idle' | 'show' | 'answer'>('idle');
+  /** The post lit up: the trainer's drill being shown, or the player's tap. */
+  protected readonly lit = signal<Drill | null>(null);
+  private timers: ReturnType<typeof setTimeout>[] = [];
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.clear());
+  }
+
+  protected start(): void {
+    this.spar.set(startSpar());
+    this.show();
+  }
+
+  protected tap(d: Drill): void {
+    if (this.phase() !== 'answer') return;
+    const before = this.spar();
+    const after = answer(before, d);
+    this.spar.set(after);
+    this.flash(d, 180);
+    if (after.over) this.phase.set('idle');
+    else if (after.seq.length > before.seq.length) this.later(() => this.show(), 500);
+  }
+
+  /** Lights the sequence one drill at a time, then hands over to the player. */
+  private show(): void {
+    this.clear();
+    this.phase.set('show');
+    const s = this.spar();
+    const ms = showMs(s);
+    s.seq.forEach((d, i) => this.later(() => this.flash(d, ms * 0.7), 400 + i * ms));
+    this.later(() => this.phase.set('answer'), 400 + s.seq.length * ms);
+  }
+
+  private flash(d: Drill, ms: number): void {
+    this.lit.set(d);
+    this.later(() => this.lit.set(null), ms);
+  }
+
+  private later(f: () => void, ms: number): void {
+    this.timers.push(setTimeout(f, ms));
+  }
+
+  private clear(): void {
+    this.timers.forEach(clearTimeout);
+    this.timers = [];
+  }
+}

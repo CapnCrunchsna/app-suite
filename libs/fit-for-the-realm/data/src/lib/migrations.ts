@@ -129,6 +129,23 @@ FROM sessions
 GROUP BY ws;
 `,
   },
+  {
+    // Round 9 design revisit (§7.7): each boss demands stats. A boss's targets are written once,
+    // when the hero first enters its zone; `demands_for` is the zone whose targets are written,
+    // so a hero already on the road gets the current boss's targets at the next catch-up.
+    version: 3,
+    name: 'boss demands',
+    sql: `
+ALTER TABLE hero ADD COLUMN demands_for INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE boss_demands (
+  zone      INTEGER NOT NULL,                       -- the boss's k
+  track_id  TEXT NOT NULL,
+  target    INTEGER NOT NULL,                       -- the level the track must reach
+  PRIMARY KEY (zone, track_id)
+);
+`,
+  },
 ];
 
 /** Applies every migration newer than the database, each in its own transaction. Returns the resulting version. */

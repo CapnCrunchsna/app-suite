@@ -8,6 +8,7 @@ describe('migrate', () => {
     const tables = await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name");
     expect(tables.map((t) => t.name)).toEqual([
       '_migrations',
+      'boss_demands',
       'hero',
       'items',
       'journal',
