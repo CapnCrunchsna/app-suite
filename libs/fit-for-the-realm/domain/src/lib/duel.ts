@@ -8,10 +8,11 @@
  * answer given before the switch is an answer to the wrong thing.
  *
  * Exercise decides how hard it is: power and the boss's demands open the duel at all (§7.5, §7.7), power to spare adds
- * hearts, and each equipped slot gives its perk. Winning opens the road and nothing else.
+ * hearts, each equipped slot gives its perk, and so do the village and the relic worn (§3.5–3.6).
  */
 
 import { ZONES, type BossIntent, type Slot } from '@metrum/fit-for-the-realm-content';
+import { NO_BOONS, type Boons } from './boons.js';
 
 /** `great` is the great blow, charged by right answers. */
 export type Move = 'strike' | 'guard' | 'dodge' | 'great';
@@ -20,6 +21,8 @@ export interface DuelKit {
   readonly power: number;
   /** The slots holding an equipped item. */
   readonly slots: readonly Slot[];
+  /** The village's and the relic's; none if absent. */
+  readonly boons?: Boons;
 }
 
 export interface Round {
@@ -31,7 +34,7 @@ export interface Round {
   readonly hit: number;
   /** Hearts lost. */
   readonly hurt: number;
-  /** The shield turned this round's blow aside. */
+  /** The shield, or a relic, turned this round's blow aside. */
   readonly blocked: boolean;
 }
 
@@ -43,9 +46,10 @@ export interface Duel {
   readonly maxBoss: number;
   /** 0 to `FOCUS_FULL`. */
   readonly focus: number;
-  /** The shield's one turned-aside blow is still to come. */
-  readonly shield: boolean;
+  /** Blows still to be turned aside: the shield's one, and a relic's. */
+  readonly wards: number;
   readonly slots: readonly Slot[];
+  readonly boons: Boons;
   readonly intent: BossIntent;
   /** Shown first when the boss feints this round: an intent other than `intent`. */
   readonly feint: BossIntent | null;
@@ -69,7 +73,7 @@ export const canFace = (zone: number, power: number, demands: readonly { readonl
 export const duelHearts = (zone: number, kit: DuelKit): number => {
   const b = ZONES[zone - 1].bossPower;
   const spare = Math.max(0, Math.min(SPARE_HEARTS, Math.floor((10 * (kit.power - b)) / b)));
-  return BASE_HEARTS + spare + (kit.slots.includes('armor') ? 1 : 0);
+  return BASE_HEARTS + spare + (kit.slots.includes('armor') ? 1 : 0) + (kit.boons?.hearts ?? 0);
 };
 
 /** 14 for the first boss, 32 for the Dragon. */
@@ -81,17 +85,17 @@ export const isRaging = (d: Duel): boolean => d.boss * 2 <= d.maxBoss;
 /** How long the player has to answer this round. */
 export function answerMs(d: Duel): number {
   const base = 3500 - 150 * (d.zone - 1);
-  return Math.round(isRaging(d) ? base * 0.8 : base) + (d.slots.includes('boots') ? 750 : 0);
+  return Math.round(isRaging(d) ? base * 0.8 : base) + (d.slots.includes('boots') ? 750 : 0) + d.boons.answerMs;
 }
 
 /** The share of the answering time a feint shows before the real tell. */
 export const FEINT_SHARE = 0.4;
 
-/** How often a raging boss feints: more the further along the road. A calm boss never does. */
-export const feintChance = (zone: number): number => (15 + 3 * zone) / 100;
+/** How often a raging boss feints: more the further along the road, less by the watchtower's `offPct`. A calm boss never does. */
+export const feintChance = (zone: number, offPct = 0): number => ((15 + 3 * zone) * (100 - offPct)) / 10_000;
 
-function feintFor(zone: number, raging: boolean, intent: BossIntent, rng: () => number): BossIntent | null {
-  if (!raging || rng() >= feintChance(zone)) return null;
+function feintFor(d: Duel, raging: boolean, intent: BossIntent, rng: () => number): BossIntent | null {
+  if (!raging || rng() >= feintChance(d.zone, d.boons.feintsOffPct)) return null;
   const others = INTENTS.filter((i) => i !== intent);
   return others[Math.min(others.length - 1, Math.floor(rng() * others.length))];
 }
@@ -107,15 +111,17 @@ function nextIntent(recent: readonly BossIntent[], rng: () => number): BossInten
 export function startDuel(zone: number, kit: DuelKit, rng: () => number): Duel {
   const hearts = duelHearts(zone, kit);
   const health = bossHealth(zone);
+  const boons = kit.boons ?? NO_BOONS;
   return {
     zone,
     hearts,
     maxHearts: hearts,
     boss: health,
     maxBoss: health,
-    focus: kit.slots.includes('trinket') ? 1 : 0,
-    shield: kit.slots.includes('shield'),
+    focus: Math.min(FOCUS_FULL, (kit.slots.includes('trinket') ? 1 : 0) + boons.focus),
+    wards: (kit.slots.includes('shield') ? 1 : 0) + boons.wards,
     slots: kit.slots,
+    boons,
     intent: nextIntent([], rng),
     feint: null,
     recent: [],
@@ -138,8 +144,8 @@ export function playRound(d: Duel, move: Move | null, rng: () => number): Duel {
   if (d.over || (move === 'great' && d.focus < FOCUS_FULL)) return d;
   const right = move === 'great' || move === RIGHT[d.intent];
   const [base, blow] = move === 'great' ? ([GREAT_DAMAGE, 0] as const) : OUTCOMES[d.intent][move ?? 'none'];
-  const hit = base + (d.intent === 'open' && move === 'strike' && d.slots.includes('weapon') ? 1 : 0);
-  const blocked = blow > 0 && d.shield;
+  const hit = base + (d.intent === 'open' && move === 'strike' ? (d.slots.includes('weapon') ? 1 : 0) + d.boons.strike : 0);
+  const blocked = blow > 0 && d.wards > 0;
   const hurt = blocked ? 0 : blow;
 
   const boss = Math.max(0, d.boss - hit);
@@ -151,9 +157,9 @@ export function playRound(d: Duel, move: Move | null, rng: () => number): Duel {
     boss,
     hearts,
     focus: move === 'great' ? 0 : Math.min(FOCUS_FULL, d.focus + (right ? 1 : 0)),
-    shield: d.shield && !blocked,
+    wards: d.wards - (blocked ? 1 : 0),
     intent,
-    feint: feintFor(d.zone, boss * 2 <= d.maxBoss, intent, rng),
+    feint: feintFor(d, boss * 2 <= d.maxBoss, intent, rng),
     recent,
     last: { intent: d.intent, move, right, hit, hurt, blocked },
     // A last exchange that fells both goes to the hero.

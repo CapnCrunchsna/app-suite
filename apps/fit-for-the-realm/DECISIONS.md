@@ -684,3 +684,55 @@ catch-up and each win; a win refused while a demand is unmet; the caravan's arch
 sparring and archery rules), and the production web build at phone size: a fresh game's Today shows
 the Old Boar's Endurance demand, "Train Legs today for Endurance" swaps the task, and all five
 sketches play, with no console errors.
+
+### After the round 10 playtest (2026-12-27): the village does something, rewards that count
+
+The playtest (feedback ask `2026-12-20-fit-for-the-realm-stats-that`) gave the demands 5/5 ("made me
+want to do that exercise") and difficulty about right; kept stats out of the duel; picked **C and E**
+of the design revisit next; rated the caravan 2/5 again, archery 4, brewing 5 and sparring 5, the last
+too easy a way to learn a duel move; asked for a graphics pass, "especially for archery"; and said the
+road "needs a bit more work, but no clue on what way". Daily pull 3/5.
+
+**One rule for every effect:** it acts on exercise, on what exercise earned, or inside a duel. None
+adds to the power number by itself, so §14.4 holds without exceptions to argue about.
+
+**The village (spec §3.5).** Three levels a building, a level's effect replacing the one below.
+
+- Prices (46,000 gold in all) are set so that a steady player's gold by the last third of the road
+  buys most of it, not all: there is always a next thing, and an order to choose. The first levels keep
+  their old prices, so a village already built keeps what it has, at level 1.
+- The Tavern pays gold for each task until quests (proposal D) give it a job of its own.
+- The Watchtower names coming demands, then the next boss's signs, then its raging signs. Knowing a
+  sign beforehand makes a duel easier without playing it for you.
+- The festival is gold by boss × levels built, so a grown village makes a win bigger.
+
+**Relics (§3.6).** One worn at a time, so ten wins give a choice and not a pile. Which are owned
+follows from `bosses_cleared`; only the one worn is stored (`hero.worn_relic`). A save that has
+already beaten bosses owns their relics at once.
+
+**The forge (§8.5)** moved from the sketches into the game. It opens the day the goal is reached, so
+the third task of the week pays something the same evening, and stays a week more so nobody has to play
+on the day. One try: the result is saved with the fifth strike, so closing the app can't buy another.
+Less than a Masterwork still pays tokens, so lighting it is never wasted.
+
+**The week chest (§9.1)** keeps its fixed grant and adds one pick of three. The gear is rolled from the
+week's own seed and shown before choosing, so it is a choice and not a gamble (§14.4: no loot boxes).
+
+**Tokens spent are stored per item** (`items.tokens_spent`, migration 4, filled in for old items by the
+old price list). With the Smithy's discount and free tempers, letting an item go could otherwise give
+back more than was paid.
+
+**Balance.** With Chapel 3, Watchtower 3 and the best heart relic, a player who guesses still loses
+most duels at bosses 5, 7 and 10 (T14).
+
+**Mini-games.** The caravan is gone after two rounds at 2/5. Sparring starts at four, runs quicker, and
+from six the trainer feints: a crossed-out drill to leave out, somewhere new each round. A move would now
+take nine in a row, up from seven. A quick extra tap after a finished sequence
+used to count as a slip in the next one; it no longer does. Archery is redrawn: a straw butt on a green,
+a windsock and leaves that show the wind, arrows that fly and stay, and a bow that bends.
+
+Verified: the libs' and the app's lint, typecheck and tests (T14 to T16, migration 4 on an old save,
+relics, the forge and the chest's gear); and the production web build at phone size from a fresh game:
+all six buildings raised, the forge lit by the third task and a Masterwork tempering the boots, a chest's
+gear picked, the Old Boar beaten for its tusk and a 100-gold festival, the Watchtower's signs, archery,
+and sparring to nine with its feints; no console errors.

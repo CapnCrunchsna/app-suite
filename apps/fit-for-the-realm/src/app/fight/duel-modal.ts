@@ -9,13 +9,16 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, e
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonContent } from '@ionic/angular/ion-content';
 import { ModalController } from '@ionic/angular/modal-controller';
-import { BOSS_TELLS, LEGEND_TITLE, SLOT_NAMES, ZONES, type BossIntent, type Slot } from '@metrum/fit-for-the-realm-content';
-import { answerMs, duelHearts, FEINT_SHARE, FOCUS_FULL, isRaging, playRound, startDuel, type Duel, type Move } from '@metrum/fit-for-the-realm-domain';
+import { BOSS_TELLS, BUILDINGS, LEGEND_TITLE, RELICS, SLOT_NAMES, ZONES, type BossIntent, type Slot } from '@metrum/fit-for-the-realm-content';
+import type { BossWin, Built } from '@metrum/fit-for-the-realm-data';
+import { answerMs, duelHearts, FEINT_SHARE, FOCUS_FULL, isRaging, NO_BOONS, playRound, startDuel, type Boons, type Duel, type DuelKit, type Move } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { paint, reducedMotion } from '../hero/paint';
 import { BARE, drawFight, type Look } from '../hero/scene';
 import { SLOT_GLYPHS } from '../shared/gear-text';
 import { duelFrame, LAST_ROUND_MS, ROUND_MS } from './duel-frame';
+import { signRows } from '../village/scout';
+import { drawVillage } from '../village/village-art';
 import { coaching, DUEL_PERKS, roundText } from './duel-text';
 
 /** `intro` before the first round, `tell` while the player reads, `blows` while a round plays out. */
@@ -58,6 +61,22 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
             }
           </ul>
         }
+        @if (helps().length) {
+          <h2>With you</h2>
+          <ul class="perks">
+            @for (h of helps(); track h.name) {
+              <li>{{ h.name }}: {{ h.does }}</li>
+            }
+          </ul>
+        }
+        @for (set of signs(); track set.when) {
+          <h2>From the watchtower: {{ set.when }}</h2>
+          <ul class="perks">
+            @for (s of set.signs; track s.answer) {
+              <li><strong>{{ s.answer }}:</strong> {{ s.sign }}</li>
+            }
+          </ul>
+        }
         <ion-button expand="block" (click)="begin()">Fight</ion-button>
         <ion-button expand="block" fill="clear" (click)="close()">Not now</ion-button>
       } @else if (duel(); as d) {
@@ -66,8 +85,8 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
         </div>
         <p class="hearts" [attr.aria-label]="d.hearts + ' of ' + d.maxHearts + ' hearts left'">
           <span>{{ '♥'.repeat(d.hearts) }}</span><span class="gone">{{ '♥'.repeat(d.maxHearts - d.hearts) }}</span>
-          @if (d.shield) {
-            <span class="shield" aria-label="Shield ready">🛡</span>
+          @if (d.wards) {
+            <span class="shield" [attr.aria-label]="d.wards + (d.wards === 1 ? ' blow' : ' blows') + ' can still be turned aside'">{{ '🛡'.repeat(d.wards) }}</span>
           }
         </p>
 
@@ -80,6 +99,18 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
                   <p>The road to <strong>{{ z.name }}</strong> is open, and the gold there is better: {{ z.goldPerHour }} an hour.</p>
                 } @else {
                   <p>The road is yours from end to end. They will call you <strong>{{ legend }}</strong>.</p>
+                }
+              }
+              @if (spoils(); as s) {
+                <div class="relic">
+                  <span class="glyph" aria-hidden="true">{{ s.relic.glyph }}</span>
+                  <strong>{{ s.relic.name }}</strong>
+                  <span>{{ s.relic.does }}</span>
+                  <small>{{ s.worn ? 'Your hero wears it now.' : 'Wear it from the Hero tab, under Equipment, in place of the one you have.' }}</small>
+                </div>
+                @if (s.festivalGold) {
+                  <canvas #feast class="feast" role="img" aria-label="Your village, hung with bunting"></canvas>
+                  <p>The village holds a festival, and your hero is given <strong>{{ s.festivalGold }} gold</strong>.</p>
                 }
               }
               @if (saveError(); as e) {
@@ -95,7 +126,7 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
             <section class="ending" role="status">
               <h2>You fall back to camp</h2>
               <p>Nothing is lost, and {{ bossName() }} isn't going anywhere. {{ tip() }}</p>
-              @if (hearts() < 6) {
+              @if (power() < 1.3 * bossPower()) {
                 <p class="quiet">Every 10% of power over its {{ bossPower() }} is another heart, up to three.</p>
               }
             </section>
@@ -155,6 +186,11 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
     .ending { text-align: center; margin: 12px 0 16px; }
     .ending h2 { font-size: 1.4rem; }
     .ending.won h2 { color: var(--ion-color-success); }
+    .relic { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 12px 0; padding: 14px; border-radius: 14px; border: 2px solid #f2b134; }
+    .relic .glyph { font-size: 2.4rem; line-height: 1.2; }
+    .relic strong { font-size: 1.15rem; }
+    .relic small { color: var(--ion-color-medium); }
+    canvas.feast { height: 160px; margin-top: 8px; }
     .error { color: var(--ion-color-danger); }
   `,
 })
@@ -167,6 +203,10 @@ export class DuelModal {
   readonly look = input<Look>(BARE);
   /** The slots holding an equipped item, in slot order. */
   readonly slots = input<readonly Slot[]>([]);
+  /** The village's and the relic's (§3.5–3.6), summed, and where they come from. */
+  readonly boons = input<Boons>(NO_BOONS);
+  readonly village = input<readonly Built[]>([]);
+  readonly relic = input<number | null>(null);
   /** Set for a fight that saves nothing: why, in a line. */
   readonly practice = input<string | null>(null);
 
@@ -185,7 +225,12 @@ export class DuelModal {
   protected readonly saving = signal(false);
   protected readonly saveError = signal<string | null>(null);
   protected readonly tip = signal('');
-  private won = false;
+  /** What a saved win brought: the relic, and the festival. */
+  private readonly win = signal<BossWin | null>(null);
+  protected readonly spoils = computed(() => {
+    const w = this.win();
+    return w && { relic: RELICS[w.relic.zone - 1], worn: w.relic.worn, festivalGold: w.festivalGold };
+  });
   private lost: Record<BossIntent, number> = { heavy: 0, quick: 0, open: 0 };
   /** The round that brought on the boss's second set of signs. */
   private readonly turned = signal(false);
@@ -199,7 +244,20 @@ export class DuelModal {
   protected readonly bossPower = computed(() => ZONES[this.zone() - 1].bossPower);
   protected readonly zoneName = computed(() => ZONES[this.zone() - 1].name);
   protected readonly nextZone = computed(() => ZONES[this.zone()] ?? null);
-  protected readonly hearts = computed(() => duelHearts(this.zone(), { power: this.power(), slots: this.slots() }));
+  protected readonly hearts = computed(() => duelHearts(this.zone(), this.kit()));
+  private readonly kit = computed<DuelKit>(() => ({ power: this.power(), slots: this.slots(), boons: this.boons() }));
+  /** The buildings and the relic that do something in a duel. */
+  protected readonly helps = computed(() => {
+    const relic = RELICS[(this.relic() ?? 0) - 1];
+    const built = this.village().flatMap((b) => {
+      const of = BUILDINGS.find((x) => x.id === b.buildingId);
+      return of && b.buildingId === 'chapel' ? [{ name: of.name, does: of.levels[b.level - 1].does }] : [];
+    });
+    const duels = relic && ['hearts', 'answerMs', 'strike', 'focus', 'wards'].some((k) => k in relic.boon);
+    return duels ? [...built, { name: relic.name, does: relic.does }] : built;
+  });
+  /** The watchtower knows the next unbeaten boss's signs only. */
+  protected readonly signs = computed(() => (this.practice() ? [] : signRows(this.zone(), this.boons().sight)));
   protected readonly raging = computed(() => {
     const d = this.duel();
     return d !== null && isRaging(d);
@@ -214,6 +272,7 @@ export class DuelModal {
   });
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
+  private readonly feast = viewChild<ElementRef<HTMLCanvasElement>>('feast');
   private frame = 0;
   private prev = 0;
   /** Milliseconds of animation since the last round was played. */
@@ -229,8 +288,15 @@ export class DuelModal {
       this.duel();
       if (!this.timed) this.draw(0);
     });
-    const observer = new ResizeObserver(() => this.draw(this.prev));
+    const observer = new ResizeObserver(() => {
+      this.draw(this.prev);
+      this.drawFeast();
+    });
     effect(() => observer.observe(this.canvas().nativeElement));
+    effect(() => {
+      const feast = this.feast();
+      if (feast) observer.observe(feast.nativeElement);
+    });
     if (this.timed) this.frame = requestAnimationFrame(this.step);
     inject(DestroyRef).onDestroy(() => {
       observer.disconnect();
@@ -243,7 +309,7 @@ export class DuelModal {
     this.since = null;
     this.lost = { heavy: 0, quick: 0, open: 0 };
     this.turned.set(false);
-    this.duel.set(startDuel(this.zone(), { power: this.power(), slots: this.slots() }, Math.random));
+    this.duel.set(startDuel(this.zone(), this.kit(), Math.random));
     this.read();
   }
 
@@ -265,11 +331,10 @@ export class DuelModal {
 
   /** Saves a real win (§7.6); the screen says so if it fails, and offers it again. */
   protected async save(): Promise<void> {
-    if (this.practice() || this.won) return;
+    if (this.practice() || this.win()) return;
     this.saving.set(true);
     try {
-      await (await this.store.ready()).defeatBoss(this.zone());
-      this.won = true;
+      this.win.set(await (await this.store.ready()).defeatBoss(this.zone()));
       this.saveError.set(null);
     } catch (error) {
       this.saveError.set(error instanceof Error ? error.message : String(error));
@@ -279,7 +344,7 @@ export class DuelModal {
   }
 
   protected close(): void {
-    void this.modals.dismiss(undefined, this.won ? 'won' : 'close');
+    void this.modals.dismiss(undefined, this.win() ? 'won' : 'close');
   }
 
   private read(): void {
@@ -325,8 +390,14 @@ export class DuelModal {
     this.frame = requestAnimationFrame(this.step);
   };
 
+  private drawFeast(): void {
+    const feast = this.feast();
+    const levels = new Map(this.village().map((b) => [b.buildingId, b.level]));
+    if (feast) paint(feast.nativeElement, (ctx, w, h) => drawVillage(ctx, w, h, levels, this.look(), true));
+  }
+
   private draw(now: number): void {
-    const still = startDuel(this.zone(), { power: this.power(), slots: this.slots() }, () => 0);
+    const still = startDuel(this.zone(), this.kit(), () => 0);
     const d = this.duel() ?? still;
     paint(this.canvas().nativeElement, (ctx, w, h) => drawFight(ctx, w, h, duelFrame(d, this.look(), now, this.timed ? this.since : null)));
   }

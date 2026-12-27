@@ -5,6 +5,7 @@
  */
 
 import type { Rarity, Slot } from '@metrum/fit-for-the-realm-content';
+import type { Finish } from '@metrum/fit-for-the-realm-domain';
 
 export const SLOT_GLYPHS: Readonly<Record<Slot, string>> = {
   boots: '🥾',
@@ -18,7 +19,9 @@ export const RARITY_NAMES: Readonly<Record<Rarity, string>> = { common: 'Common'
 
 /** What each currency is for, said wherever it is earned or shown. */
 export const TOKEN_USE = 'Earned by every task. Spend them on the Hero tab, under Equipment, to make your gear stronger.';
-export const GOLD_USE = 'Found on the road and in week chests. It builds your hero’s village: see the Village side of the Hero tab.';
+export const GOLD_USE = 'Found on the road and in week chests. Raise your village with it, and each building helps your hero: see the Village side of the Hero tab.';
+
+export const FINISH_NAMES: Readonly<Record<Finish, string>> = { masterwork: 'Masterwork', fine: 'Fine', plain: 'Plain', rough: 'Rough' };
 
 /** "6", or "6 + 2" with tempers. */
 export function powerText(item: { readonly power: number; readonly tempers: number }): string {

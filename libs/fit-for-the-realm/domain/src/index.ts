@@ -9,6 +9,7 @@
  * Phase 4: weeks, chests, the goal offer and unlocks (§9); the reminder schedule (§10).
  * Phase 5: the boss duel (§7.6); a boss no longer falls in the simulation.
  * Round 9 design revisit: each boss demands stats as well as power (§7.7).
+ * Round 10: what the village and relics give (§3.5–3.6), the forge (§8.5), the chest's choice (§9.1).
  */
 
 export * from './lib/dates.js';
@@ -21,6 +22,8 @@ export * from './lib/simulation.js';
 export * from './lib/duel.js';
 export * from './lib/demands.js';
 export * from './lib/gear.js';
+export * from './lib/boons.js';
+export * from './lib/forge.js';
 export * from './lib/weeks.js';
 export * from './lib/reminders.js';
 

@@ -82,7 +82,20 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
           <strong>+{{ result().rewards.tokens }}</strong>
         </div>
         <p class="use">Spend them on your gear: Hero tab, Equipment.</p>
+        @if (result().rewards.gold; as g) {
+          <div class="row">
+            <span>Gold</span>
+            <strong>+{{ g }}</strong>
+          </div>
+        }
       </section>
+
+      @if (forgeLit()) {
+        <section class="lit">
+          <h2>The forge is lit</h2>
+          <p>That is your goal for the week. The smith has the fire going: work a piece of your gear from the Today tab.</p>
+        </section>
+      }
 
       @if (boss(); as b) {
         <section class="gate">
@@ -135,6 +148,9 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
     .bar { height: 12px; border-radius: 6px; background: var(--ion-color-light); overflow: hidden; }
     .fill { height: 100%; background: var(--ion-color-primary); transition: width 900ms ease-out; }
     .use { margin: 0; font-size: 0.85rem; color: var(--ion-color-medium); }
+    .lit { margin: 16px 0; padding: 12px 14px; border-radius: 14px; background: radial-gradient(circle at 50% 0%, #b4531a, #4a2412); color: #fff3df; text-align: center; }
+    .lit h2 { margin: 0 0 4px; font-size: 1.15rem; }
+    .lit p { margin: 0; }
     .gate { margin: 24px 0; text-align: center; }
     .gate h2 { font-size: 1.3rem; margin: 0 0 8px; }
     .gate p { margin: 10px 0; }
@@ -201,6 +217,8 @@ export class RewardModal implements AfterViewInit {
   readonly camped = input(false);
   /** Camped before a boss with the power to face it, after this session. */
   readonly bossReady = input(false);
+  /** This session reached the week's goal, and the smithy's fire is lit (§8.5). */
+  readonly forgeLit = input(false);
 
   /** The boss to show: one just reached, or one the hero can now face. */
   protected readonly boss = computed(() => {

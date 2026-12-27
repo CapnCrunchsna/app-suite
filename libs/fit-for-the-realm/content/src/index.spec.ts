@@ -1,4 +1,4 @@
-import { ROTATION_ORDER, STARTING_TRACKS, TRACKS, ZONES } from './index.js';
+import { BUILDINGS, RELICS, ROTATION_ORDER, STARTING_TRACKS, TRACKS, ZONES } from './index.js';
 
 describe('content §3.3 zones', () => {
   it('has the ten zones in order, each boss strong enough to hold the next zone', () => {
@@ -7,6 +7,33 @@ describe('content §3.3 zones', () => {
     expect(ZONES[9]).toMatchObject({ boss: 'The Dragon', bossPower: 1000, length: 30000, goldPerHour: 20 });
     // §7.4 step 5 moves on after a boss without checking D[k+1]; that is safe only while B[k] ≥ D[k+1].
     for (let i = 0; i < 9; i++) expect(ZONES[i].bossPower).toBeGreaterThanOrEqual(ZONES[i + 1].holdAt);
+  });
+});
+
+describe('content §3.5–3.6 village and relics', () => {
+  it('has six buildings of three levels, each dearer than the last and each doing something', () => {
+    expect(BUILDINGS.map((b) => b.levels.map((l) => l.cost))).toEqual([
+      [50, 200, 750],
+      [120, 480, 1800],
+      [250, 1000, 3750],
+      [400, 1600, 6000],
+      [600, 2400, 9000],
+      [900, 3600, 13500],
+    ]);
+    for (const b of BUILDINGS) for (const l of b.levels) expect([b.id, Object.keys(l.boon).length > 0, l.does !== '']).toEqual([b.id, true, true]);
+    expect(BUILDINGS.map((b) => b.levels[0].does)).toEqual([
+      'Conditioning starts to drain 1 day later.',
+      'Every task gives 10% more conditioning.',
+      'Tempering costs 1 token less, and the forge is lit once in every week you reach your goal.',
+      '1 more heart in every duel.',
+      'The house stands your hero a round: 20 gold for every task you log.',
+      'Sees which stats the next three bosses will demand.',
+    ]);
+  });
+
+  it('has a relic for every boss, in order', () => {
+    expect(RELICS.map((r) => r.zone)).toEqual(ZONES.map((z) => z.k));
+    for (const r of RELICS) expect(Object.keys(r.boon)).toHaveLength(1);
   });
 });
 

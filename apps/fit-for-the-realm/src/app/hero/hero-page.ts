@@ -3,8 +3,8 @@
  * and the way into its duel (§7.6), or the hint when camped short of it (§7.5), the road as one
  * scene per zone with a rematch at each beaten boss, power with its breakdown, the
  * conditioning bar and its state (§7.2), stats per track, what tokens and gold are for, the
- * equipment slots with equip, temper and let go (§8.2–8.4), and the journal. Its Village side
- * (Phase 6) builds the village with gold (§3.5). Opening the tab runs the simulation up to now (§7.3).
+ * equipment slots with equip, temper and let go (§8.2–8.4) and the relic worn (§3.6), and the
+ * journal. Its Village side raises the village with gold (§3.5). Opening the tab runs the simulation up to now (§7.3).
  */
 
 import { DecimalPipe } from '@angular/common';
@@ -25,8 +25,8 @@ import { IonButton } from '@ionic/angular/ion-button';
 import { IonLabel } from '@ionic/angular/ion-label';
 import { IonSegment } from '@ionic/angular/ion-segment';
 import { IonSegmentButton } from '@ionic/angular/ion-segment-button';
-import { LEGEND_TITLE, ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type BuildingId, type Slot, type Zone } from '@metrum/fit-for-the-realm-content';
-import type { Built, GameRepo, Hero, Item } from '@metrum/fit-for-the-realm-data';
+import { LEGEND_TITLE, RELICS, type Relic, ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type BuildingId, type Slot, type Zone } from '@metrum/fit-for-the-realm-content';
+import type { Built, GameRepo, Hero, Item, JournalEntry } from '@metrum/fit-for-the-realm-data';
 import {
   basePower,
   bossHint,
@@ -36,8 +36,8 @@ import {
   floorOf,
   powerBreakdown,
   temperCost,
-  temperRefund,
   type BossHint,
+  type Boons,
   type PowerBreakdown,
 } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
@@ -98,6 +98,12 @@ interface View {
   readonly journal: readonly { readonly id: string; readonly when: string; readonly text: string }[];
   readonly look: Look;
   readonly village: readonly Built[];
+  readonly boons: Boons;
+  /** Every relic won, in boss order. */
+  readonly relics: readonly Relic[];
+  readonly worn: Relic | null;
+  /** The boss that fell in the last day, if one did: the village is still feasting (§3.5). */
+  readonly festival: string | null;
 }
 
 @Component({
@@ -152,6 +158,8 @@ interface View {
             [gold]="v.hero.gold"
             [perHour]="v.zone.goldPerHour"
             [look]="v.look"
+            [bossesCleared]="v.hero.bossesCleared"
+            [festival]="v.festival"
             [busy]="busy()"
             [error]="gearError()"
             (build)="build($event)"
@@ -273,7 +281,7 @@ interface View {
                             } @else {
                               <ion-button size="small" fill="outline" [disabled]="busy()" (click)="equip(i.id)">Equip</ion-button>
                             }
-                            @if (temperCost(i.tempers); as cost) {
+                            @if (temperCost(i.tempers, v.boons.temperOff); as cost) {
                               <ion-button size="small" fill="clear" [disabled]="busy() || v.hero.tokens < cost" (click)="temper(i.id)">
                                 Temper to {{ i.power + i.tempers + 1 }} · {{ cost }} tokens
                               </ion-button>
@@ -294,6 +302,40 @@ interface View {
                         Let go of all {{ s.spares.length }} spares
                       </ion-button>
                     }
+                  }
+                </li>
+              }
+              @if (v.relics.length) {
+                <li [class.open]="relicsOpen()">
+                  <button type="button" class="slot" [attr.aria-expanded]="relicsOpen()" (click)="relicsOpen.set(!relicsOpen())">
+                    <span class="glyph" aria-hidden="true">{{ v.worn?.glyph ?? '◌' }}</span>
+                    <span class="what">
+                      <small>Relic · {{ v.relics.length }} of {{ allRelics }} won</small>
+                      @if (v.worn; as r) {
+                        <span class="item-name">{{ r.name }}</span>
+                        <small>{{ r.does }}</small>
+                      } @else {
+                        <span class="none">None worn</span>
+                      }
+                    </span>
+                  </button>
+                  @if (relicsOpen()) {
+                    <p class="temper-why">Each boss leaves one, the first time it falls. Your hero wears one at a time, and can change it whenever you like.</p>
+                    <ul class="owned">
+                      @for (r of v.relics; track r.zone) {
+                        <li>
+                          <span class="item-name">{{ r.glyph }} {{ r.name }}</span>
+                          <small>{{ r.does }}</small>
+                          <span class="acts">
+                            @if (r === v.worn) {
+                              <span class="on">Worn</span>
+                            } @else {
+                              <ion-button size="small" fill="outline" [disabled]="busy()" (click)="wear(r.zone)">Wear</ion-button>
+                            }
+                          </span>
+                        </li>
+                      }
+                    </ul>
                   }
                 </li>
               }
@@ -400,6 +442,8 @@ export class HeroPage implements ViewWillEnter {
   protected readonly tokenUse = TOKEN_USE;
   protected readonly goldUse = GOLD_USE;
   protected readonly temperCost = temperCost;
+  protected readonly allRelics = RELICS.length;
+  protected readonly relicsOpen = signal(false);
   protected readonly openSlot = signal<Slot | null>(null);
   protected readonly busy = signal(false);
   protected readonly gearError = signal<string | null>(null);
@@ -447,13 +491,17 @@ export class HeroPage implements ViewWillEnter {
     return this.gearAction((game) => game.equip(itemId));
   }
 
+  protected wear(zone: number): Promise<void> {
+    return this.gearAction((game) => game.wearRelic(zone));
+  }
+
   protected temper(itemId: string): Promise<void> {
     return this.gearAction((game) => game.temper(itemId));
   }
 
   /** §8.4: asks first, since a let-go item doesn't come back. */
   protected async letGo(items: readonly Item[]): Promise<void> {
-    const refund = items.reduce((sum, i) => sum + temperRefund(i.tempers), 0);
+    const refund = items.reduce((sum, i) => sum + i.tokensSpent, 0);
     const what = items.length === 1 ? items[0].name : `these ${items.length} items`;
     const alert = await this.alerts.create({
       header: `Let go of ${what}?`,
@@ -499,7 +547,7 @@ export class HeroPage implements ViewWillEnter {
       // §7.3: the Hero tab opening is one of the points the simulation runs.
       await this.store.catchUp();
       const game = await this.store.ready();
-      const [settings, hero, tracks, gear, journal, items, found, falls, village, demands] = await Promise.all([
+      const [settings, hero, tracks, gear, journal, items, found, falls, village, demands, boons] = await Promise.all([
         game.settings(),
         game.hero(),
         game.tracks(),
@@ -510,6 +558,7 @@ export class HeroPage implements ViewWillEnter {
         game.journalOf(['boss_cleared']),
         game.village(),
         game.demands(),
+        game.boons(),
       ]);
       if (!settings || !hero) {
         this.view.set(null);
@@ -533,7 +582,7 @@ export class HeroPage implements ViewWillEnter {
         goal: nextGoal(hero, power.power, tracks.find((t) => t.trackId === 'walk')?.level ?? 1, demands),
         power,
         conditioningPct: (100 * hero.conditioning) / CONDITIONING_MAX,
-        conditioningText: stateText(hero.conditioning, hero.lastSessionAt, appClock.now()),
+        conditioningText: stateText(hero.conditioning, hero.lastSessionAt, appClock.now(), boons.graceDays),
         hint: camped ? { ...bossHint(zone.bossPower, base, gear, hero.conditioning), boss: zone.boss, bossPower: zone.bossPower } : null,
         stats: ROTATION_ORDER.flatMap((id) => {
           const t = placed.find((p) => p.trackId === id);
@@ -558,6 +607,10 @@ export class HeroPage implements ViewWillEnter {
         journal: journal.map((j) => ({ id: j.id, when: journalWhen(j.at), text: journalText(j) })),
         look,
         village,
+        boons,
+        relics: RELICS.slice(0, hero.bossesCleared),
+        worn: hero.wornRelic === null ? null : RELICS[hero.wornRelic - 1],
+        festival: village.length ? feastFor(falls[falls.length - 1], appClock.now()) : null,
       });
       this.failure.set(null);
       this.centreRoad(hero.zone);
@@ -579,8 +632,14 @@ function roadMark(k: number, hero: Hero): RoadMark {
   return k < hero.frontierZone ? 'reached' : 'locked';
 }
 
-function stateText(conditioning: number, lastSessionAt: string | null, now: string): string {
-  const s = conditioningState(conditioning, lastSessionAt, now);
+/** The boss a village is still feasting for: one that fell in the last 24 hours. */
+function feastFor(fall: JournalEntry | undefined, now: string): string | null {
+  if (!fall || Date.parse(now) - Date.parse(fall.at) > 86_400_000) return null;
+  return ZONES[Number(fall.payload['zone']) - 1]?.boss ?? null;
+}
+
+function stateText(conditioning: number, lastSessionAt: string | null, now: string, graceDays: number): string {
+  const s = conditioningState(conditioning, lastSessionAt, now, graceDays);
   switch (s.kind) {
     case 'empty':
       return 'Empty';

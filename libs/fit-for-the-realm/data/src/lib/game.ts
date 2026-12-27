@@ -11,15 +11,27 @@
  * Phase 4 adds the week to the same transaction (§5.4 step 4), and the rollover: closing
  * finished weeks, their chests, the goal offer and unlocks (§9).
  * Phase 5 adds the win over a boss (§7.6): the simulation camps before it, the player beats it.
- * Phase 6 adds the village (§3.5), and Settings' export and delete all data (§11).
+ * Phase 6 adds the village (§3.5), and Settings' export and delete all data (§11); then what the
+ * village and the boss relics give (§3.5–3.6), the forge (§8.5) and the chest's choice (§9.1).
  */
 
-import { BUILDINGS, STARTING_TRACKS, TRACKS, ZONES, type BuildingId, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
+import { BUILDINGS, RELICS, STARTING_TRACKS, TRACKS, ZONES, type BuildingId, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
   addDays,
   advance,
   autoEquips,
+  boonsOf,
+  type Boons,
+  canForge,
+  chestDrop,
+  chestExtra,
+  type ChestPick,
   chestReward,
+  festivalGold,
+  type Finish,
+  FORGE_TOKENS,
+  forgeLit,
+  mostTrained,
   clampGoal,
   goalOfferDue,
   lastClosedWeek,
@@ -54,7 +66,6 @@ import {
   seededRng,
   SESSION_REWARDS,
   temperCost,
-  temperRefund,
   type ChangeReason,
   type DropSource,
   type NewItem,
@@ -126,6 +137,8 @@ export interface Demand extends DemandStatus {
 
 export interface Hero extends HeroState {
   readonly tokens: number;
+  /** The relic worn (§3.6), by the `k` of the boss it came from. The hero owns every one up to `bossesCleared`. */
+  readonly wornRelic: number | null;
 }
 
 /** What one run of the simulation did. */
@@ -160,6 +173,8 @@ export interface Item {
   readonly rarity: Rarity;
   readonly power: number;
   readonly tempers: number;
+  /** Effort tokens spent on its tempers, given back when it is let go (§8.4). */
+  readonly tokensSpent: number;
   readonly source: DropSource;
   readonly sessionId: string;
   readonly equipped: boolean;
@@ -178,7 +193,13 @@ export interface LogResult {
   readonly change: LevelChange | null;
   readonly nextTrackId: TrackId | null;
   /** §8.1. The week's tier points are in its `weeks` row, paid out by its chest (§9.1). */
-  readonly rewards: { readonly conditioningBefore: number; readonly conditioningAfter: number; readonly tokens: number };
+  readonly rewards: {
+    readonly conditioningBefore: number;
+    readonly conditioningAfter: number;
+    readonly tokens: number;
+    /** From the tavern or a relic; 0 without. */
+    readonly gold: number;
+  };
   /** §8.2: the Hard drop, then the promotion drop; empty for an Easy or Medium that didn't promote. */
   readonly drops: readonly Drop[];
   /**
@@ -213,13 +234,50 @@ export class CannotLetGoError extends Error {}
 /** The boss is not there to fight: the hero is not camped before it, or lacks the power (§7.6). */
 export class CannotFightError extends Error {}
 
-/** Building refused: it is already built, or the gold doesn't cover it (§3.5). */
+/** Building refused: it is at its top level, or the gold doesn't cover the next (§3.5). */
 export class CannotBuildError extends Error {}
 
-/** A building of the village, and when it went up (§3.5). */
+/** The forge refused: no fire is lit, or the item takes no more tempers (§8.5). */
+export class CannotForgeError extends Error {}
+
+/** A building of the village: its level, and when it first went up (§3.5). */
 export interface Built {
   readonly buildingId: BuildingId;
+  readonly level: number;
   readonly builtAt: string;
+}
+
+/** A week chest waiting to be opened (§9.1), with what each of its three picks would add. */
+export interface Chest extends Week {
+  /** What it holds whichever is picked. */
+  readonly holds: { readonly tokens: number; readonly gold: number };
+  /** The tokens pick and the gold pick. */
+  readonly extra: { readonly tokens: number; readonly gold: number };
+  /** The gear pick. */
+  readonly gear: NewItem;
+  /** The power of what the gear's slot has equipped now (tempers included), if anything. */
+  readonly equippedPower: number | null;
+}
+
+export interface OpenedChest {
+  readonly tokens: number;
+  readonly gold: number;
+  readonly drop: Drop | null;
+}
+
+/** What a session at the forge made (§8.5). */
+export interface Forged {
+  readonly item: Item;
+  readonly finish: Finish;
+  readonly tokens: number;
+}
+
+/** What a boss's fall brings (§7.6): the road, its relic, and the village's festival. */
+export interface BossWin {
+  readonly hero: Hero;
+  /** The relic's boss, `zone` again; `worn` when the hero put it on, having no other. */
+  readonly relic: { readonly zone: number; readonly worn: boolean };
+  readonly festivalGold: number;
 }
 
 /** Every table that holds the player's game, in the order an export lists them (§11). */
@@ -277,6 +335,7 @@ interface HeroRow {
   gold: number;
   tokens: number;
   sim_at: string;
+  worn_relic: number | null;
 }
 
 const toHero = (r: HeroRow): Hero => ({
@@ -290,6 +349,7 @@ const toHero = (r: HeroRow): Hero => ({
   gold: r.gold,
   tokens: r.tokens,
   simAt: r.sim_at,
+  wornRelic: r.worn_relic,
 });
 
 const toSession = (r: SessionRow): Session => ({
@@ -428,15 +488,36 @@ export class GameRepo {
     return { app: 'fit-for-the-realm', exportedAt: this.clock.now(), tables };
   }
 
-  /** The buildings put up so far, oldest first (§3.5). */
+  /** The buildings put up so far and their levels, oldest first (§3.5). */
   async village(): Promise<Built[]> {
-    const rows = await this.db.all<{ building_id: string; built_at: string }>('SELECT * FROM village ORDER BY built_at, rowid');
-    return rows.map((r) => ({ buildingId: r.building_id as BuildingId, builtAt: r.built_at }));
+    return villageIn(this.db);
+  }
+
+  /** What the village and the worn relic give now (§3.5–3.6). */
+  async boons(): Promise<Boons> {
+    return boonsIn(this.db);
+  }
+
+  /** Wears a relic the hero has won, by its boss (§3.6), or none. Runs the simulation up to now first, as `equip`. */
+  async wearRelic(zone: number | null): Promise<void> {
+    const now = this.clock.now();
+    await this.db.transaction(async (tx) => {
+      await simulate(tx, this.clock, now);
+      const hero = await heroIn(tx);
+      if (zone !== null && (!RELICS[zone - 1] || zone > hero.bossesCleared)) throw new Error(`The hero has no relic of boss ${zone}`);
+      await tx.run('UPDATE hero SET worn_relic = ? WHERE id = 1', [zone]);
+    });
+  }
+
+  /** Playtest mode's gold, to try the village's later levels without weeks on the road. */
+  async playtestGold(amount: number): Promise<void> {
+    await this.db.run('UPDATE hero SET gold = gold + ? WHERE id = 1', [amount]);
   }
 
   /**
-   * Builds one of the village's buildings (§3.5) for its gold, once. Runs the simulation up to
-   * now first, so the gold walked in so far counts. Cosmetic: nothing here touches power.
+   * Raises one of the village's buildings by a level (§3.5) for that level's gold. Runs the
+   * simulation up to now first, so the gold walked in so far counts and the hours before keep the
+   * boons they had.
    */
   async build(buildingId: BuildingId): Promise<{ readonly built: Built; readonly gold: number }> {
     const now = this.clock.now();
@@ -444,13 +525,16 @@ export class GameRepo {
       const building = BUILDINGS.find((b) => b.id === buildingId);
       if (!building) throw new CannotBuildError(`There is no building called ${buildingId}`);
       await simulate(tx, this.clock, now);
-      const [already] = await tx.all<{ n: number }>('SELECT COUNT(*) AS n FROM village WHERE building_id = ?', [buildingId]);
-      if (already.n > 0) throw new CannotBuildError(`The ${building.name} is already built`);
+      const standing = (await villageIn(tx)).find((b) => b.buildingId === buildingId);
+      const level = (standing?.level ?? 0) + 1;
+      const next = building.levels[level - 1];
+      if (!next) throw new CannotBuildError(`The ${building.name} is as good as it gets`);
       const [hero] = await tx.all<{ gold: number }>('SELECT gold FROM hero WHERE id = 1');
-      if (!hero || hero.gold < building.cost) throw new CannotBuildError(`The ${building.name} costs ${building.cost} gold`);
-      await tx.run('UPDATE hero SET gold = gold - ? WHERE id = 1', [building.cost]);
-      await tx.run('INSERT INTO village (building_id, built_at) VALUES (?, ?)', [buildingId, now]);
-      return { built: { buildingId, builtAt: now }, gold: hero.gold - building.cost };
+      if (!hero || hero.gold < next.cost) throw new CannotBuildError(`The ${building.name} costs ${next.cost} gold`);
+      await tx.run('UPDATE hero SET gold = gold - ? WHERE id = 1', [next.cost]);
+      if (standing) await tx.run('UPDATE village SET level = ? WHERE building_id = ?', [level, buildingId]);
+      else await tx.run('INSERT INTO village (building_id, built_at, level) VALUES (?, ?, 1)', [buildingId, now]);
+      return { built: { buildingId, level, builtAt: standing?.builtAt ?? now }, gold: hero.gold - next.cost };
     });
   }
 
@@ -538,14 +622,17 @@ export class GameRepo {
       // §8.1: conditioning and tokens, and `last_session_at`, which restarts the drain's grace.
       const [before] = await tx.all<{ conditioning: number }>('SELECT conditioning FROM hero WHERE id = 1');
       if (!before) throw new Error('The hero does not exist yet');
+      const boons = await boonsIn(tx);
       const rewards = {
         conditioningBefore: before.conditioning,
-        conditioningAfter: gainConditioning(before.conditioning, input.tier),
-        tokens: SESSION_REWARDS[input.tier].tokens,
+        conditioningAfter: gainConditioning(before.conditioning, input.tier, boons.conditioningPct),
+        tokens: SESSION_REWARDS[input.tier].tokens + boons.sessionTokens,
+        gold: boons.sessionGold,
       };
-      await tx.run('UPDATE hero SET conditioning = ?, tokens = tokens + ?, last_session_at = ? WHERE id = 1', [
+      await tx.run('UPDATE hero SET conditioning = ?, tokens = tokens + ?, gold = gold + ?, last_session_at = ? WHERE id = 1', [
         rewards.conditioningAfter,
         rewards.tokens,
+        rewards.gold,
         now,
       ]);
 
@@ -637,22 +724,22 @@ export class GameRepo {
   }
 
   /** §9.1: closed weeks that met their goal and whose chest is unopened, oldest first. */
-  async chests(): Promise<Week[]> {
+  async chests(): Promise<Chest[]> {
     const rows = await this.db.all<WeekRow>(
       `SELECT * FROM weeks
        WHERE week_start <= COALESCE((SELECT weeks_closed_through FROM settings WHERE id = 1), '')
          AND active_days >= goal AND chest_opened_at IS NULL
        ORDER BY week_start`,
     );
-    return rows.map(toWeek);
+    return Promise.all(rows.map((r) => chestIn(this.db, r)));
   }
 
   /**
-   * Opens a week's chest (§9.1): tokens = its tier points, gold = 50 × its goal, and
-   * `chest_opened_at` stamped. Writes a `chest` journal entry, already seen, since the
-   * player opened it on Today.
+   * Opens a week's chest (§9.1): tokens = its tier points, gold = 50 × its goal, and the one of
+   * three the player picked, with `chest_opened_at` stamped. Writes a `chest` journal entry,
+   * already seen, since the player opened it on Today.
    */
-  async openChest(weekStart: LocalDate): Promise<{ readonly tokens: number; readonly gold: number }> {
+  async openChest(weekStart: LocalDate, pick: ChestPick): Promise<OpenedChest> {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
       const [row] = await tx.all<WeekRow>(
@@ -661,15 +748,53 @@ export class GameRepo {
         [weekStart],
       );
       if (!row) throw new Error(`No chest waiting for the week of ${weekStart}`);
-      const reward = chestReward(toWeek(row));
+      // As `equip`: gear found here must not change the hours before it.
+      await simulate(tx, this.clock, now);
+      const chest = await chestIn(tx, row);
+      const reward = {
+        tokens: chest.holds.tokens + (pick === 'tokens' ? chest.extra.tokens : 0),
+        gold: chest.holds.gold + (pick === 'gold' ? chest.extra.gold : 0),
+      };
       await tx.run('UPDATE hero SET tokens = tokens + ?, gold = gold + ? WHERE id = 1', [reward.tokens, reward.gold]);
       await tx.run('UPDATE weeks SET chest_opened_at = ? WHERE week_start = ?', [now, weekStart]);
       await tx.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, 'chest', ?, 1)", [
         this.clock.newId(),
         now,
-        JSON.stringify({ weekStart, activeDays: row.active_days, goal: row.goal, ...reward }),
+        JSON.stringify({ weekStart, activeDays: row.active_days, goal: row.goal, pick, ...reward }),
       ]);
-      return reward;
+      const drop = pick === 'gear' ? await dropItem(tx, this.clock, chest.gear, await sessionOfTrack(tx, weekStart, chest.gear.slot), now) : null;
+      return { ...reward, drop };
+    });
+  }
+
+  /** §8.5: the week whose forge is lit on `today`, or null. Null without a smithy. */
+  async forge(today: LocalDate): Promise<LocalDate | null> {
+    return forgeIn(this.db, today);
+  }
+
+  /**
+   * Works an item at the lit forge (§8.5), once for its week: a Masterwork tempers it for free, any
+   * other finish pays a few effort tokens. Runs the simulation up to now first, as `equip`.
+   */
+  async useForge(itemId: string, finish: Finish, today: LocalDate): Promise<Forged> {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const week = await forgeIn(tx, today);
+      if (!week) throw new CannotForgeError('The forge is not lit');
+      const item = await itemIn(tx, itemId);
+      if (!canForge(item)) throw new CannotForgeError(`${item.name} is fully tempered`);
+      await simulate(tx, this.clock, now);
+      const tempers = item.tempers + (finish === 'masterwork' ? 1 : 0);
+      const tokens = FORGE_TOKENS[finish];
+      await tx.run('UPDATE items SET tempers = ? WHERE id = ?', [tempers, itemId]);
+      await tx.run('UPDATE hero SET tokens = tokens + ? WHERE id = 1', [tokens]);
+      await tx.run('UPDATE weeks SET forged_at = ? WHERE week_start = ?', [now, week]);
+      await tx.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, 'forge', ?, 1)", [
+        this.clock.newId(),
+        now,
+        JSON.stringify({ weekStart: week, itemId, name: item.name, finish, power: item.power + tempers, tokens }),
+      ]);
+      return { item: { ...item, tempers }, finish, tokens };
     });
   }
 
@@ -714,21 +839,21 @@ export class GameRepo {
   }
 
   /**
-   * Tempers an owned item (§8.3): +1 power for `3 × (tempers + 1)` effort tokens, five times
-   * at most. Only tokens pay; gold never does. Runs the simulation up to now first, as `equip`.
+   * Tempers an owned item (§8.3): +1 power for `3 × (tempers + 1)` effort tokens, less what the
+   * smithy takes off, five times at most. Only tokens pay; gold never does. Runs the simulation up to now first, as `equip`.
    */
   async temper(itemId: string): Promise<{ readonly item: Item; readonly tokens: number }> {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
       await simulate(tx, this.clock, now);
       const item = await itemIn(tx, itemId);
-      const cost = temperCost(item.tempers);
+      const cost = temperCost(item.tempers, (await boonsIn(tx)).temperOff);
       if (cost === null) throw new CannotTemperError(`${item.name} is fully tempered`);
       const [hero] = await tx.all<{ tokens: number }>('SELECT tokens FROM hero WHERE id = 1');
       if (!hero || hero.tokens < cost) throw new CannotTemperError(`Tempering costs ${cost} effort tokens`);
       await tx.run('UPDATE hero SET tokens = tokens - ? WHERE id = 1', [cost]);
-      await tx.run('UPDATE items SET tempers = tempers + 1 WHERE id = ?', [itemId]);
-      return { item: { ...item, tempers: item.tempers + 1 }, tokens: hero.tokens - cost };
+      await tx.run('UPDATE items SET tempers = tempers + 1, tokens_spent = tokens_spent + ? WHERE id = ?', [cost, itemId]);
+      return { item: { ...item, tempers: item.tempers + 1, tokensSpent: item.tokensSpent + cost }, tokens: hero.tokens - cost };
     });
   }
 
@@ -743,7 +868,7 @@ export class GameRepo {
       for (const id of new Set(itemIds)) {
         const item = await itemIn(tx, id);
         if (item.equipped) throw new CannotLetGoError(`${item.name} is equipped`);
-        refunded += temperRefund(item.tempers);
+        refunded += item.tokensSpent;
         await tx.run('DELETE FROM items WHERE id = ?', [id]);
       }
       await tx.run('UPDATE hero SET tokens = tokens + ? WHERE id = 1', [refunded]);
@@ -793,10 +918,11 @@ export class GameRepo {
   /**
    * The player has won the duel with boss `zone` (§7.6). Refused unless the hero was camped
    * before it with the power to face it. Runs the simulation up to now first, as `equip`, then
-   * clears the boss and moves the hero on. The journal entries are written already seen: the
+   * clears the boss and moves the hero on, gives its relic (§3.6), put on if the hero wears none,
+   * and the village's festival gold (§3.5). The journal entries are written already seen: the
    * player was there.
    */
-  async defeatBoss(zone: number): Promise<Hero> {
+  async defeatBoss(zone: number): Promise<BossWin> {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
       const before = await heroIn(tx);
@@ -810,9 +936,13 @@ export class GameRepo {
       await simulate(tx, this.clock, now);
       const { state, events } = defeatBoss(await heroIn(tx), zone, now);
       await writeHero(tx, state);
-      await writeEvents(tx, this.clock, events, true);
+      const gold = festivalGold(zone, await villageIn(tx));
+      const worn = before.wornRelic === null;
+      await tx.run('UPDATE hero SET gold = gold + ?, worn_relic = COALESCE(worn_relic, ?) WHERE id = 1', [gold, zone]);
+      const told = events.map((e) => (e.kind === 'boss_cleared' ? { ...e, relic: RELICS[zone - 1].name, festivalGold: gold } : e));
+      await writeEvents(tx, this.clock, told, true);
       await setDemands(tx);
-      return heroIn(tx);
+      return { hero: await heroIn(tx), relic: { zone, worn }, festivalGold: gold };
     });
   }
 
@@ -881,6 +1011,7 @@ interface WeekRow {
   active_days: number;
   tier_points: number;
   chest_opened_at: string | null;
+  forged_at: string | null;
 }
 
 const toWeek = (r: WeekRow): Week => ({
@@ -900,6 +1031,44 @@ interface JournalRow {
 
 const toEntry = (r: JournalRow): JournalEntry => ({ id: r.id, at: r.at, kind: r.kind, payload: JSON.parse(r.payload) as Record<string, unknown> });
 
+async function villageIn(ex: SqlExecutor): Promise<Built[]> {
+  const rows = await ex.all<{ building_id: string; built_at: string; level: number }>('SELECT * FROM village ORDER BY built_at, rowid');
+  return rows.map((r) => ({ buildingId: r.building_id as BuildingId, level: r.level, builtAt: r.built_at }));
+}
+
+async function boonsIn(ex: SqlExecutor): Promise<Boons> {
+  const [h] = await ex.all<{ worn_relic: number | null }>('SELECT worn_relic FROM hero WHERE id = 1');
+  return boonsOf(await villageIn(ex), h?.worn_relic ?? null);
+}
+
+/** The week's sessions, oldest first. */
+async function sessionsOfWeek(ex: SqlExecutor, weekStart: LocalDate): Promise<Session[]> {
+  const rows = await ex.all<SessionRow>('SELECT * FROM sessions WHERE local_date BETWEEN ? AND ? ORDER BY done_at', [weekStart, addDays(weekStart, 6)]);
+  return rows.map(toSession);
+}
+
+/** The newest session of the week on the track that fills `slot`: where the chest's gear is said to come from. */
+async function sessionOfTrack(ex: SqlExecutor, weekStart: LocalDate, slot: Slot): Promise<string> {
+  return (await sessionsOfWeek(ex, weekStart)).filter((s) => TRACKS[s.trackId].slot === slot).slice(-1)[0].id;
+}
+
+/** §9.1: what a waiting chest holds and offers. Its gear is seeded by the week, so looking again never rolls again. */
+async function chestIn(ex: SqlExecutor, row: WeekRow): Promise<Chest> {
+  const week = toWeek(row);
+  const trackId = mostTrained(await sessionsOfWeek(ex, week.weekStart));
+  if (!trackId) throw new Error(`The week of ${week.weekStart} has no sessions`);
+  const [track] = await ex.all<TrackRow>('SELECT * FROM track_state WHERE track_id = ?', [trackId]);
+  const gear = chestDrop(trackId, track?.level ?? 1, seededRng(`chest-${week.weekStart}`));
+  const worn = await equippedIn(ex, gear.slot);
+  return { ...week, holds: chestReward(week), extra: chestExtra(week), gear, equippedPower: worn ? effectivePower(worn) : null };
+}
+
+async function forgeIn(ex: SqlExecutor, today: LocalDate): Promise<LocalDate | null> {
+  if (!(await villageIn(ex)).some((b) => b.buildingId === 'smithy')) return null;
+  const rows = await ex.all<WeekRow>('SELECT * FROM weeks WHERE week_start >= ?', [addDays(weekStartOf(today), -7)]);
+  return forgeLit(rows.map((r) => ({ ...toWeek(r), forgedAt: r.forged_at })), today);
+}
+
 async function gearIn(ex: SqlExecutor): Promise<number> {
   const [r] = await ex.all<{ g: number }>('SELECT COALESCE(SUM(power + tempers), 0) AS g FROM items WHERE equipped = 1');
   return r?.g ?? 0;
@@ -912,6 +1081,7 @@ interface ItemRow {
   rarity: Rarity;
   power: number;
   tempers: number;
+  tokens_spent: number;
   source: DropSource;
   session_id: string;
   equipped: number;
@@ -925,6 +1095,7 @@ const toItem = (r: ItemRow): Item => ({
   rarity: r.rarity,
   power: r.power,
   tempers: r.tempers,
+  tokensSpent: r.tokens_spent,
   source: r.source,
   sessionId: r.session_id,
   equipped: r.equipped === 1,
@@ -951,7 +1122,7 @@ async function dropItem(ex: SqlExecutor, clock: Clock, drop: NewItem, sessionId:
   const previous = await equippedIn(ex, drop.slot);
   const equipped = autoEquips(drop.power, previous ? effectivePower(previous) : null);
   if (equipped) await ex.run('UPDATE items SET equipped = 0 WHERE slot = ? AND equipped = 1', [drop.slot]);
-  const item: Item = { ...drop, id: clock.newId(), tempers: 0, sessionId, equipped, createdAt: now };
+  const item: Item = { ...drop, id: clock.newId(), tempers: 0, tokensSpent: 0, sessionId, equipped, createdAt: now };
   await ex.run(
     `INSERT INTO items (id, slot, name, rarity, power, tempers, source, session_id, equipped, created_at)
      VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
@@ -979,7 +1150,9 @@ async function simulate(ex: SqlExecutor, clock: Clock, until: string): Promise<S
   const gear = await gearIn(ex);
   const walkLevel = tracks.find((t) => t.track_id === 'walk')?.level ?? 1;
 
-  const result = advance(toHero(row), { walkLevel, power: (c) => heroPower(base, gear, c) }, until);
+  const { graceDays } = await boonsIn(ex);
+
+  const result = advance(toHero(row), { walkLevel, power: (c) => heroPower(base, gear, c), graceDays }, until);
   const s = result.state;
   const outcome = { steps: result.steps, events: result.events, from, to: { zone: s.zone, position: s.position } };
   if (result.steps > 0) {
@@ -1029,7 +1202,7 @@ async function heroIn(ex: SqlExecutor): Promise<Hero> {
   return toHero(r);
 }
 
-/** Every column but the tokens, which the simulation never touches. */
+/** Every column but the tokens and the relic, which the simulation never touches. */
 async function writeHero(ex: SqlExecutor, s: HeroState): Promise<void> {
   await ex.run(
     `UPDATE hero SET conditioning = ?, zone = ?, position = ?, frontier_zone = ?, bosses_cleared = ?,
@@ -1038,7 +1211,7 @@ async function writeHero(ex: SqlExecutor, s: HeroState): Promise<void> {
   );
 }
 
-async function writeEvents(ex: SqlExecutor, clock: Clock, events: readonly SimEvent[], seen: boolean): Promise<void> {
+async function writeEvents(ex: SqlExecutor, clock: Clock, events: readonly (SimEvent & Record<string, unknown>)[], seen: boolean): Promise<void> {
   for (const { kind, at, ...payload } of events) {
     await ex.run('INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, ?, ?, ?)', [clock.newId(), at, kind, JSON.stringify(payload), seen ? 1 : 0]);
   }

@@ -2,7 +2,7 @@
 
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
-import { answer, DRILLS, LEARN_AT, showMs, startSpar, type Drill, type Spar } from './sparring';
+import { answer, DRILLS, LEARN_AT, showMs, shown, startSpar, type Drill, type Spar } from './sparring';
 
 const NAMES: Readonly<Record<Drill, string>> = { strike: 'Strike', guard: 'Guard', dodge: 'Dodge' };
 const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', dodge: '↷' };
@@ -19,7 +19,7 @@ const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', d
     </p>
     <div class="yard" aria-hidden="true">
       @for (d of drills; track d) {
-        <div class="post" [class.lit]="lit() === d">{{ marks[d] }}</div>
+        <div class="post" [class.lit]="lit() === d" [class.feint]="lit() === d && feinting()">{{ lit() === d && feinting() ? '✕' : marks[d] }}</div>
       }
     </div>
     @if (s.over) {
@@ -50,6 +50,7 @@ const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', d
     .yard { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 16px; border-radius: 12px; background: #6d8c4e; }
     .post { display: grid; place-items: center; height: 72px; font-size: 2rem; border-radius: 10px; background: #8a6a44; color: #f4ead6; transition: transform 0.08s, background 0.08s; }
     .post.lit { background: #f2b134; color: #2b2118; transform: scale(1.08); }
+    .post.feint { background: #b3392f; color: #fff; transform: none; }
     .answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
     .end { text-align: center; }
     .end h2 { margin: 12px 0 4px; color: #f2b134; }
@@ -64,6 +65,8 @@ export class SparringGame {
   protected readonly phase = signal<'idle' | 'show' | 'answer'>('idle');
   /** The post lit up: the trainer's drill being shown, or the player's tap. */
   protected readonly lit = signal<Drill | null>(null);
+  /** The lit drill is a feint: leave it out. */
+  protected readonly feinting = signal(false);
   private timers: ReturnType<typeof setTimeout>[] = [];
 
   constructor() {
@@ -82,7 +85,11 @@ export class SparringGame {
     this.spar.set(after);
     this.flash(d, 180);
     if (after.over) this.phase.set('idle');
-    else if (after.seq.length > before.seq.length) this.later(() => this.show(), 500);
+    else if (after.seq.length > before.seq.length) {
+      // The trainer's turn from this moment, or a quick extra tap would answer a sequence not yet shown.
+      this.phase.set('show');
+      this.later(() => this.show(), 500);
+    }
   }
 
   /** Lights the sequence one drill at a time, then hands over to the player. */
@@ -91,11 +98,13 @@ export class SparringGame {
     this.phase.set('show');
     const s = this.spar();
     const ms = showMs(s);
-    s.seq.forEach((d, i) => this.later(() => this.flash(d, ms * 0.7), 400 + i * ms));
-    this.later(() => this.phase.set('answer'), 400 + s.seq.length * ms);
+    const all = shown(s);
+    all.forEach((d, i) => this.later(() => this.flash(d.drill, ms * 0.7, d.feint), 400 + i * ms));
+    this.later(() => this.phase.set('answer'), 400 + all.length * ms);
   }
 
-  private flash(d: Drill, ms: number): void {
+  private flash(d: Drill, ms: number, feint = false): void {
+    this.feinting.set(feint);
     this.lit.set(d);
     this.later(() => this.lit.set(null), ms);
   }

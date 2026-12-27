@@ -1,6 +1,6 @@
 import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
-import { hardDrop, heroPower, seededRng } from '@metrum/fit-for-the-realm-domain';
-import { CannotBuildError, CannotFightError, CannotLetGoError, CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
+import { chestDrop, hardDrop, heroPower, seededRng } from '@metrum/fit-for-the-realm-domain';
+import { CannotBuildError, CannotFightError, CannotForgeError, CannotLetGoError, CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
 import { migrate } from './migrations.js';
 
 async function setUp(placements = { walk: 3, push: 3, legs: 3 }) {
@@ -68,7 +68,7 @@ describe('GameRepo — reset progress (§11 Settings)', () => {
     expect(await game.items()).toHaveLength(5);
     // The week of 2 March met its goal of 3: a chest. Two played weeks: mobility unlocks.
     expect((await game.closeWeeks(day(10))).unlocked).toEqual(['mobility']);
-    await game.openChest(day(2));
+    await game.openChest(day(2), 'gold');
     await game.place('mobility', 2);
     await game.updateSettings({ weeklyGoal: 5 });
 
@@ -106,7 +106,7 @@ describe('GameRepo — reset progress (§11 Settings)', () => {
 });
 
 describe('GameRepo — the village (§3.5)', () => {
-  it('builds each building once, for its gold, and never touches power', async () => {
+  it('raises a building a level at a time, for its gold, and never touches power', async () => {
     const { db, game } = await setUp();
     expect(await game.village()).toEqual([]);
     await db.run('UPDATE hero SET gold = 130 WHERE id = 1');
@@ -115,13 +115,108 @@ describe('GameRepo — the village (§3.5)', () => {
 
     await expect(game.build('smithy')).rejects.toThrow(CannotBuildError);
     expect(await game.build('well')).toMatchObject({ built: { buildingId: 'well' }, gold: 80 });
-    await expect(game.build('well')).rejects.toThrow(CannotBuildError);
+    await expect(game.build('well')).rejects.toThrow('costs 200 gold');
     await expect(game.build('bakery')).rejects.toThrow('costs 120 gold');
     await db.run('UPDATE hero SET gold = 200 WHERE id = 1');
     expect((await game.build('bakery')).gold).toBe(80);
     expect((await game.village()).map((b) => b.buildingId)).toEqual(['well', 'bakery']);
     expect(await power()).toBe(before);
     expect((await game.hero())?.gold).toBe(80);
+
+    await db.run('UPDATE hero SET gold = 1000 WHERE id = 1');
+    expect(await game.build('well')).toMatchObject({ built: { buildingId: 'well', level: 2 }, gold: 800 });
+    expect(await game.build('well')).toMatchObject({ built: { level: 3 }, gold: 50 });
+    await expect(game.build('well')).rejects.toThrow('as good as it gets');
+    expect((await game.village()).map((b) => [b.buildingId, b.level])).toEqual([['well', 3], ['bakery', 1]]);
+    expect(await game.boons()).toMatchObject({ graceDays: 3, conditioningPct: 10, hearts: 0 });
+  });
+
+  it('makes sessions and tempers worth more, and holds the drain back', async () => {
+    const { db, clock, game } = await setUp();
+    await db.run('UPDATE hero SET gold = 5000 WHERE id = 1');
+    for (const id of ['well', 'bakery', 'smithy', 'tavern'] as const) await game.build(id);
+    const left = (await game.hero())?.gold ?? 0;
+    const r = await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'hard', feel: 'right' });
+    // 336 and a tenth more.
+    expect(r.rewards).toEqual({ conditioningBefore: 1120, conditioningAfter: 1490, tokens: 3, gold: 20 });
+    expect(await game.hero()).toMatchObject({ gold: left + 20, tokens: 3 });
+    // One token off: 2, all of it given back when the item goes.
+    expect((await game.temper(r.drops[0].item.id)).tokens).toBe(1);
+    expect((await game.items())[0]).toMatchObject({ tempers: 1, tokensSpent: 2 });
+    // Fresh through the fourth day.
+    clock.tick(96 * 3600);
+    await game.catchUp();
+    expect((await game.hero())?.conditioning).toBe(1490);
+    // Simulated hours start on the minute the game began, a little before the session.
+    clock.tick(2 * 3600);
+    await game.catchUp();
+    expect((await game.hero())?.conditioning).toBe(1480);
+  });
+});
+
+describe('GameRepo — relics (§3.6)', () => {
+  it('a boss leaves its relic, worn if the hero has none, with festival gold from the village', async () => {
+    const { db, clock, game } = await setUp();
+    await db.run('UPDATE hero SET gold = 200 WHERE id = 1');
+    await game.build('well');
+    await game.build('bakery');
+    expect((await game.hero())?.wornRelic).toBeNull();
+    await expect(game.wearRelic(1)).rejects.toThrow();
+    clock.tick(72 * 3600);
+    await game.catchUp();
+    await setLevel(db, 'legs', 4);
+    const before = (await game.hero())?.gold ?? 0;
+    const won = await game.defeatBoss(1);
+    expect(won).toMatchObject({ relic: { zone: 1, worn: true }, festivalGold: 20, hero: { wornRelic: 1, gold: before + 20 } });
+    expect((await game.journalOf(['boss_cleared']))[0].payload).toEqual({ zone: 1, relic: 'Boar’s Tusk', festivalGold: 20 });
+    expect((await game.boons()).hearts).toBe(1);
+
+    await game.wearRelic(null);
+    expect((await game.boons()).hearts).toBe(0);
+    await expect(game.wearRelic(2)).rejects.toThrow();
+    await db.run('UPDATE hero SET bosses_cleared = 2 WHERE id = 1');
+    await game.wearRelic(2);
+    expect(await game.boons()).toMatchObject({ hearts: 0, graceDays: 2 });
+  });
+});
+
+describe('GameRepo — the forge (§8.5)', () => {
+  // 2 March 2026 is a Monday.
+  async function week() {
+    const s = await setUp();
+    const items = [];
+    for (let i = 2; i <= 4; i++) {
+      s.clock.tick(86_400);
+      items.push((await s.game.logSession({ localDate: day(i), trackId: 'walk', tier: 'hard', feel: 'much' })).drops[0].item);
+    }
+    return { ...s, item: items[2] };
+  }
+
+  it('needs a smithy and a week at its goal; a Masterwork tempers for free, once', async () => {
+    const { db, game, item } = await week();
+    expect(await game.forge(day(4))).toBeNull();
+    await expect(game.useForge(item.id, 'masterwork', day(4))).rejects.toThrow(CannotForgeError);
+    await db.run('UPDATE hero SET gold = 250, tokens = 0 WHERE id = 1');
+    await game.build('smithy');
+    expect(await game.forge(day(4))).toBe(day(2));
+
+    const gear = await game.gear();
+    expect(await game.useForge(item.id, 'masterwork', day(4))).toMatchObject({ item: { tempers: 1, tokensSpent: 0 }, tokens: 0 });
+    expect(await game.gear()).toBe(gear + (item.equipped ? 1 : 0));
+    expect((await game.journalOf(['forge']))[0].payload).toMatchObject({ name: item.name, finish: 'masterwork', power: item.power + 1 });
+    expect(await game.forge(day(4))).toBeNull();
+    await expect(game.useForge(item.id, 'masterwork', day(4))).rejects.toThrow(CannotForgeError);
+  });
+
+  it('any other finish pays tokens and leaves the item as it was; a fully tempered item is refused', async () => {
+    const { db, game, item } = await week();
+    await db.run('UPDATE hero SET gold = 250, tokens = 0 WHERE id = 1');
+    await game.build('smithy');
+    await db.run('UPDATE items SET tempers = 5 WHERE id = ?', [item.id]);
+    await expect(game.useForge(item.id, 'fine', day(4))).rejects.toThrow(CannotForgeError);
+    await db.run('UPDATE items SET tempers = 0 WHERE id = ?', [item.id]);
+    expect(await game.useForge(item.id, 'fine', day(4))).toMatchObject({ item: { tempers: 0 }, tokens: 3 });
+    expect((await game.hero())?.tokens).toBe(3);
   });
 });
 
@@ -204,7 +299,7 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
     clock.tick(10 * HOUR);
     const r = await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'hard', feel: 'right' });
     expect(r.simulated).toMatchObject({ steps: 10, from: { zone: 1, position: 0 }, to: { zone: 1, position: 1600 } });
-    expect(r.rewards).toEqual({ conditioningBefore: 1120, conditioningAfter: 1456, tokens: 3 });
+    expect(r.rewards).toEqual({ conditioningBefore: 1120, conditioningAfter: 1456, tokens: 3, gold: 0 });
     const hero = await game.hero();
     expect(hero).toMatchObject({ conditioning: 1456, tokens: 3, lastSessionAt: r.session.doneAt, gold: 20 });
     // Ten hours at walk L3 (speed 160), before the session's rewards applied.
@@ -224,10 +319,10 @@ describe('GameRepo — the hero (§7, §8.1)', () => {
     clock.tick(2 * HOUR);
     await setLevel(db, 'legs', 4); // the Old Boar's demand (§7.7)
     const won = await game.defeatBoss(1);
-    expect(won).toMatchObject({ zone: 2, position: 0, frontierZone: 2, bossesCleared: 1, bossBlockedK: null, gold: 148, tokens: 0 });
-    expect(won).toEqual(await game.hero());
+    expect(won.hero).toMatchObject({ zone: 2, position: 0, frontierZone: 2, bossesCleared: 1, bossBlockedK: null, gold: 148, tokens: 0 });
+    expect(won.hero).toEqual(await game.hero());
     // The player was there, so the win isn't news in "While you were away".
-    expect((await game.journalOf(['boss_cleared', 'zone_entered'])).map((e) => e.payload)).toEqual([{ zone: 1 }, { zone: 2 }]);
+    expect((await game.journalOf(['boss_cleared', 'zone_entered'])).map((e) => e.payload['zone'])).toEqual([1, 2]);
     expect(await game.unseenJournal('boss_cleared')).toEqual([]);
     await expect(game.defeatBoss(1)).rejects.toBeInstanceOf(CannotFightError);
   });
@@ -481,17 +576,33 @@ describe('GameRepo — weeks, chests, the goal offer and unlocks (§9)', () => {
     expect((await game.chests()).map((w) => w.weekStart)).toEqual([day(2)]);
 
     const before = await game.hero();
-    expect(await game.openChest(day(2))).toEqual({ tokens: 6, gold: 150 });
+    const [chest] = await game.chests();
+    expect(chest).toMatchObject({ holds: { tokens: 6, gold: 150 }, extra: { tokens: 3, gold: 150 }, gear: { slot: 'boots', source: 'chest' } });
+    expect(await game.openChest(day(2), 'tokens')).toEqual({ tokens: 9, gold: 150, drop: null });
     const after = await game.hero();
-    expect(after?.tokens).toBe((before?.tokens ?? 0) + 6);
+    expect(after?.tokens).toBe((before?.tokens ?? 0) + 9);
     expect(after?.gold).toBe((before?.gold ?? 0) + 150);
     expect(await game.chests()).toEqual([]);
-    await expect(game.openChest(day(2))).rejects.toThrow();
+    await expect(game.openChest(day(2), 'gold')).rejects.toThrow();
     expect((await game.journal()).filter((e) => e.kind === 'chest').map((e) => e.payload)).toEqual([
-      { weekStart: day(2), activeDays: 3, goal: 3, tokens: 6, gold: 150 },
+      { weekStart: day(2), activeDays: 3, goal: 3, pick: 'tokens', tokens: 9, gold: 150 },
     ]);
     // A rollover is applied once: closing again the same day closes nothing.
     expect((await game.closeWeeks(day(10))).closed).toEqual([]);
+  });
+
+  it('the chest’s gear pick is the item it showed, for the most trained track’s slot', async () => {
+    const { clock, game } = await setUp();
+    await logDays(game, clock, [2, 3, 4]);
+    clock.tick(6 * 86_400);
+    await game.closeWeeks(day(10));
+    const [chest] = await game.chests();
+    const level = (await game.tracks()).find((t) => t.trackId === 'walk')?.level ?? 0;
+    expect(chest.gear).toEqual(chestDrop('walk', level, seededRng(`chest-${day(2)}`)));
+    expect(chest.equippedPower).toBeNull();
+    const opened = await game.openChest(day(2), 'gear');
+    expect(opened).toMatchObject({ tokens: 6, gold: 150, drop: { item: { ...chest.gear, equipped: true }, previous: null } });
+    expect(await game.items()).toHaveLength(1);
   });
 
   it('closes on Monday once Sunday is logged; a week below its goal has no chest', async () => {

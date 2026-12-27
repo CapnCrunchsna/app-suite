@@ -9,7 +9,7 @@
  */
 
 import { ZONES } from '@metrum/fit-for-the-realm-content';
-import { DRAIN_GRACE_HOURS, DRAIN_PER_HOUR, HOUR_MS } from './hero.js';
+import { DRAIN_PER_HOUR, drainFromMs, HOUR_MS } from './hero.js';
 
 /** The `hero` row (§4) that the simulation reads and writes. */
 export interface HeroState {
@@ -32,6 +32,8 @@ export interface SimInputs {
   readonly walkLevel: number;
   /** §7.1 power at conditioning `c`; base and gear are fixed for the length of a run. */
   readonly power: (conditioning: number) => number;
+  /** Days more before the drain starts, from the well or a relic (§3.5–3.6). */
+  readonly graceDays?: number;
 }
 
 /** A journal entry the run produced (§4 `journal.kind`); `at` is the simulated time. */
@@ -74,7 +76,7 @@ export function advance(state: HeroState, inputs: SimInputs, until: string): Adv
   if (steps === 0) return { state, events: [], steps: 0 };
 
   const last = ZONES.length;
-  const drainFrom = state.lastSessionAt === null ? Infinity : Date.parse(state.lastSessionAt) + DRAIN_GRACE_HOURS * HOUR_MS;
+  const drainFrom = state.lastSessionAt === null ? Infinity : drainFromMs(state.lastSessionAt, inputs.graceDays);
   const events: SimEvent[] = [];
   const { bossesCleared } = state;
   let { conditioning: c, zone, position, frontierZone, bossBlockedK, gold } = state;

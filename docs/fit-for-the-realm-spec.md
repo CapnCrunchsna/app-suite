@@ -186,10 +186,46 @@ Rarity prefix: common → none, rare → "Fine ", epic → "Heroic ".
 
 ### 3.5 Village buildings (Phase 6)
 
-Well 50 · Bakery 120 · Smithy 250 · Chapel 400 · Tavern 600 · Watchtower 900 (gold). Each is
-built once, in any order, from the Village side of the Hero tab (§11), and adds a sprite to the
-village and a two-sentence story card (the text is in `content`). Building runs the simulation up
-to now first, so the gold walked in so far counts. Buildings are cosmetic and never affect power.
+Gold raises six buildings, in any order, each through three levels. A level's effect replaces the
+one below it. Every effect acts on exercise, on what exercise has earned, or inside a duel; none
+adds power by itself (§14.4). (Round 10 chose "a village that does something"; until then buildings
+were cosmetic.)
+
+| Building | Gold for level 1 / 2 / 3 | Effect at level n |
+|---|---|---|
+| Well | 50 / 200 / 750 | the drain starts n days later (§7.2) |
+| Bakery | 120 / 480 / 1800 | +10n% conditioning from each session (§8.1) |
+| Smithy | 250 / 1000 / 3750 | each temper costs n tokens less, never under 1 (§8.3); opens the forge (§8.5) |
+| Chapel | 400 / 1600 / 6000 | n more hearts in duels (§7.6) |
+| Tavern | 600 / 2400 / 9000 | 20n gold for each session logged (§8.1) |
+| Watchtower | 900 / 3600 / 13500 | 1: names the stats the next three bosses will demand; 2: and shows the next boss's calm tells; 3: and its raging tells, and it feints half as often |
+
+Each is raised from the Village side of the Hero tab (§11), and adds a sprite that grows with its
+level and a two-sentence story card (the text is in `content`). Building runs the simulation up
+to now first, so the gold walked in so far counts and the hours before keep the effects they had.
+
+**Festival:** when boss `k` falls (§7.6) the village gives `10 × k × (its buildings' levels, summed)`
+gold, and its picture is hung with bunting for 24 hours.
+
+### 3.6 Relics
+
+Each boss leaves a relic the first time it falls. The hero owns every relic up to
+`bosses_cleared` and wears **one**, changed at will from the Hero tab; the first is put on by itself.
+
+| k | Relic | While worn |
+|---|---|---|
+| 1 | Boar's Tusk | +1 heart in duels |
+| 2 | Wolf Pelt | the drain starts a day later |
+| 3 | Troll Knuckle | +1 damage for a strike at an opening |
+| 4 | Hag's Ladle | +10% conditioning from each session |
+| 5 | Captain's Purse | 40 gold for each session logged |
+| 6 | Hollow Helm | one more blow turned aside in each duel |
+| 7 | Giant's Heartstone | +2 hearts in duels |
+| 8 | Wyrm's Tear | +600 ms to answer in duels |
+| 9 | Witch's Ember | the great blow starts one more answer charged |
+| 10 | Dragon Scale | +1 effort token from each session |
+
+A relic's effect adds to the village's. Changing it runs the simulation up to now first.
 
 ## 4. Database schema (SQLite DDL — normative)
 
@@ -270,7 +306,8 @@ CREATE TABLE items (                         -- removed only by the player (§8.
   rarity      TEXT NOT NULL CHECK (rarity IN ('common','rare','epic')),
   power       INTEGER NOT NULL,
   tempers     INTEGER NOT NULL DEFAULT 0 CHECK (tempers BETWEEN 0 AND 5),
-  source      TEXT NOT NULL CHECK (source IN ('hard','promotion')),
+  tokens_spent INTEGER NOT NULL DEFAULT 0,           -- on its tempers (§8.3); given back by §8.4
+  source      TEXT NOT NULL CHECK (source IN ('hard','promotion','chest')),
   session_id  TEXT NOT NULL REFERENCES sessions(id),
   equipped    INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL
@@ -280,7 +317,7 @@ CREATE TABLE journal (
   id       TEXT PRIMARY KEY,
   at       TEXT NOT NULL,                           -- simulated time of the event
   kind     TEXT NOT NULL CHECK (kind IN ('zone_entered','boss_cleared','boss_blocked',
-             'retreat','gold','promotion','ease_off','comeback','item','unlock','chest')),
+             'retreat','gold','promotion','ease_off','comeback','item','unlock','chest','forge')),
   payload  TEXT NOT NULL,                           -- JSON
   seen     INTEGER NOT NULL DEFAULT 0
 );
@@ -290,12 +327,14 @@ CREATE TABLE weeks (
   goal            INTEGER NOT NULL,                 -- the goal in force that week
   active_days     INTEGER NOT NULL DEFAULT 0,
   tier_points     INTEGER NOT NULL DEFAULT 0,       -- easy 1, medium 2, hard 3
-  chest_opened_at TEXT
+  chest_opened_at TEXT,
+  forged_at       TEXT                              -- the week's forge was used (§8.5)
 );
 
 CREATE TABLE village (                       -- Phase 6
   building_id  TEXT PRIMARY KEY,
-  built_at     TEXT NOT NULL
+  built_at     TEXT NOT NULL,
+  level        INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 3)   -- §3.5
 );
 ```
 
@@ -421,7 +460,9 @@ Gear multiplies base, so gear alone can't carry the hero.
 
 - **Gain** per session: easy +112, medium +224, hard +336 (that is 1, 2 and 3 thirtieths of
   the maximum). Cap at 3360. Starting value 1120.
-- **Drain:** no drain until 72 hours after `last_session_at`. After that, −10 per simulated
+  The Bakery and the Hag's Ladle add their percentage, rounded (§3.5–3.6).
+- **Drain:** no drain until 72 hours after `last_session_at`, and 24 more for each day the Well and
+  the Wolf Pelt give. After that, −10 per simulated
   hour (empty after 336 hours, about two weeks), floor 0. Before the first session there is no
   drain.
 - The hero sheet shows conditioning as a bar and its state: "Fresh — drain starts in N days"
@@ -439,7 +480,7 @@ on app start, on `resume`, when the Hero tab opens, and at the start of logging 
 
 For a step covering simulated hour `[t, t + 1 h)`:
 
-1. **Drain:** if `last_session_at` is set and `t ≥ last_session_at + 72 h`,
+1. **Drain:** if `last_session_at` is set and `t ≥ last_session_at + 72 h` (plus §7.2's extra days),
    `c = max(0, c − 10)`.
 2. **Power:** compute `power` (§7.1) with the current `c`.
 3. **Retreat:** if `power < D[zone]`, set `zone` to the highest `j < zone` with
@@ -491,19 +532,20 @@ time runs out. Damage to the boss / hearts lost:
 
 - The bold answer is the right one. Three right answers charge the **great blow**: 4 damage, no
   hearts lost, whatever the intent. It uses up the charge and does not add to the next.
-- **Hearts:** `3 + min(3, floor(10 × (power − B) / B))`, +1 with armor equipped.
+- **Hearts:** `3 + min(3, floor(10 × (power − B) / B))`, +1 with armor equipped, plus the Chapel's
+  and the worn relic's.
 - **Boss health:** `12 + 2k`. At half health or less it **rages**: it uses its second set of tells.
 - **Time to answer:** `3500 − 150 × (k − 1)` ms, ×0.8 (rounded) while raging, then +750 with
   boots equipped. The clock stops while the app is in the background, and **with reduced motion
   there is no clock**.
 - **Gear,** by equipped slot: boots, the extra time; weapon, +1 damage for a strike at an
   opening; armor, the extra heart; trinket, the great blow starts one answer charged; shield, the
-  first blow that would cost hearts costs none.
+  first blow that would cost hearts costs none. A worn relic adds to these (§3.6).
 - **Intents** are drawn evenly at random, except: never the same one three times running, and
   after three rounds without an opening the next is one.
 - **Feints:** a raging boss feints with chance `(15 + 3k) / 100` a round (18% for the first boss,
   45% for the Dragon): it shows the tell of another intent, drawn evenly, for the first 40% of the
-  time, then the real tell, marked "A feint!". The round is played on the real intent. Without a
+  time, then the real tell, marked "A feint!". A Watchtower at level 3 halves the chance. The round is played on the real intent. Without a
   clock the switch comes after 1.5 s. A calm boss never feints.
 - The player can leave a duel at any round.
 - The duel ends when the boss has no health (won, even if the same round takes the last heart) or
@@ -511,8 +553,8 @@ time runs out. Damage to the boss / hearts lost:
 
 **Winning** runs the simulation up to now, then `bosses_cleared = k`, clears `boss_blocked_k`,
 writes `boss_cleared` (already seen), and when `k < 10` moves to `zone + 1` at `position = 0` with
-`frontier_zone` and `zone_entered` as in §7.4. It gives nothing else: no items, tokens, gold or
-power (§14.4). **Losing or leaving costs nothing**, and the player can fight again at once. A beaten
+`frontier_zone` and `zone_entered` as in §7.4. The first win also gives the boss's relic (§3.6) and
+the festival's gold (§3.5), both named in the `boss_cleared` entry, and nothing else. **Losing or leaving costs nothing**, and the player can fight again at once. A beaten
 boss can be fought again from the Hero tab at `max(power, B)`, for nothing. No duel is stored.
 
 ### 7.7 What a boss demands
@@ -553,7 +595,8 @@ also demands one to three stats (§3.3), each as a level on its track.
 | Medium | +224 | +2 | 2 | — |
 | Hard | +336 | +3 | 3 | one drop (§8.2) |
 
-Also set `last_session_at = done_at`.
+Also set `last_session_at = done_at`. The Bakery, the Tavern and the worn relic add to these
+(§3.5–3.6); the reward screen shows the sums, and the gold when there is any.
 
 ### 8.2 Item drops
 
@@ -579,8 +622,9 @@ session id, so the same session always yields the same drop. Tests inject the va
 ### 8.3 Tempering
 
 Tempering spends effort tokens to give an item +1 power. Cost: `3 × (tempers + 1)` tokens,
-so 3, 6, 9, 12, 15. Maximum 5 tempers. **Gold can never pay for it.** Tokens come only from
-sessions and week chests. Any owned item can be tempered, equipped or not.
+so 3, 6, 9, 12, 15, less the Smithy's level but never under 1. Maximum 5 tempers. **Gold can never pay for it.** Tokens come only from
+sessions, week chests and the forge (§8.5). Any owned item can be tempered, equipped or not. What was
+paid is kept with the item (`tokens_spent`).
 
 Equipping by hand and tempering first run the simulation up to now (§7.3), so the hours
 before the change keep the gear they had.
@@ -589,8 +633,27 @@ before the change keep the gear they had.
 
 A spare item (one not equipped) can be **let go** from the Hero tab, one at a time or all of a
 slot's spares at once, behind a confirm. It leaves the inventory for good, and **every token
-spent tempering it comes back** (`3 + 6 + …`, so 3, 9, 18, 30 or 45). An untempered item gives
-nothing: tokens still come only from sessions and week chests. Its journal entries stay.
+spent tempering it comes back** (its `tokens_spent`; a forge's free temper cost none). An untempered
+item gives nothing. Its journal entries stay.
+
+### 8.5 The forge
+
+With a Smithy built, a week whose `active_days` reaches its goal **lights the forge**: on the day it
+happens, not when the week closes. The fire can be used once, that week or the one after; then it
+goes out, and nothing is said. With two weeks lit, the older is used first. Today shows it as a card.
+
+The player picks an equipped item with fewer than 5 tempers and works it. A glow sweeps along the bar;
+they strike while it is over the heart of the metal, five times:
+
+- The first heat's heart is in the middle. Each later one is drawn from the middle half, 5% narrower
+  than the last, and surges (slow at the ends, quick through the middle) half the time. The glow
+  starts at 0.8 sweeps a second and quickens 15% a strike.
+- Off the heart by up to 0.03 of the bar × the width is perfect (3 points), 0.08 good (2), 0.2 fair (1).
+- Out of 15: 13 or more is a **Masterwork**, 9 fine, 5 plain, else rough.
+
+A Masterwork **tempers the item once for free**. Fine, plain and rough pay 3, 2 and 1 effort tokens.
+The result is saved as the fifth strike lands (`weeks.forged_at`, a `forge` journal entry), after
+running the simulation up to now.
 
 ## 9. Weeks, goals and unlocks
 
@@ -608,7 +671,11 @@ nothing: tokens still come only from sessions and week chests. Its journal entri
   week's row takes it too.
 - **Week chest:** each closed week with `active_days ≥ goal` and no `chest_opened_at` is
   presented as a chest on Today. Opening it grants
-  tokens = `tier_points` and gold = `50 × goal`, and stamps `chest_opened_at`. A week that
+  tokens = `tier_points` and gold = `50 × goal`, **and one of three, the player's pick**, each shown
+  in full beforehand: **gear**, at least rare (roll as §8.2, seeded by the week), for the slot of the
+  week's most trained track (a tie goes to the one done last) at its level now, auto-equipped as §8.2;
+  **tokens**, half of `tier_points` again, rounded up; or **gold**, `50 × goal` again. It stamps
+  `chest_opened_at`. A week that
   missed its goal shows nothing; there's no "missed" message.
 
 ### 9.2 Goal offer
@@ -657,8 +724,8 @@ works toward an unmet demand) and the three tier cards (§5.1),
 the selected one with its cue (and, for mobility, the six stretches); the **promotion outlook** on the Hard card ("about N more to level up": the Hard
 sessions rated *About right* that would fire §6.2 rule 2, with the window sliding; absent at
 the ceiling); "Do something else today" (§5.2); "Log yesterday" when it applies (§5.5);
-Done and the optional feel (§5.4) → reward screen. Pending placements (§9.3) and chests (§9.1) appear here as cards; a chest shows what is in it once
-opened, with what tokens and gold are for. Once today is
+Done and the optional feel (§5.4) → reward screen. Pending placements (§9.3), chests (§9.1) and the
+lit forge (§8.5) appear here as cards; a chest shows what it holds and its three picks, and once opened what tokens and gold are for. Once today is
 logged, Today shows what was done and "Tomorrow: <track>".
 
 **Reward screen** (modal, after logging) — conditioning gained (the bar animates), tokens
@@ -678,12 +745,13 @@ the hero in the gear they wore the day its boss fell, with the date and a **Rema
 zone not reached yet is in shadow; power with its breakdown (base, gear ×, conditioning ×);
 the conditioning bar and its state (§7.2); stats per track (L and stat name); equipment slots,
 one per placed track, each tappable to see the owned items for that slot, equip, temper
-(§8.3) and let go (§8.4); what effort tokens and gold are for; the hero's floor (§3.3); the boss
+(§8.3) and let go (§8.4), then the relic worn and the others won (§3.6); what effort tokens and gold are for; the hero's floor (§3.3); the boss
 hint (§7.5) when camped short of the power; the journal. A **Hero | Village** switch at the top
 opens the **Village** side (§3.5): the village picture, with a villager beside each building and
 the hero on the green; the hero's gold and the zone's gold an hour; then each building with its
-cost and a Build button, or how much more gold it needs and about how long the road takes to find
-it, and once built, the date and its story card.
+level, what it does and what the next level would do, and a button to raise it, or how much more gold
+it needs and about how long the road takes to find it; under the Watchtower, what it has seen; and
+its story card.
 
 **Progress** — per track: today's Easy/Medium/Hard, the ladder with the current level
 marked, and the **progress mirror**: one sentence comparing the current offers with the
@@ -700,7 +768,7 @@ hero starts again on floor 1); export data (share a JSON dump of all tables); de
 `?playtest=1`, which adds a Playtest section (the game date, skip one day, skip 10 days, back
 to the real date) that moves the app's clock by whole days so the daily loop can be played
 in minutes, and a bar on Today: skip a day, skip a week, a practice duel with any boss at
-`max(power, B)`, and the mini-game sketches (the caravan, the forge, archery, brewing and sparring, §16), all of which save nothing. The installed app never shows any of it.
+`max(power, B)`, and the mini-games (archery, sparring and brewing, §16, and the forge to practise), all of which save nothing, and gold for the village, which is kept. The installed app never shows any of it.
 
 **Empty states** — every list names the action that fills it (for example, the journal before
 any session: "Log your first task and your hero sets out").
@@ -760,7 +828,8 @@ boss on the reward screen; the fights along the road (§12). Added after the rou
 promotion celebration; the PWA build on the Playtest Hub for a phone playtest. ✓ when: a full
 loop (place → log Hard → promotion → drop → hero advances → boss beaten) works on a device.
 Under way: the village, export and delete all are built (2026-12-17, after the round 7 playtest
-chose the village next); the empty states, the promotion celebration and the device check remain.
+chose the village next), and since round 10 the village does something (§3.5), bosses leave relics
+(§3.6), the forge is in the game (§8.5) and a week chest offers a choice (§9.1); the empty states, the promotion celebration and the device check remain.
 
 ## 14. Hard prohibitions
 
@@ -773,8 +842,8 @@ chose the village next); the empty states, the promotion celebration and the dev
    loot boxes or paid boosts. Gold never buys power or tokens; idle play never drops items.
    (Restated at the round 9 playtest from "nothing raises power except exercise". The test: a
    reward that adds power must be earned by logged exercise, as items and tempering are, never by
-   time, gold alone or play. A mini-game may change how a reward looks or when it comes, not how
-   much power exists.)
+   time, gold alone or play. Buildings and relics (§3.5–3.6) only make exercise go further. A
+   mini-game's reward must itself be opened by exercise, at most once a week, as the forge is, §8.5.)
 5. **Never take earned things away.** Items, cleared bosses, journal and history are
    permanent. Only conditioning drains; only §6 changes levels. The one exception is the
    player's own choice: letting a spare item go (§8.4), behind a confirm, and Reset progress and
@@ -857,6 +926,19 @@ and 80% of the time, right 90% over 85%, and right 85% beats the Dragon over 75%
 ceiling → the ceiling; unplaced → no demand. Status at L 3 against 4 is unmet, at 4 met. Boss 1 at
 power 55 can face it only with every demand met.
 
+**T14 — The village and relics.** Well 2, Bakery 3 and Chapel 1 → 2 days, 30% and 1 heart; with the
+Boar's Tusk 2 hearts, with the Hag's Ladle 40%. That village's festival for boss 3 gives 180 gold. With
+one more day, c = 3360 holds for 96 steps and is 3350 after 97. Hard at 1120 with 30% → 1557. With
+Chapel and Watchtower at 3 and the best relic so far, always guessing still loses most duels at bosses
+5, 7 and 10.
+
+**T15 — The forge.** Five strikes on the heart score 15, a Masterwork; 12 is fine, 5 plain, 4 rough.
+Lit by the third of three days at goal 3, not the second; still lit the next Sunday, out the Monday
+after; the older of two first.
+
+**T16 — The chest's choice.** Goal 3 with 9 tier points → 5 tokens or 150 gold. Walk, push, walk → walk;
+walk, push, legs → legs. Push at L 5 with rng 0 → rare, power 9, "Fine Iron Sword".
+
 ## 16. Explicitly future (do not build, but do not preclude)
 
 - **Equipment setting.** The user lists what they own (dumbbells, a pull-up bar, a resistance
@@ -875,8 +957,8 @@ power 55 can face it only with every demand met.
   the day's three choices (a run, a class, a hike) with some equivalence to Easy, Medium or
   Hard. Not designed yet; §5.4's one session a day and §6's window are what it must fit.
 - **A second mini-game** (from the round 5 playtest, which asked for at least two in the finished
-  game): the duel (§7.6) is the first. This one would be opened by activity, such as the week's
-  active days. A delve under the road was sketched and found dull, and so was **the arena**
+  game): the duel (§7.6) is the first and **the forge** (§8.5, built after round 10) the second. More
+  are being tried. A delve under the road was sketched and found dull, and so was **the arena**
   (round 6: waves of foes to tap down; round 7 rated it 2/5, "not fun as it is"). Two are sketched
   in playtest mode: **the forge** (4/5), five timed strikes making a finish (a look) for an item,
   each heat varied since round 7 (the heart moves and narrows, and some heats surge); and **guarding
@@ -884,18 +966,21 @@ power 55 can face it only with every demand met.
   behind, warned of by a horn. Round 8 chose **the forge** (5/5) and found the caravan too easy
   (3/5); the forge's late strikes were eased. Round 9 asked for the caravan reworked: raids come
   sooner and bigger, and **archers** stop out of reach and shoot a crate every 4 s (three arrows)
-  until a guard goes out to them. Round 9 also picked six of ten concepts to sketch; three are in
+  until a guard goes out to them; round 10 rated it 2/5 again, and it was dropped. Round 9 also picked six of ten concepts to sketch; three are in
   playtest mode: **archery** (draw, aim against the wind, loose; three arrows), **brewing** (match a
   recipe's colour from four herbs in as few as the brewer would) and **sparring** (repeat the
-  trainer's growing sequence of strike, guard and dodge). The river, the map and the bells come
+  trainer's growing sequence of strike, guard and dodge). Round 10 rated them 4, 5 and 5; sparring is
+  too easy a way to learn a duel move, so its sequences start longer, run quicker and carry feints to
+  leave out, and archery had a first graphics pass. The river, the map and the bells come
   next. Whatever is chosen must fit
-  §14.4 (it pays gold and curios, never power, tokens or items), §14.7 (it never notifies), and
+  §14.4, §14.7 (it never notifies), and
   stay optional.
 - **A design revisit** (round 8: "a basically one dimensional auto battler isn't going to cut it"):
   rewards that count toward the quest, under a restated §14.4. Proposals and ten mini-game concepts
   are in `fit-for-the-realm-design-revisit.md`. Round 9 wanted all five proposals and built first
-  **stats that matter** and **choosing today's training** (§7.7). Still future: a village that does
-  something, quests, and rewards that count.
+  **stats that matter** and **choosing today's training** (§7.7); round 10 chose **a village that does
+  something** (§3.5) and **rewards that count** (§3.6, §8.5, §9.1). Still future: quests, and something
+  more on the road itself.
 - **A design pass** (from the round 5 playtest): better art and activity on the road (round 6:
   "a little something is missing"), a week chest
   worth opening, and a clearer way to let items go and see what comes back.

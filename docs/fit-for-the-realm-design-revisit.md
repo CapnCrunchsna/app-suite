@@ -7,7 +7,7 @@ nothing pulling the player back in, and its rewards outside exercise are walled 
 so they feel worthless. This document says why, restates the rule that caused it, and proposes
 changes for the player to choose from, plus ten mini-game concepts. The round 9 playtest
 (2026-12-20) made its picks; section 7 says what they were, what research into idle RPGs found,
-and what was built.
+and what was built since. Section 8 offers ways to make the road itself better.
 
 ## 1. What the playtest said
 
@@ -171,5 +171,51 @@ successful, do some research to find characteristics of the pull."
   shoot crates until a guard goes out to them.
 - **Sketches:** archery, brewing and sparring. The river, the map and the bells come next.
 
-Next, in the order picked: C and E (a village that does something, rewards that count), then D
-(quests), then the design pass.
+### Built in round 11
+
+The round 10 playtest gave the demands 5/5 and picked C and E next.
+
+- **C, a village that does something:** three levels a building, each with an effect on exercise or
+  duels (spec §3.5), and a festival when a boss falls.
+- **E, rewards that count:** each boss leaves a relic, one worn at a time (§3.6); the forge is in the
+  game, lit by the weekly goal, and a Masterwork tempers an item for free (§8.5); the week chest offers
+  a pick of three (§9.1).
+- **Mini-games:** the caravan is dropped, sparring is harder, archery is redrawn.
+
+Still to come: D (quests), the river, the map and the bells, and the road.
+
+## 8. The road
+
+Round 10 said the road "needs a bit more work, but no clue on what way". Today it is a hero walking and
+swinging at foes, with nothing to find and nothing to decide. Four directions, to pick from:
+
+### R1. Meetings on the road
+
+- Every day the player exercises, the hero meets something: a tinker, a broken cart, an old soldier, a
+  rival heading the same way. A few lines and **a choice of two**, read on Today. "Help mend the cart
+  (some gold) or press on (a head start on tomorrow's walk)."
+- Some come back: the tinker remembers the cart three weeks later.
+- **Why:** a new thing to open the app for each day, and small decisions. This is proposal F with
+  choices added.
+
+### R2. Landmarks and a map of the road
+
+- Each zone gets three named places on its way (a mill, a ford, a ruined watch-post), drawn into the
+  scene and marked on a map of the whole road. Reaching one is an event with a small find.
+- **Why:** the next thing is always a day or two off, where today only a boss breaks up a week or more
+  of walking.
+
+### R3. The hard road or the easy road
+
+- At the start of each zone the road forks. One way is shorter and asks more, such as a second demand;
+  the other is longer with more gold. The player picks, and the pick shows in the scenery.
+- **Why:** a real decision in every zone, tied to what the player wants to train.
+
+### R4. A livelier scene
+
+- Weather, day and night by the player's clock, foes that fit the zone and fight differently, and the
+  worn gear and relic showing on the hero.
+- **Why:** it changes nothing about play, but the road is what the player looks at most.
+
+**Recommended:** R1 with R2. Together they give each exercise day something to find and each few days
+somewhere to reach. R3 suits a later round, after quests. R4 can come a piece at a time with any of them.

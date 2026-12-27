@@ -54,7 +54,23 @@ import {
   rollRarity,
   seededRng,
   temperCost,
-  temperRefund,
+  boonsOf,
+  chestDrop,
+  chestExtra,
+  festivalGold,
+  finishOf,
+  forgeLit,
+  forgeScore,
+  glowAt,
+  gradeOf,
+  heatOf,
+  mostTrained,
+  NO_BOONS,
+  planHeats,
+  startForge,
+  STRIKES,
+  strikeForge,
+  type Standing,
   addSession,
   chestReward,
   chestWaiting,
@@ -405,11 +421,9 @@ describe('T9 — drops', () => {
   });
 
   it('tempers for 3, 6, 9, 12, 15 tokens, five times at most (§8.3)', () => {
-    expect([0, 1, 2, 3, 4, 5].map(temperCost)).toEqual([3, 6, 9, 12, 15, null]);
-  });
-
-  it('letting an item go refunds exactly what its tempers cost, and nothing for an untempered one (§8.4)', () => {
-    expect([0, 1, 2, 3, 4, 5].map(temperRefund)).toEqual([0, 3, 9, 18, 30, 45]);
+    expect([0, 1, 2, 3, 4, 5].map((n) => temperCost(n))).toEqual([3, 6, 9, 12, 15, null]);
+    // The smithy takes up to 3 off, never below one.
+    expect([0, 1, 2, 3, 4, 5].map((n) => temperCost(n, 3))).toEqual([1, 3, 6, 9, 12, null]);
   });
 
   it('seeds the rng from the session id: the same id rolls the same values, in [0, 1)', () => {
@@ -508,8 +522,8 @@ describe('T12 — the duel', () => {
     expect(answerMs(start(['boots'])) - answerMs(start())).toBe(750);
     expect(playRound(at('open', { slots: ['weapon'] }), 'strike', () => 0).boss).toBe(11);
     expect(start(['trinket']).focus).toBe(1);
-    const first = playRound(at('heavy', { shield: true }), 'strike', () => 0);
-    expect(first).toMatchObject({ hearts: 3, shield: false, last: { blocked: true, hurt: 0 } });
+    const first = playRound(at('heavy', { wards: 1 }), 'strike', () => 0);
+    expect(first).toMatchObject({ hearts: 3, wards: 0, last: { blocked: true, hurt: 0 } });
     expect(playRound({ ...first, intent: 'heavy' }, 'guard', () => 0).hearts).toBe(1);
   });
 
@@ -526,11 +540,11 @@ describe('T12 — the duel', () => {
   });
 
   /** The share of `n` duels won by a player who reads a tell right with chance `skill`. */
-  const winRate = (zone: number, slots: Slot[], power: number, skill: number, n = 200) => {
+  const winRate = (zone: number, slots: Slot[], power: number, skill: number, n = 200, boons = NO_BOONS) => {
     let won = 0;
     for (let i = 0; i < n; i++) {
       const rng = seededRng(`duel-${zone}-${i}`);
-      let d = startDuel(zone, { power, slots }, rng);
+      let d = startDuel(zone, { power, slots, boons }, rng);
       for (let round = 0; !d.over; round++) {
         if (round > 200) throw new Error(`Duel ${i} with boss ${zone} never ends`);
         const wrong = (['strike', 'guard', 'dodge'] as const).filter((m) => m !== RIGHT[d.intent]);
@@ -554,6 +568,25 @@ describe('T12 — the duel', () => {
     expect(careless).toBeLessThan(0.8);
     expect(winRate(1, NONE, 55, 0.9)).toBeGreaterThan(0.85);
     expect(winRate(10, ALL, 1000, 0.85)).toBeGreaterThan(0.75);
+  });
+
+  it('takes the village and the relic: hearts, time, a harder strike, charge, wards and fewer feints', () => {
+    const boons = { ...NO_BOONS, hearts: 3, answerMs: 600, strike: 1, focus: 1, wards: 1, feintsOffPct: 50 };
+    const d = startDuel(1, { power: 55, slots: ALL, boons }, () => 0);
+    expect(d).toMatchObject({ hearts: 7, focus: 2, wards: 2 });
+    expect(answerMs(d)).toBe(3500 + 750 + 600);
+    expect(playRound({ ...d, intent: 'open' }, 'strike', () => 0).boss).toBe(10);
+    expect(feintChance(10, 50)).toBe(0.225);
+  });
+
+  it('stays a duel with everything the village and a relic can give: guessing still loses', () => {
+    const chapel: Standing[] = [{ buildingId: 'chapel', level: 3 }, { buildingId: 'watchtower', level: 3 }];
+    for (const z of [5, 7, 10]) {
+      const power = ZONES[z - 1].bossPower;
+      const boons = boonsOf(chapel, Math.min(7, z - 1));
+      expect(winRate(z, ALL, power, 1 / 3, 200, boons)).toBeLessThan(0.5);
+      expect(winRate(z, ALL, power, 0.7, 200, boons)).toBeGreaterThan(winRate(z, ALL, power, 0.7));
+    }
   });
 
   it('feints only while raging, more the further the boss, never with the real intent', () => {
@@ -616,6 +649,92 @@ describe('T13 — what a boss demands (§7.7)', () => {
     expect([demandsMet(status), canFace(1, 60, status), canFace(1, 60)]).toEqual([false, false, true]);
     const met = demandStatus([{ trackId: 'legs', target: 4 }], placed([['legs', 5]]));
     expect([demandsMet(met), canFace(1, 55, met), canFace(1, 54, met)]).toEqual([true, true, false]);
+  });
+});
+
+describe('T14 — the village and relics (§3.5–3.6)', () => {
+  it('sums each building at its level with the worn relic', () => {
+    expect(boonsOf([], null)).toEqual(NO_BOONS);
+    const village: Standing[] = [
+      { buildingId: 'well', level: 2 },
+      { buildingId: 'bakery', level: 3 },
+      { buildingId: 'chapel', level: 1 },
+    ];
+    expect(boonsOf(village, null)).toEqual({ ...NO_BOONS, graceDays: 2, conditioningPct: 30, hearts: 1 });
+    // The Boar's Tusk, then the Hag's Ladle.
+    expect(boonsOf(village, 1).hearts).toBe(2);
+    expect(boonsOf(village, 4)).toMatchObject({ conditioningPct: 40, hearts: 1 });
+    expect([festivalGold(1, []), festivalGold(3, village)]).toEqual([0, 180]);
+  });
+
+  it('the well holds the drain back a day a level; the bakery adds to each session', () => {
+    const last = '2026-03-01T12:00:00.000Z';
+    const start = hero({ conditioning: 3360, lastSessionAt: last });
+    expect(steps(start, fixed(1000), 73).state.conditioning).toBe(3350);
+    expect(steps(start, { ...fixed(1000), graceDays: 1 }, 96).state.conditioning).toBe(3360);
+    expect(steps(start, { ...fixed(1000), graceDays: 1 }, 97).state.conditioning).toBe(3350);
+    expect(conditioningState(3360, last, '2026-03-05T12:00:00.000Z', 2)).toEqual({ kind: 'fresh', drainStartsInDays: 1 });
+    expect(gainConditioning(1120, 'hard', 30)).toBe(1557);
+    expect(gainConditioning(3300, 'easy', 30)).toBe(3360);
+  });
+});
+
+describe('T15 — the forge (§8.5)', () => {
+  it('sweeps back and forth, faster with each strike', () => {
+    const f = startForge(() => 0);
+    expect([glowAt(f, 0), glowAt(f, 625), glowAt(f, 1250), glowAt(f, 1875)].map((x) => +x.toFixed(2))).toEqual([0, 0.5, 1, 0.5]);
+    expect(strikeForge(f, 0.5).speed).toBeCloseTo(0.92, 9);
+  });
+
+  it('varies each heat after the first: a new heart, narrower, and some surge', () => {
+    const heats = planHeats(() => 0.1);
+    expect(heats[0]).toEqual({ heart: 0.5, width: 1, surge: false });
+    expect(heats.slice(1).map((h) => [h.heart, h.surge])).toEqual(Array(STRIKES - 1).fill([0.3, true]));
+    expect(heats.map((h) => h.width)).toEqual([1, 0.95, 0.9, 0.85, 0.8]);
+    // A surging glow is slow at the ends and quick through the middle.
+    const surging = { heats: [{ heart: 0.3, width: 1, surge: true }], grades: [], speed: 1 };
+    expect(glowAt(surging, 250)).toBeCloseTo(0.146, 3);
+    expect(glowAt(surging, 500)).toBeCloseTo(0.5, 5);
+  });
+
+  it('grades by distance from the heat’s heart, and finishes after five', () => {
+    expect([0.5, 0.56, 0.65, 0.9].map((at) => gradeOf(at))).toEqual(['perfect', 'good', 'fair', 'miss']);
+    expect(gradeOf(0.3, { heart: 0.3, width: 0.7, surge: false })).toBe('perfect');
+    expect(gradeOf(0.36, { heart: 0.3, width: 0.7, surge: false })).toBe('fair');
+    let f = startForge(() => 0.5);
+    for (let i = 0; i < STRIKES + 1; i++) f = strikeForge(f, heatOf(f).heart);
+    expect(f.grades).toHaveLength(STRIKES);
+    expect(forgeScore(f)).toBe(15);
+    expect([15, 13, 12, 9, 5, 4].map(finishOf)).toEqual(['masterwork', 'masterwork', 'fine', 'fine', 'plain', 'rough']);
+  });
+
+  it('is lit once the week reaches its goal, until used, and goes out after the week that follows', () => {
+    const week = (weekStart: string, activeDays: number, forgedAt: string | null = null) => ({ weekStart, goal: 3, activeDays, forgedAt });
+    const [w1, w2] = ['2026-03-02', '2026-03-09'];
+    expect(forgeLit([week(w1, 2)], '2026-03-04')).toBeNull();
+    expect(forgeLit([week(w1, 3)], '2026-03-04')).toBe(w1);
+    expect(forgeLit([week(w1, 3, 'x')], '2026-03-04')).toBeNull();
+    expect(forgeLit([week(w1, 3)], '2026-03-15')).toBe(w1);
+    expect(forgeLit([week(w1, 3)], '2026-03-16')).toBeNull();
+    // Two lit: the older first.
+    expect(forgeLit([week(w2, 3), week(w1, 3)], '2026-03-14')).toBe(w1);
+    expect(forgeLit([week(w2, 3), week(w1, 3, 'x')], '2026-03-14')).toBe(w2);
+  });
+});
+
+describe('T16 — the chest’s choice (§9.1)', () => {
+  it('offers half the tier points again, the gold again, or gear for the most trained track', () => {
+    expect(chestExtra({ goal: 3, tierPoints: 9 })).toEqual({ tokens: 5, gold: 150 });
+    const s = (trackId: TrackId, doneAt: string) => ({ trackId, doneAt });
+    expect(mostTrained([])).toBeNull();
+    expect(mostTrained([s('walk', '1'), s('push', '2'), s('walk', '3')])).toBe('walk');
+    // A tie goes to the track done last.
+    expect(mostTrained([s('walk', '1'), s('push', '2'), s('legs', '3')])).toBe('legs');
+  });
+
+  it('gear is at least rare, at the track’s level', () => {
+    expect(chestDrop('push', 5, () => 0)).toEqual({ slot: 'weapon', name: 'Fine Iron Sword', rarity: 'rare', power: 9, source: 'chest' });
+    expect(chestDrop('push', 5, () => 0.99)).toMatchObject({ rarity: 'epic', power: 11 });
   });
 });
 

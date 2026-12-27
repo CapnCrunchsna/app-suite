@@ -6,6 +6,8 @@
 
 import { LEGEND_TITLE, SLOT_NAMES, TRACKS, ZONES, type TrackId } from '@metrum/fit-for-the-realm-content';
 import type { JournalEntry } from '@metrum/fit-for-the-realm-data';
+import type { Finish } from '@metrum/fit-for-the-realm-domain';
+import { FINISH_NAMES } from './gear-text';
 
 const zoneAt = (k: unknown) => ZONES[Number(k) - 1];
 
@@ -17,7 +19,10 @@ export function journalText(entry: JournalEntry): string {
     case 'boss_cleared': {
       const zone = zoneAt(p['zone']);
       if (!zone) return 'A boss fell.';
-      return zone.k === ZONES.length ? `${zone.boss} fell. Your hero is a ${LEGEND_TITLE}.` : `${zone.boss} fell. ${zone.name} is cleared.`;
+      const fell = zone.k === ZONES.length ? `${zone.boss} fell. Your hero is a ${LEGEND_TITLE}.` : `${zone.boss} fell. ${zone.name} is cleared.`;
+      const relic = p['relic'] ? ` It left the ${String(p['relic'])}.` : '';
+      const festival = Number(p['festivalGold']) > 0 ? ` The village held a festival: +${String(p['festivalGold'])} gold.` : '';
+      return fell + relic + festival;
     }
     case 'boss_blocked': {
       const zone = zoneAt(p['zone']);
@@ -31,7 +36,7 @@ export function journalText(entry: JournalEntry): string {
     case 'gold':
       return `Gathered ${String(p['amount'])} gold on the road.`;
     case 'item': {
-      const found = p['source'] === 'promotion' ? 'Earned with a level up:' : 'Found';
+      const found = p['source'] === 'promotion' ? 'Earned with a level up:' : p['source'] === 'chest' ? 'From a week chest:' : 'Found';
       return `${found} ${String(p['name'])} (power ${String(p['power'])})${p['equipped'] ? ', equipped' : ''}.`;
     }
     case 'unlock': {
@@ -40,6 +45,10 @@ export function journalText(entry: JournalEntry): string {
     }
     case 'chest':
       return `Opened a week chest: +${String(p['tokens'])} effort tokens, +${String(p['gold'])} gold.`;
+    case 'forge':
+      return p['finish'] === 'masterwork'
+        ? `Forged a Masterwork: ${String(p['name'])} is now power ${String(p['power'])}.`
+        : `A ${FINISH_NAMES[p['finish'] as Finish]?.toLowerCase() ?? 'plain'} day at the forge on ${String(p['name'])}: +${String(p['tokens'])} effort ${Number(p['tokens']) === 1 ? 'token' : 'tokens'}.`;
     default:
       return typeof p['message'] === 'string' ? p['message'] : entry.kind;
   }

@@ -6,9 +6,9 @@
  * Logging ends on the reward screen (`RewardModal`), which marks the journal seen.
  *
  * At the top, the hero on the road and the next boss to strive for; tapping it opens the Hero
- * tab, and a button under it opens the duel once that boss waits (§7.6). Then, as cards (§11): the goal offer (§9.2), each week chest waiting (§9.1) and each
- * newly unlocked track waiting for placement (§9.3). Playtest mode adds a bar that skips days
- * opens a practice duel with any boss, and the mini-game sketches.
+ * tab, and a button under it opens the duel once that boss waits (§7.6). Then, as cards (§11): the goal offer (§9.2), each week chest waiting with its choice of three (§9.1), the lit forge (§8.5) and each
+ * newly unlocked track waiting for placement (§9.3). Playtest mode adds a bar that skips days,
+ * opens a practice duel with any boss and the mini-games, and adds gold for the village.
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -28,10 +28,11 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type TrackId } from '@metrum/fit-for-the-realm-content';
-import { DayAlreadyLoggedError, type Demand, type GoalOffer, type Hero, type JournalEntry, type LogResult, type Session } from '@metrum/fit-for-the-realm-data';
-import { addDays, basePower, canFace, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier, type Week } from '@metrum/fit-for-the-realm-domain';
+import { DayAlreadyLoggedError, type Chest, type Demand, type GoalOffer, type Hero, type Item, type JournalEntry, type LogResult, type OpenedChest, type Session } from '@metrum/fit-for-the-realm-data';
+import { addDays, basePower, canFace, canForge, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, type ChestPick, type Feel, type Offer, type Tier } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { Duels } from '../fight/duels';
+import { ForgeModal } from '../forge/forge-modal';
 import type { Fighter } from '../hero/battle';
 import { BattleCanvas } from '../hero/battle-canvas';
 import { NextGoalBar } from '../hero/next-goal';
@@ -40,7 +41,7 @@ import type { Look } from '../hero/scene';
 import { isPlaytest, lastRoadSeen, rememberRoadSeen, skipDays, today } from '../platform/playtest';
 import { localInstant, Reminders } from '../platform/reminders';
 import { PlacementModal } from '../settings/placement-modal';
-import { GOLD_USE, TOKEN_USE } from '../shared/gear-text';
+import { GOLD_USE, RARITY_NAMES, SLOT_GLYPHS, TOKEN_USE } from '../shared/gear-text';
 import { SketchModal } from '../sketches/sketch-modal';
 import { RewardModal } from './reward-modal';
 
@@ -57,7 +58,9 @@ interface View {
   /** Unlocked tracks waiting for their first placement (§9.3), in rotation order. */
   readonly unplaced: readonly TrackId[];
   /** Closed weeks whose chest waits (§9.1). */
-  readonly chests: readonly Week[];
+  readonly chests: readonly Chest[];
+  /** The worn items the lit forge can work (§8.5); null while there is no fire. */
+  readonly forge: readonly Item[] | null;
   readonly goalOffer: GoalOffer | null;
   readonly realm: { readonly hero: Hero; readonly look: Look; readonly goal: NextGoal | null; readonly floor: number; readonly fighter: Fighter } | null;
 }
@@ -91,7 +94,8 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(1)">Skip day</ion-button>
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(7)">Skip week</ion-button>
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="practise()">Duels</ion-button>
-            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="openSketches(v)">Mini-games</ion-button>
+            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="openSketches()">Mini-games</ion-button>
+            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="giveGold()">+1000 gold</ion-button>
           </div>
         }
         @if (v.realm; as r) {
@@ -139,6 +143,12 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
               <ion-card-title>+{{ o.tokens }} effort tokens · +{{ o.gold }} gold</ion-card-title>
             </ion-card-header>
             <ion-card-content>
+              @if (o.drop; as d) {
+                <p>
+                  <span aria-hidden="true">{{ glyphs[d.item.slot] }}</span> <strong>{{ d.item.name }}</strong>, {{ rarities[d.item.rarity].toLowerCase() }}, power {{ d.item.power }}.
+                  {{ d.item.equipped ? 'Your hero has put it on.' : 'It is in your pack.' }}
+                </p>
+              }
               <p><strong>Effort tokens:</strong> {{ tokenUse }}</p>
               <p><strong>Gold:</strong> {{ goldUse }}</p>
               <ion-button size="small" fill="clear" (click)="opened.set(null)">OK</ion-button>
@@ -152,8 +162,40 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
               <ion-card-title>Week of {{ weekName(w.weekStart) }}</ion-card-title>
             </ion-card-header>
             <ion-card-content>
-              <p>{{ w.activeDays }} active days, goal {{ w.goal }}.</p>
-              <ion-button size="small" [disabled]="busy()" (click)="openChest(w.weekStart)">Open the chest</ion-button>
+              <p>{{ w.activeDays }} active days, goal {{ w.goal }}. It holds {{ w.holds.tokens }} effort tokens and {{ w.holds.gold }} gold, and <strong>one of these, your pick</strong>:</p>
+              <div class="picks">
+                <button type="button" [disabled]="busy()" (click)="openChest(w.weekStart, 'gear')">
+                  <span class="glyph" aria-hidden="true">{{ glyphs[w.gear.slot] }}</span>
+                  <strong>{{ w.gear.name }}</strong>
+                  <small>Power {{ w.gear.power }}{{ w.equippedPower === null ? '' : ', yours is ' + w.equippedPower }}</small>
+                </button>
+                <button type="button" [disabled]="busy()" (click)="openChest(w.weekStart, 'tokens')">
+                  <span class="glyph" aria-hidden="true">✦</span>
+                  <strong>+{{ w.extra.tokens }} tokens</strong>
+                  <small>To temper gear</small>
+                </button>
+                <button type="button" [disabled]="busy()" (click)="openChest(w.weekStart, 'gold')">
+                  <span class="glyph" aria-hidden="true">💰</span>
+                  <strong>+{{ w.extra.gold }} gold</strong>
+                  <small>For the village</small>
+                </button>
+              </div>
+            </ion-card-content>
+          </ion-card>
+        }
+        @if (v.forge; as items) {
+          <ion-card class="forge">
+            <ion-card-header>
+              <ion-card-subtitle>You reached your weekly goal</ion-card-subtitle>
+              <ion-card-title>The forge is lit</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              @if (items.length) {
+                <p>Work one piece of your gear, once. A Masterwork makes it stronger for free.</p>
+                <ion-button size="small" [disabled]="busy()" (click)="openForge(items)">Go to the forge</ion-button>
+              } @else {
+                <p>There is nothing to work yet: a Hard task drops your first piece of gear.</p>
+              }
             </ion-card-content>
           </ion-card>
         }
@@ -281,6 +323,13 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
     .chest { border-left: 4px solid var(--ion-color-primary); }
     .chest.opened ion-card-title { font-size: 1.1rem; }
+    .forge { border-left: 4px solid #e0601e; }
+    .picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .picks button { font: inherit; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border-radius: 12px; border: 2px solid var(--ion-color-primary); background: transparent; color: var(--ion-text-color); text-align: center; }
+    .picks button:disabled { opacity: 0.5; }
+    .picks .glyph { font-size: 1.6rem; line-height: 1.2; }
+    .picks strong { font-size: 0.88rem; line-height: 1.2; }
+    .picks small { color: var(--ion-color-medium); font-size: 0.75rem; }
     .unlock { border-left: 4px solid var(--ion-color-success); }
   `,
 })
@@ -296,6 +345,8 @@ export class TodayPage implements ViewWillEnter {
   protected readonly feels = FEELS;
   protected readonly tokenUse = TOKEN_USE;
   protected readonly goldUse = GOLD_USE;
+  protected readonly glyphs = SLOT_GLYPHS;
+  protected readonly rarities = RARITY_NAMES;
   protected readonly view = signal<View | null>(null);
   protected readonly failure = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -303,7 +354,7 @@ export class TodayPage implements ViewWillEnter {
   protected readonly covered = signal(false);
   protected readonly selected = signal<Tier | null>(null);
   /** The chest just opened, shown until dismissed. */
-  protected readonly opened = signal<{ readonly tokens: number; readonly gold: number } | null>(null);
+  protected readonly opened = signal<OpenedChest | null>(null);
   /** A track swapped in for today only (§5.2); not stored. */
   private readonly swapped = signal<{ date: string; trackId: TrackId } | null>(null);
   /** Set while logging yesterday (§5.5). */
@@ -405,9 +456,25 @@ export class TodayPage implements ViewWillEnter {
     }
   }
 
-  /** Playtest mode: the arena and forge sketches, at the hero's zone. */
-  protected async openSketches(v: View): Promise<void> {
-    const modal = await this.modals.create({ component: SketchModal, componentProps: { zone: v.realm?.hero.zone ?? 1, look: v.realm?.look } });
+  /** Playtest mode: gold to try the village's later levels with. */
+  protected async giveGold(): Promise<void> {
+    await (await this.store.ready()).playtestGold(1000);
+    await this.load();
+  }
+
+  /** §8.5: one session at the forge. */
+  protected async openForge(items: readonly Item[]): Promise<void> {
+    const modal = await this.modals.create({ component: ForgeModal, componentProps: { items } });
+    await this.over(async () => {
+      await modal.present();
+      await modal.onDidDismiss();
+    });
+    await this.load();
+  }
+
+  /** Playtest mode: the mini-games, to practise. */
+  protected async openSketches(): Promise<void> {
+    const modal = await this.modals.create({ component: SketchModal });
     await this.over(async () => {
       await modal.present();
       await modal.onDidDismiss();
@@ -450,12 +517,12 @@ export class TodayPage implements ViewWillEnter {
     await this.load();
   }
 
-  /** §9.1: tokens = the week's tier points, gold = 50 × its goal. */
-  protected async openChest(weekStart: string): Promise<void> {
+  /** §9.1: what the chest holds, and the one of three the player picked. */
+  protected async openChest(weekStart: string, pick: ChestPick): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
     try {
-      this.opened.set(await (await this.store.ready()).openChest(weekStart));
+      this.opened.set(await (await this.store.ready()).openChest(weekStart, pick));
       await this.load();
     } catch (error) {
       this.failure.set(error instanceof Error ? error.message : String(error));
@@ -543,6 +610,7 @@ export class TodayPage implements ViewWillEnter {
     this.busy.set(true);
     try {
       const game = await this.store.ready();
+      const wasLit = this.view()?.forge !== null;
       const r = await game.logSession({ localDate: date, trackId, tier, feel });
       // A Sunday logged on Monday can close last week (§9), and today's reminder is now moot (§10).
       await game.closeWeeks(today());
@@ -551,7 +619,7 @@ export class TodayPage implements ViewWillEnter {
       this.swapped.set(null);
       this.loggingYesterday.set(false);
       await this.load();
-      await this.showRewards(r, date !== this.view()?.date);
+      await this.showRewards(r, date !== this.view()?.date, !wasLit && this.view()?.forge !== null);
     } catch (error) {
       this.failure.set(error instanceof DayAlreadyLoggedError ? 'That day already has a task logged.' : String(error));
     } finally {
@@ -560,7 +628,7 @@ export class TodayPage implements ViewWillEnter {
   }
 
   /** §11 reward screen; closing it marks "While you were away" seen. */
-  private async showRewards(result: LogResult, yesterday: boolean): Promise<void> {
+  private async showRewards(result: LogResult, yesterday: boolean, forgeLit: boolean): Promise<void> {
     const game = await this.store.ready();
     const [away, hero, outlook, items, demands] = await Promise.all([
       game.unseenJournal(),
@@ -586,6 +654,7 @@ export class TodayPage implements ViewWillEnter {
         bossesCleared: hero?.bossesCleared ?? 0,
         camped,
         bossReady,
+        forgeLit,
       },
     });
     const { role } = await this.over(async () => {
@@ -603,7 +672,7 @@ export class TodayPage implements ViewWillEnter {
       const game = await this.store.ready();
       await this.store.settled();
       const date = today();
-      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items, demands] = await Promise.all([
+      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items, demands, forge] = await Promise.all([
         game.dueTrack(),
         game.tracks(),
         game.available(),
@@ -616,6 +685,7 @@ export class TodayPage implements ViewWillEnter {
         game.gear(),
         game.items(),
         game.demands(),
+        game.forge(date),
       ]);
       const outlooks = Object.fromEntries(await Promise.all(available.map(async (id) => [id, await game.promotionOutlook(id)] as const)));
       if (this.view() && this.view()?.date !== date) {
@@ -636,6 +706,7 @@ export class TodayPage implements ViewWillEnter {
         outlooks,
         unplaced: ROTATION_ORDER.filter((id) => tracks.some((t) => t.trackId === id && t.placedAt === null)),
         chests,
+        forge: forge === null ? null : items.filter((i) => i.equipped && canForge(i)),
         goalOffer,
         realm: hero && {
           hero,

@@ -1,7 +1,8 @@
 /**
  * The village picture (§3.5, §12's placeholder art): six plots in two rows, each empty until its
- * building goes up, with a villager beside each building and the hero standing on the green.
- * Drawn once per change, never animated.
+ * building goes up, with a villager beside each building and the hero standing on the green. A
+ * building grows with its level, and gains a lamp at the second and a gold pennant at the third.
+ * After a boss falls the village is hung with bunting. Drawn once per change, never animated.
  */
 
 import type { BuildingId } from '@metrum/fit-for-the-realm-content';
@@ -19,7 +20,7 @@ const PLOTS: Readonly<Record<BuildingId, { readonly x: number; readonly back: bo
   smithy: { x: 0.84, back: false },
 };
 
-export function drawVillage(ctx: Ctx, w: number, h: number, built: ReadonlySet<BuildingId>, look: Look): void {
+export function drawVillage(ctx: Ctx, w: number, h: number, built: ReadonlyMap<BuildingId, number>, look: Look, festival = false): void {
   const u = h / 160;
   const lit = built.has('watchtower');
   // Evening sky, hills, the green.
@@ -51,23 +52,48 @@ export function drawVillage(ctx: Ctx, w: number, h: number, built: ReadonlySet<B
   const frontY = h * 0.94;
   for (const [id, plot] of Object.entries(PLOTS) as [BuildingId, (typeof PLOTS)[BuildingId]][]) {
     if (!plot.back) continue;
-    drawPlot(ctx, id, plot.x * w, backY, u, built.has(id));
+    drawPlot(ctx, id, plot.x * w, backY, u, built.get(id) ?? 0);
   }
   // The hero on the green, between the rows.
   drawHero(ctx, w * 0.36, h * 0.8, 1.2 * u, look);
   for (const [id, plot] of Object.entries(PLOTS) as [BuildingId, (typeof PLOTS)[BuildingId]][]) {
     if (plot.back) continue;
-    drawPlot(ctx, id, plot.x * w, frontY, 1.35 * u, built.has(id));
+    drawPlot(ctx, id, plot.x * w, frontY, 1.35 * u, built.get(id) ?? 0);
   }
   if (lit) {
     // The watchtower's lamp lights the evening a little.
     ctx.fillStyle = 'rgba(255, 214, 130, 0.12)';
     ctx.fillRect(0, 0, w, h);
   }
+  if (festival) {
+    bunting(ctx, 0, h * 0.12, w * 0.5, h * 0.1, u);
+    bunting(ctx, w * 0.5, h * 0.12, w, h * 0.1, u);
+  }
 }
 
-function drawPlot(ctx: Ctx, id: BuildingId, x: number, y: number, s: number, up: boolean): void {
-  if (!up) {
+const BUNTING = ['#d0453a', '#f2c230', '#3d6fb6', '#4f9a52', '#f4f1e8'];
+
+/** A sagging string of coloured flags and lanterns between two points. */
+function bunting(ctx: Ctx, x0: number, y: number, x1: number, sag: number, u: number): void {
+  const at = (t: number) => ({ x: x0 + (x1 - x0) * t, y: y + 4 * sag * t * (1 - t) });
+  ctx.strokeStyle = '#5b4636';
+  ctx.lineWidth = 1.2 * u;
+  ctx.beginPath();
+  for (let i = 0; i <= 24; i++) ctx.lineTo(at(i / 24).x, at(i / 24).y);
+  ctx.stroke();
+  for (let i = 1; i < 12; i++) {
+    const p = at(i / 12);
+    ctx.fillStyle = BUNTING[i % BUNTING.length];
+    ctx.beginPath();
+    ctx.moveTo(p.x - 5 * u, p.y);
+    ctx.lineTo(p.x + 5 * u, p.y);
+    ctx.lineTo(p.x, p.y + 11 * u);
+    ctx.fill();
+  }
+}
+
+function drawPlot(ctx: Ctx, id: BuildingId, x: number, y: number, s: number, level: number): void {
+  if (level === 0) {
     // A staked-out plot.
     ctx.strokeStyle = 'rgba(80, 60, 40, 0.55)';
     ctx.lineWidth = 1.5 * s;
@@ -80,11 +106,40 @@ function drawPlot(ctx: Ctx, id: BuildingId, x: number, y: number, s: number, up:
     ctx.fillRect(x - 7 * s, y - 22 * s, 14 * s, 7 * s);
     return;
   }
-  DRAW[id](ctx, x, y, s);
+  DRAW[id](ctx, x, y, s * (0.9 + 0.1 * level));
+  if (level >= 2) lamp(ctx, x - 25 * s, y, s);
+  if (level >= 3) pennant(ctx, x + 14 * s, y - HEIGHT[id] * 1.2 * s, s);
   // Someone lives here now.
   // Toward the middle, except the middle ones, who stand clear of the hero on the right.
   const side = x <= ctx.canvas.clientWidth / 2 + 1 ? 1 : -1;
   villager(ctx, x + side * 26 * s, y, 0.8 * s, VILLAGER_SHIRTS[Object.keys(DRAW).indexOf(id)]);
+}
+
+/** Where each building's pennant stands, above the ground at scale 1. */
+const HEIGHT: Readonly<Record<BuildingId, number>> = { well: 24, bakery: 24, smithy: 22, chapel: 34, tavern: 30, watchtower: 58 };
+
+/** A lit lamp on a post. */
+function lamp(ctx: Ctx, x: number, y: number, s: number): void {
+  ctx.fillStyle = '#4a3a2e';
+  ctx.fillRect(x - 0.8 * s, y - 20 * s, 1.6 * s, 20 * s);
+  ctx.fillStyle = 'rgba(255, 215, 120, 0.4)';
+  ctx.beginPath();
+  ctx.arc(x, y - 22 * s, 6 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffd36e';
+  ctx.fillRect(x - 2 * s, y - 24 * s, 4 * s, 5 * s);
+}
+
+/** A gold pennant on a pole. */
+function pennant(ctx: Ctx, x: number, y: number, s: number): void {
+  ctx.fillStyle = '#4a3a2e';
+  ctx.fillRect(x - 0.7 * s, y - 24 * s, 1.4 * s, 24 * s);
+  ctx.fillStyle = '#f2c230';
+  ctx.beginPath();
+  ctx.moveTo(x, y - 24 * s);
+  ctx.lineTo(x + 15 * s, y - 20 * s);
+  ctx.lineTo(x, y - 15 * s);
+  ctx.fill();
 }
 
 const VILLAGER_SHIRTS = ['#3f7cac', '#c0603a', '#5a8a4a', '#8a5aa0', '#c9a03a', '#3a8a8a'];

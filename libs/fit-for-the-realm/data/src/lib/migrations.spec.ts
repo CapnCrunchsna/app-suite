@@ -88,6 +88,32 @@ describe('migrate', () => {
     expect(await db.all('SELECT weeks_closed_through FROM settings')).toEqual([{ weeks_closed_through: null }]);
   });
 
+  it('migration 4 keeps every item and journal entry, counts the tokens spent, and wears the newest relic', async () => {
+    const db = nodeSqliteDb();
+    const clock = testClock();
+    await migrate(db, clock, MIGRATIONS.slice(0, 3));
+    await db.run("INSERT INTO hero (id, sim_at, bosses_cleared) VALUES (1, 'x', 2)");
+    await db.run("INSERT INTO village (building_id, built_at) VALUES ('well', 'x')");
+    await db.run(
+      "INSERT INTO sessions (id, local_date, track_id, tier, rung_index, level_at_session, feel, done_at) VALUES ('s', '2026-12-10', 'walk', 'hard', 0, 1, 'right', 'x')",
+    );
+    for (const [id, tempers] of [['b', 3], ['a', 0]] as const) {
+      await db.run(
+        "INSERT INTO items (id, slot, name, rarity, power, tempers, source, session_id, equipped, created_at) VALUES (?, 'boots', 'Worn Boots', 'common', 4, ?, 'hard', 's', 1, 'x')",
+        [id, tempers],
+      );
+      await db.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, 'x', 'item', '{}', 1)", [id]);
+    }
+    await migrate(db, clock);
+    expect(await db.all('SELECT id, tempers, tokens_spent, equipped FROM items ORDER BY rowid')).toEqual([
+      { id: 'b', tempers: 3, tokens_spent: 18, equipped: 1 },
+      { id: 'a', tempers: 0, tokens_spent: 0, equipped: 1 },
+    ]);
+    expect((await db.all<{ id: string }>('SELECT id FROM journal ORDER BY rowid')).map((r) => r.id)).toEqual(['b', 'a']);
+    expect(await db.all('SELECT worn_relic FROM hero')).toEqual([{ worn_relic: 2 }]);
+    expect(await db.all('SELECT level FROM village')).toEqual([{ level: 1 }]);
+  });
+
   it('allows one session per local day', async () => {
     const db = nodeSqliteDb();
     await migrate(db, testClock());

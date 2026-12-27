@@ -1,5 +1,5 @@
 /**
- * Gear (spec §8.2–8.4): item drops, auto-equip, tempering and its refund, with names from §3.4.
+ * Gear (spec §8.2–8.3): item drops, auto-equip and tempering, with names from §3.4.
  * Randomness is an injected `rng(): number` in [0, 1); `seededRng` is the app's, seeded from
  * the session id so the same session always yields the same drop.
  */
@@ -8,7 +8,7 @@ import { ITEM_NAMES, RARITY_PREFIX, TRACKS, type Rarity, type Slot, type TrackId
 
 export type Rng = () => number;
 
-export type DropSource = 'hard' | 'promotion';
+export type DropSource = 'hard' | 'promotion' | 'chest';
 
 /** A drop before it has an id: what `items` stores, less the bookkeeping. */
 export interface NewItem {
@@ -60,6 +60,13 @@ export function promotionDrop(trackId: TrackId, newLevel: number, equipped: numb
   };
 }
 
+/** §9.1 the gear a week chest offers: the slot of the week's most trained track, at its level now, at least rare. */
+export function chestDrop(trackId: TrackId, level: number, rng: Rng): NewItem {
+  const slot = TRACKS[trackId].slot;
+  const rarity = rollRarity(rng(), true);
+  return { slot, name: itemName(slot, level, rarity), rarity, power: scaled(level, rarity), source: 'chest' };
+}
+
 /** An item's contribution to `G` (§7.1). */
 export const effectivePower = (item: { readonly power: number; readonly tempers: number }): number => item.power + item.tempers;
 
@@ -68,16 +75,9 @@ export function autoEquips(newEffective: number, equippedEffective: number | nul
   return equippedEffective === null || newEffective > equippedEffective;
 }
 
-/** §8.3: `3 × (tempers + 1)` effort tokens, or null at the maximum. */
-export function temperCost(tempers: number): number | null {
-  return tempers >= MAX_TEMPERS ? null : 3 * (tempers + 1);
-}
-
-/** §8.4: every token spent tempering an item, given back when the player lets it go. */
-export function temperRefund(tempers: number): number {
-  let spent = 0;
-  for (let i = 0; i < tempers; i++) spent += temperCost(i) ?? 0;
-  return spent;
+/** §8.3: `3 × (tempers + 1)` effort tokens, less the smithy's `off` but never under one, or null at the maximum. */
+export function temperCost(tempers: number, off = 0): number | null {
+  return tempers >= MAX_TEMPERS ? null : Math.max(1, 3 * (tempers + 1) - off);
 }
 
 /**

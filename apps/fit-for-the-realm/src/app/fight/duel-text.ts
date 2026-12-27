@@ -13,7 +13,7 @@ export const DUEL_PERKS: Readonly<Record<Slot, string>> = {
 };
 
 export function roundText(r: Round): string {
-  if (r.blocked) return 'It had you, but your shield turned it aside.';
+  if (r.blocked) return 'It had you, but the blow was turned aside.';
   if (r.move === 'great') return 'Your great blow lands before it can move.';
   if (r.move === null) return r.intent === 'open' ? 'An opening, gone before you moved.' : 'Too slow. It caught you standing.';
   switch (r.intent) {

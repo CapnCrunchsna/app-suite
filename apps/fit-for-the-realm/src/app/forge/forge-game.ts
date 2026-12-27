@@ -1,9 +1,13 @@
-/** The forge sketch on screen: a glowing bar on the anvil. Tap while the glow is over the heart. */
+/**
+ * The forge's game (spec §8.5): a glowing bar on the anvil. Tap while the glow is over the heart.
+ * `practice` (playtest mode's mini-games) can be played again and pays nothing.
+ */
 
-import { ChangeDetectionStrategy, Component, DestroyRef, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
+import { finishOf, forgeScore, glowAt, heatOf, startForge, strikeForge, STRIKES, type Finish, type Forge, type Grade } from '@metrum/fit-for-the-realm-domain';
 import { paint } from '../hero/paint';
-import { finishOf, forgeScore, glowAt, heatOf, startForge, strikeForge, STRIKES, type Forge, type Grade } from './forge';
+import { FINISH_NAMES } from '../shared/gear-text';
 
 const WORDS: Readonly<Record<Grade, string>> = { perfect: 'Perfect!', good: 'Good', fair: 'Fair', miss: 'Missed' };
 /** The hammer's ring before the glow moves again. */
@@ -22,8 +26,10 @@ const REST_MS = 600;
     @if (forge().grades.length >= strikes) {
       <section class="end" role="status">
         <h2>{{ finish() }}</h2>
-        <p>{{ score() }} of 15. In the full game this would give one of your items a <strong>{{ finish() }}</strong> look. A look only: never more power.</p>
-        <ion-button expand="block" (click)="again()">Again</ion-button>
+        <p>{{ score() }} of 15. A Masterwork takes 13.</p>
+        @if (practice()) {
+          <ion-button expand="block" (click)="again()">Again</ion-button>
+        }
       </section>
     } @else if (!running()) {
       <ion-button expand="block" (click)="again()">Start</ion-button>
@@ -43,11 +49,14 @@ const REST_MS = 600;
 export class ForgeGame {
   protected readonly Math = Math;
   protected readonly strikes = STRIKES;
-  protected readonly forge = signal<Forge>(startForge());
+  readonly practice = input(false);
+  /** The finish, once the fifth strike lands. */
+  readonly finished = output<Finish>();
+  protected readonly forge = signal<Forge>(startForge(Math.random));
   protected readonly running = signal(false);
   protected readonly said = signal('');
   protected readonly score = () => forgeScore(this.forge());
-  protected readonly finish = () => finishOf(this.score());
+  protected readonly finish = () => FINISH_NAMES[finishOf(this.score())];
   protected readonly surging = () => heatOf(this.forge()).surge;
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
@@ -69,7 +78,7 @@ export class ForgeGame {
   }
 
   protected again(): void {
-    this.forge.set(startForge());
+    this.forge.set(startForge(Math.random));
     this.said.set('');
     this.since = 0;
     this.prev = 0;
@@ -86,7 +95,10 @@ export class ForgeGame {
     this.said.set(WORDS[next.grades[next.grades.length - 1]]);
     this.struckAt = at;
     this.since = -REST_MS;
-    if (next.grades.length >= STRIKES) this.running.set(false);
+    if (next.grades.length >= STRIKES) {
+      this.running.set(false);
+      this.finished.emit(finishOf(forgeScore(next)));
+    }
   }
 
   private readonly step = (now: number) => {

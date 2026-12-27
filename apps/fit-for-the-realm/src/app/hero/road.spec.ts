@@ -13,6 +13,7 @@ const hero = (over: Partial<Hero>): Hero => ({
   bossBlockedK: null,
   gold: 0,
   tokens: 0,
+  wornRelic: null,
   simAt: '2026-03-01T00:00:00.000Z',
   ...over,
 });

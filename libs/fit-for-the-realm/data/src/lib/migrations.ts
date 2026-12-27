@@ -146,6 +146,53 @@ CREATE TABLE boss_demands (
 );
 `,
   },
+  {
+    // Round 10: the village's levels (§3.5), relics (§3.6), the forge (§8.5) and the chest's gear
+    // (§9.1). Every relic a hero owns follows from `bosses_cleared`, so only the worn one is stored;
+    // a hero already on the road wears the newest. SQLite can't widen a CHECK, so `items` and
+    // `journal` are rebuilt. `tokens_spent` starts at what the old costs came to.
+    version: 4,
+    name: 'village levels, relics, forge, chest gear',
+    sql: `
+ALTER TABLE hero ADD COLUMN worn_relic INTEGER;           -- the k of the boss it came from
+UPDATE hero SET worn_relic = bosses_cleared WHERE bosses_cleared > 0;
+
+ALTER TABLE village ADD COLUMN level INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 3);
+
+ALTER TABLE weeks ADD COLUMN forged_at TEXT;              -- the week's forge was used (§8.5)
+
+CREATE TABLE items_new (
+  id            TEXT PRIMARY KEY,
+  slot          TEXT NOT NULL CHECK (slot IN ('boots','weapon','armor','trinket','shield')),
+  name          TEXT NOT NULL,
+  rarity        TEXT NOT NULL CHECK (rarity IN ('common','rare','epic')),
+  power         INTEGER NOT NULL,
+  tempers       INTEGER NOT NULL DEFAULT 0 CHECK (tempers BETWEEN 0 AND 5),
+  tokens_spent  INTEGER NOT NULL DEFAULT 0,               -- on its tempers; letting go gives them back
+  source        TEXT NOT NULL CHECK (source IN ('hard','promotion','chest')),
+  session_id    TEXT NOT NULL REFERENCES sessions(id),
+  equipped      INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL
+);
+INSERT INTO items_new (id, slot, name, rarity, power, tempers, tokens_spent, source, session_id, equipped, created_at)
+SELECT id, slot, name, rarity, power, tempers, 3 * tempers * (tempers + 1) / 2, source, session_id, equipped, created_at
+FROM items ORDER BY rowid;
+DROP TABLE items;
+ALTER TABLE items_new RENAME TO items;
+
+CREATE TABLE journal_new (
+  id       TEXT PRIMARY KEY,
+  at       TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN ('zone_entered','boss_cleared','boss_blocked',
+             'retreat','gold','promotion','ease_off','comeback','item','unlock','chest','forge')),
+  payload  TEXT NOT NULL,
+  seen     INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO journal_new (id, at, kind, payload, seen) SELECT id, at, kind, payload, seen FROM journal ORDER BY rowid;
+DROP TABLE journal;
+ALTER TABLE journal_new RENAME TO journal;
+`,
+  },
 ];
 
 /** Applies every migration newer than the database, each in its own transaction. Returns the resulting version. */

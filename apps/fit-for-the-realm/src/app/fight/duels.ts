@@ -25,14 +25,14 @@ export class Duels {
   /** Resolves when the duel closes, with whether the road opened. */
   async fight(zone: number, kind: DuelKind): Promise<boolean> {
     const game = await this.store.ready();
-    const [hero, tracks, gear, items] = await Promise.all([game.hero(), game.tracks(), game.gear(), game.items()]);
+    const [hero, tracks, gear, items, boons, village] = await Promise.all([game.hero(), game.tracks(), game.gear(), game.items(), game.boons(), game.village()]);
     if (!hero) return false;
     const own = heroPower(basePower(tracks.filter((t) => t.placedAt !== null).map((t) => t.level)), gear, hero.conditioning);
     const power = kind === 'real' ? own : Math.max(own, ZONES[zone - 1].bossPower);
     const equipped = new Set<Slot>(items.filter((i) => i.equipped).map((i) => i.slot));
     const modal = await this.modals.create({
       component: DuelModal,
-      componentProps: { zone, power, look: lookOf(items), slots: [...equipped], practice: PRACTICE[kind] },
+      componentProps: { zone, power, look: lookOf(items), slots: [...equipped], boons, village, relic: hero.wornRelic, practice: PRACTICE[kind] },
     });
     await modal.present();
     return (await modal.onDidDismiss()).role === 'won';

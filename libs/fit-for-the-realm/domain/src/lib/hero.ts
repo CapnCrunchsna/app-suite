@@ -54,10 +54,13 @@ export function powerBreakdown(base: number, gear: number, conditioning: number)
   };
 }
 
-/** §7.2 gain, capped at the maximum. */
-export function gainConditioning(conditioning: number, tier: Tier): number {
-  return Math.min(CONDITIONING_MAX, conditioning + SESSION_REWARDS[tier].conditioning);
+/** §7.2 gain, `pct` percent more with the bakery or a relic (§3.5–3.6), capped at the maximum. */
+export function gainConditioning(conditioning: number, tier: Tier, pct = 0): number {
+  return Math.min(CONDITIONING_MAX, conditioning + Math.round((SESSION_REWARDS[tier].conditioning * (100 + pct)) / 100));
 }
+
+/** When conditioning starts to drain (§7.2), in epoch ms: 72 hours after the newest session, and a day more for each of `graceDays`. */
+export const drainFromMs = (lastSessionAt: string, graceDays = 0): number => Date.parse(lastSessionAt) + DRAIN_GRACE_HOURS * HOUR_MS + graceDays * DAY_MS;
 
 export type ConditioningState =
   /** `drainStartsInDays` is null before the first session, when there is no drain at all. */
@@ -65,11 +68,11 @@ export type ConditioningState =
   | { readonly kind: 'fading' }
   | { readonly kind: 'empty' };
 
-/** The hero sheet's conditioning state (§7.2) at instant `now`. */
-export function conditioningState(conditioning: number, lastSessionAt: string | null, now: string): ConditioningState {
+/** The hero sheet's conditioning state (§7.2) at instant `now`, with `graceDays` more from the well or a relic. */
+export function conditioningState(conditioning: number, lastSessionAt: string | null, now: string, graceDays = 0): ConditioningState {
   if (conditioning <= 0) return { kind: 'empty' };
   if (lastSessionAt === null) return { kind: 'fresh', drainStartsInDays: null };
-  const left = Date.parse(lastSessionAt) + DRAIN_GRACE_HOURS * HOUR_MS - Date.parse(now);
+  const left = drainFromMs(lastSessionAt, graceDays) - Date.parse(now);
   return left > 0 ? { kind: 'fresh', drainStartsInDays: Math.ceil(left / DAY_MS) } : { kind: 'fading' };
 }
 
