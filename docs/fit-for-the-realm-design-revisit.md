@@ -182,11 +182,23 @@ The round 10 playtest gave the demands 5/5 and picked C and E next.
   a pick of three (§9.1).
 - **Mini-games:** the caravan is dropped, sparring is harder, archery is redrawn.
 
-Still to come: D (quests), the river, the map and the bells, and the road.
+### Built in round 12
+
+The round 11 playtest picked the road next, with R1 and R2 (section 8) together.
+
+- **R1, meetings:** each session logged opens one, a few lines and a choice of two; four come back because
+  of an earlier answer (spec §3.7, §7.8).
+- **R2, landmarks:** three in each zone, shown on a strip under the next boss. Each has archery, brewing or
+  sparring, and each game prepares something for the duel ahead.
+- **The week chest** offers tokens, rations or a charm. Gear every week was power creep.
+- **The Tavern** gives walking at each stop in place of gold.
+
+Still to come: D (quests), duel moves, a use for gold once the village is complete, R3 and R4, and the river, the
+map and the bells.
 
 ## 8. The road
 
-Round 10 said the road "needs a bit more work, but no clue on what way". Today it is a hero walking and
+**R1 and R2 were built in round 12** (section 7). Round 10 said the road "needs a bit more work, but no clue on what way". At the time it was a hero walking and
 swinging at foes, with nothing to find and nothing to decide. Four directions, to pick from:
 
 ### R1. Meetings on the road

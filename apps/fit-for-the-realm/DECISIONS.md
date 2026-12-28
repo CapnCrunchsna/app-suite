@@ -736,3 +736,50 @@ relics, the forge and the chest's gear); and the production web build at phone s
 all six buildings raised, the forge lit by the third task and a Masterwork tempering the boots, a chest's
 gear picked, the Old Boar beaten for its tusk and a 100-gold festival, the Watchtower's signs, archery,
 and sparring to nine with its feints; no console errors.
+
+### After the round 11 playtest (2026-12-28): something on the road
+
+The playtest (feedback ask `2026-12-27-fit-for-the-realm-village-relics`) gave relics 5/5 and the forge
+and gold 3/5 each; would "always take the tokens" from a week chest, since gear is only worth a pick when it
+is new and "new gear every week [is] likely to power creep"; and picked **the road** next, with **meetings and
+landmarks together**: "Maybe needs something interactive, like things to do that contribute to the fight,
+helping you get further faster". Daily pull 4/5, up from 3.
+
+**Stops on the road (spec §3.7, §7.8).** One for each session logged, never for time passed. That keeps
+§14.4 simple (everything a stop gives has a session behind it), gives each task something to open the same
+day, and leaves nothing to miss: a stop waits until it is answered.
+
+- **Landmarks feed the duel, meetings feed the journey.** The user asked for both "contribute to the fight"
+  and "get further faster". Archery, brewing and sparring move into the game as the landmarks' games, which
+  also answers "how are we going to work them in?".
+- **Having it done counts as a fair showing.** The mini-games stay optional (§16), and nobody loses a
+  preparation for not wanting to play one.
+- **Preparations survive a lost duel**, since losing costs nothing (§7.6).
+- **Grades are 1 or 2, and a fine draught gives time and not a second heart.** With bigger numbers, guessing won
+  55% of duels at boss 5 with everything prepared. Hearts help a player who guesses as much as one who
+  reads; time helps only the reader. Now guessing wins at most about 41% (T17).
+- **Sparring ends at seven at a landmark.** That is already a fine showing, so going on could only cost time.
+- **Gold buys walking only.** Paid for tokens or conditioning, it would buy power.
+- **Hours while camped are saved,** not lost, and the button says "once this boss falls". A hero held up by a
+  demand for a week can cross much of the next zone at once when it opens. That is the "further faster"
+  asked for, and the next boss's own demands still set the pace.
+
+**The Tavern** gives 3 hours of walking a level at each stop in place of gold. Gold already came too easily
+("still feels too easy to come by"), and the Tavern was the one building nobody wanted. In a model of a steady
+player the whole village (46,000 gold) is now finished around day 140 to 151, from 131 to 143 with the old
+Tavern; the Dragon falls between day 145 and 196. What gold is for after that is open, and asked.
+
+**The week chest** swaps gear and gold for rations and a charm, so the three picks are different kinds of help
+(stronger, further, readier) and none depends on what is worn. Items from old chests stay.
+
+**Letting go** now says on each button what comes back, and "nothing back" when it is nothing.
+
+**Not built: duel moves.** "Have we really thought through the new move part of sparring?" No. It is put as a
+design question in the next ask, before any of it is made.
+
+Verified: the libs' and the app's lint, typecheck and tests (T16, T17, migration 5 on an old save, stops,
+banked hours, chest picks), the whole repo's check, and the production web build at phone size from a fresh
+game: all three games at Hearthfield's landmarks, five meetings answered while camped, a chest's rations, the
+Old Boar beaten with all four preparations showing in the duel, the saved hours walked into Brackenwood; no
+console errors. Not seen in the browser: an older save opening (its migration has a test) and a paid choice
+the hero can't afford.

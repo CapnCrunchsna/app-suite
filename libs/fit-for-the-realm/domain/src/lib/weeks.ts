@@ -74,23 +74,14 @@ export function chestReward(week: Pick<Week, 'goal' | 'tierPoints'>): { readonly
   return { tokens: week.tierPoints, gold: CHEST_GOLD_PER_GOAL * week.goal };
 }
 
-/** §9.1: besides the above, the player picks one of three: gear, tokens or gold. */
-export type ChestPick = 'gear' | 'tokens' | 'gold';
+/** §9.1: besides the above, the player picks one of three: tokens, rations for the road, or a charm for the next boss. */
+export type ChestPick = 'tokens' | 'rations' | 'charm';
 
-/** What the tokens and gold picks add: half the week's tier points again, rounded up, or the chest's gold again. */
-export function chestExtra(week: Pick<Week, 'goal' | 'tierPoints'>): { readonly tokens: number; readonly gold: number } {
-  return { tokens: Math.ceil(week.tierPoints / 2), gold: CHEST_GOLD_PER_GOAL * week.goal };
-}
+/** The hours of walking the rations pick gives. */
+export const RATION_HOURS = 48;
 
-/** The week's most trained track, the most recently done winning a tie; null for a week with no sessions. */
-export function mostTrained(sessions: readonly { readonly trackId: TrackId; readonly doneAt: string }[]): TrackId | null {
-  const seen = new Map<TrackId, { n: number; last: string }>();
-  for (const s of sessions) {
-    const t = seen.get(s.trackId);
-    seen.set(s.trackId, { n: (t?.n ?? 0) + 1, last: t && t.last > s.doneAt ? t.last : s.doneAt });
-  }
-  return [...seen].sort(([, a], [, b]) => b.n - a.n || (a.last < b.last ? 1 : -1))[0]?.[0] ?? null;
-}
+/** What the tokens pick adds: half the week's tier points again, rounded up. */
+export const chestTokens = (week: Pick<Week, 'tierPoints'>): number => Math.ceil(week.tierPoints / 2);
 
 /**
  * §9.2, at each rollover: a finished week above its goal extends the run; any other week,

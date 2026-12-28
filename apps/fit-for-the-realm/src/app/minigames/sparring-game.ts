@@ -1,8 +1,9 @@
-/** The sparring sketch on screen: the trainer lights up a sequence, then the player taps it back. */
+/** Sparring on screen, at a landmark or to practise: the trainer lights up a sequence, then the player taps it back. */
 
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
-import { answer, DRILLS, LEARN_AT, showMs, shown, startSpar, type Drill, type Spar } from './sparring';
+import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
+import { answer, DRILLS, FINE_LENGTH, showMs, shown, sparGrade, startSpar, type Drill, type Spar } from './sparring';
 
 const NAMES: Readonly<Record<Drill, string>> = { strike: 'Strike', guard: 'Guard', dodge: 'Dodge' };
 const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', dodge: '↷' };
@@ -14,7 +15,7 @@ const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', d
   template: `
     @let s = spar();
     <p class="hud" aria-live="polite">
-      <span>{{ phase() === 'show' ? 'Watch the trainer' : phase() === 'answer' ? 'Your turn: ' + s.at + ' of ' + s.seq.length : 'Ready?' }}</span>
+      <span>{{ phase() === 'show' ? 'Watch the trainer' : phase() === 'answer' ? 'Your turn: ' + s.at + ' of ' + s.seq.length : done() ? 'Well fought' : 'Ready?' }}</span>
       <span>Best {{ s.best }}</span>
     </p>
     <div class="yard" aria-hidden="true">
@@ -22,17 +23,13 @@ const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', d
         <div class="post" [class.lit]="lit() === d" [class.feint]="lit() === d && feinting()">{{ lit() === d && feinting() ? '✕' : marks[d] }}</div>
       }
     </div>
-    @if (s.over) {
+    @if (done()) {
       <section class="end" role="status">
-        <h2>{{ s.best >= learnAt ? 'A move learned' : s.best + ' in a row' }}</h2>
-        <p>
-          @if (s.best >= learnAt) {
-            In the full game repeating {{ learnAt }} would teach your hero a new move for duels.
-          } @else {
-            Repeat {{ learnAt }} in a row and, in the full game, your hero would learn a new duel move.
-          }
-        </p>
-        <ion-button expand="block" (click)="start()">Again</ion-button>
+        <h2>{{ s.best }} in a row</h2>
+        @if (practice()) {
+          <p>At a landmark, {{ fine }} or more would start your great blow 2 steps charged, and less than that 1.</p>
+          <ion-button expand="block" (click)="start()">Again</ion-button>
+        }
       </section>
     } @else if (phase() === 'idle') {
       <ion-button expand="block" (click)="start()">Start</ion-button>
@@ -57,10 +54,16 @@ const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', d
   `,
 })
 export class SparringGame {
+  /** To practise: it goes on until a slip, can be played again, and nothing comes of it. */
+  readonly practice = input(true);
+  /** A slip, or a fine showing, which is as good as it gets at a landmark. */
+  readonly finished = output<StopGrade>();
+
   protected readonly drills = DRILLS;
   protected readonly names = NAMES;
   protected readonly marks = MARKS;
-  protected readonly learnAt = LEARN_AT;
+  protected readonly fine = FINE_LENGTH;
+  protected readonly done = () => this.spar().over || (!this.practice() && this.spar().best >= FINE_LENGTH);
   protected readonly spar = signal<Spar>(startSpar());
   protected readonly phase = signal<'idle' | 'show' | 'answer'>('idle');
   /** The post lit up: the trainer's drill being shown, or the player's tap. */
@@ -84,7 +87,10 @@ export class SparringGame {
     const after = answer(before, d);
     this.spar.set(after);
     this.flash(d, 180);
-    if (after.over) this.phase.set('idle');
+    if (this.done()) {
+      this.phase.set('idle');
+      if (!this.practice()) this.finished.emit(sparGrade(after));
+    }
     else if (after.seq.length > before.seq.length) {
       // The trainer's turn from this moment, or a quick extra tap would answer a sequence not yet shown.
       this.phase.set('show');

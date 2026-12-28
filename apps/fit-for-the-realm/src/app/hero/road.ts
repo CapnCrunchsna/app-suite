@@ -50,6 +50,7 @@ export function nextGoal(hero: Hero, power: number, walkLevel: number, demands: 
     const ready = (strong ? 'Strong enough to face it.' : `${zone.bossPower - power} more power to face it.`) + wants;
     if (hero.zone !== zone.k) return ready;
     const days = Math.ceil((zone.length - hero.position) / travelSpeed(walkLevel, false) / 24);
+    if (!days) return `Gets there within the hour. ${ready}`;
     return `Gets there in about ${days} ${days === 1 ? 'day' : 'days'}. ${ready}`;
   }
 }

@@ -14,6 +14,7 @@ const hero = (over: Partial<Hero>): Hero => ({
   gold: 0,
   tokens: 0,
   wornRelic: null,
+  bankedHours: 0,
   simAt: '2026-03-01T00:00:00.000Z',
   ...over,
 });
@@ -24,6 +25,10 @@ describe('nextGoal', () => {
   it('names the next unbeaten boss, its floor, the walk left and the power still to gain', () => {
     // Walk L2: 140 milli-leagues an hour, so 10000 takes 71.4 hours.
     expect(nextGoal(hero({}), 40, 2)).toMatchObject({ boss: 'Old Boar of the Barley', floor: 10, note: 'Gets there in about 3 days. 15 more power to face it.', ready: false });
+  });
+
+  it('says so when a stop on the road has walked the hero all the way there', () => {
+    expect(nextGoal(hero({ position: 10000 }), 60, 2)?.note).toBe('Gets there within the hour. Strong enough to face it.');
   });
 
   it('says how short a camped hero is, and gives no walk after a retreat', () => {

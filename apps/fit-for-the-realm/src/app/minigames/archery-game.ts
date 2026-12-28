@@ -1,9 +1,10 @@
-/** The archery sketch on screen: hold on the target to draw, slide to aim, let go to loose. */
+/** Archery on screen, at a landmark or to practise: hold on the target to draw, slide to aim, let go to loose. */
 
-import { ChangeDetectionStrategy, Component, DestroyRef, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
 import { paint, reducedMotion } from '../hero/paint';
-import { ARROWS, DRAW_MS, loose, rangeOver, rangeScore, shakeAt, STEADY_MS, startRange, windOf, type Hit, type Range } from './archery';
+import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
+import { ARROWS, DRAW_MS, FINE_SCORE, loose, rangeGrade, rangeOver, rangeScore, shakeAt, STEADY_MS, startRange, windOf, type Hit, type Range } from './archery';
 import { drawArchery, targetIn } from './archery-art';
 
 /** How long an arrow is in the air. */
@@ -31,8 +32,10 @@ const FLIGHT_MS = 420;
     @if (over()) {
       <section class="end" role="status">
         <h2>{{ score() }} of {{ arrows * 10 }}</h2>
-        <p>In the full game a steady hand would give you extra time to answer in your next duel.</p>
-        <ion-button expand="block" (click)="again()">Again</ion-button>
+        @if (practice()) {
+          <p>At a landmark, {{ fine }} or more would start the next boss 2 health down, and less than that 1.</p>
+          <ion-button expand="block" (click)="again()">Again</ion-button>
+        }
       </section>
     }
   `,
@@ -45,7 +48,13 @@ const FLIGHT_MS = 420;
   `,
 })
 export class ArcheryGame {
+  /** To practise: it can be played again, and nothing comes of it. */
+  readonly practice = input(true);
+  /** The third arrow has landed. */
+  readonly finished = output<StopGrade>();
+
   protected readonly Math = Math;
+  protected readonly fine = FINE_SCORE;
   protected readonly arrows = ARROWS;
   protected readonly range = signal<Range>(startRange());
   protected readonly said = signal('');
@@ -106,16 +115,24 @@ export class ArcheryGame {
     const hit = next.hits[next.hits.length - 1];
     const said = ms < DRAW_MS * 0.8 ? 'Short: draw longer' : hit.points === 10 ? 'Gold!' : hit.points ? `${hit.points} points` : 'Missed';
     if (this.moving) this.flying.set({ hit, from: performance.now(), said });
-    else this.said.set(said);
+    else {
+      this.said.set(said);
+      this.landed();
+    }
     this.draw();
   }
 
-  /** Runs all the while the sketch is open, for the wind; with reduced motion, only while the bow is held. */
+  private landed(): void {
+    if (rangeOver(this.range())) this.finished.emit(rangeGrade(this.range()));
+  }
+
+  /** Runs all the while the game is open, for the wind; with reduced motion, only while the bow is held. */
   private readonly tick = () => {
     const f = this.flying();
     if (f && performance.now() - f.from >= FLIGHT_MS) {
       this.flying.set(null);
       this.said.set(f.said);
+      this.landed();
     }
     this.draw();
     if (this.moving || this.heldAt !== null) this.frame = requestAnimationFrame(this.tick);

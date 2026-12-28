@@ -1,8 +1,9 @@
-/** The brewing sketch on screen: the recipe's colour, the pot's, and a herb to add with each tap. */
+/** Brewing on screen, at a landmark or to practise: the recipe's colour, the pot's, and a herb to add with each tap. */
 
-import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
-import { addHerb, brewGrade, brewOver, colourOf, HERBS, HUMOUR_NAMES, MAX_HERBS, MAX_HUMOUR, pourOut, solved, startBrew, type Brew, type Humours } from './brewing';
+import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
+import { addHerb, brewGrade, brewOver, colourOf, HERBS, HUMOUR_NAMES, MAX_HERBS, MAX_HUMOUR, pourOut, solved, startBrew, stopGradeOf, type Brew, type Humours } from './brewing';
 
 @Component({
   selector: 'ffr-brewing-game',
@@ -27,19 +28,15 @@ import { addHerb, brewGrade, brewOver, colourOf, HERBS, HUMOUR_NAMES, MAX_HERBS,
     @if (over()) {
       <section class="end" role="status">
         <h2>{{ verdict() }}</h2>
-        <p>
-          @if (solvedNow()) {
-            In the full game this potion would give you an extra heart for one duel.
-          } @else {
-            The brew is spoiled. Pour it out and try the same recipe again.
-          }
-        </p>
-        <div class="row-buttons">
-          @if (!solvedNow()) {
-            <ion-button fill="outline" (click)="again()">Pour out</ion-button>
-          }
-          <ion-button (click)="fresh()">New recipe</ion-button>
-        </div>
+        @if (practice()) {
+          <p>At a landmark, any draught is a heart in the next duel, and a perfect one gives longer to answer too.</p>
+          <div class="row-buttons">
+            @if (!solvedNow()) {
+              <ion-button fill="outline" (click)="again()">Pour out</ion-button>
+            }
+            <ion-button (click)="fresh()">New recipe</ion-button>
+          </div>
+        }
       </section>
     } @else {
       <div class="herbs">
@@ -50,7 +47,9 @@ import { addHerb, brewGrade, brewOver, colourOf, HERBS, HUMOUR_NAMES, MAX_HERBS,
           </button>
         }
       </div>
-      <ion-button fill="clear" size="small" (click)="again()">Pour out and start again</ion-button>
+      @if (practice()) {
+        <ion-button fill="clear" size="small" (click)="again()">Pour out and start again</ion-button>
+      }
     }
   `,
   styles: `
@@ -71,13 +70,18 @@ import { addHerb, brewGrade, brewOver, colourOf, HERBS, HUMOUR_NAMES, MAX_HERBS,
   `,
 })
 export class BrewingGame {
+  /** To practise: the pot can be poured out, and nothing comes of it. */
+  readonly practice = input(true);
+  /** The recipe is matched, or the herbs are spent. */
+  readonly finished = output<StopGrade>();
+
   protected readonly herbs = HERBS;
   protected readonly humours = HUMOUR_NAMES;
   protected readonly maxHerbs = MAX_HERBS;
   protected readonly brew = signal<Brew>(startBrew());
   protected readonly over = computed(() => brewOver(this.brew()));
   protected readonly solvedNow = computed(() => solved(this.brew()));
-  protected readonly verdict = computed(() => ({ perfect: 'A perfect brew', good: 'A good brew', spoiled: 'Spoiled' })[brewGrade(this.brew())]);
+  protected readonly verdict = computed(() => ({ perfect: 'A perfect brew', good: 'A good brew', spoiled: 'Off the recipe, but drinkable' })[brewGrade(this.brew())]);
 
   protected colour(h: Humours): string {
     return colourOf(h);
@@ -95,7 +99,9 @@ export class BrewingGame {
   }
 
   protected add(id: string): void {
+    if (this.over()) return;
     this.brew.update((b) => addHerb(b, id));
+    if (this.over()) this.finished.emit(stopGradeOf(this.brew()));
   }
 
   protected again(): void {

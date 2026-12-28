@@ -197,7 +197,7 @@ were cosmetic.)
 | Bakery | 120 / 480 / 1800 | +10n% conditioning from each session (§8.1) |
 | Smithy | 250 / 1000 / 3750 | each temper costs n tokens less, never under 1 (§8.3); opens the forge (§8.5) |
 | Chapel | 400 / 1600 / 6000 | n more hearts in duels (§7.6) |
-| Tavern | 600 / 2400 / 9000 | 20n gold for each session logged (§8.1) |
+| Tavern | 600 / 2400 / 9000 | every stop on the road also gives 3n hours of walking (§7.8) |
 | Watchtower | 900 / 3600 / 13500 | 1: names the stats the next three bosses will demand; 2: and shows the next boss's calm tells; 3: and its raging tells, and it feints half as often |
 
 Each is raised from the Village side of the Hero tab (§11), and adds a sprite that grows with its
@@ -226,6 +226,33 @@ Each boss leaves a relic the first time it falls. The hero owns every relic up t
 | 10 | Dragon Scale | +1 effort token from each session |
 
 A relic's effect adds to the village's. Changing it runs the simulation up to now first.
+
+### 3.7 The road's places and meetings
+
+Added after the round 11 playtest ("there's no reason to look at the road"). Each zone has **three
+landmarks**, at 20%, 50% and 80% of its length, one for each mini-game:
+
+| k | At 20% | At 50% | At 80% |
+|---|---|---|---|
+| 1 | The Barley Butts: archery | Nan Tolley’s Stillroom: brewing | The Threshing Floor: sparring |
+| 2 | Woodcutters’ Clearing: sparring | The Fallen Oak: archery | The Charcoal Burners’ Hut: brewing |
+| 3 | The High Fold: brewing | The Old Quarry: archery | The Ring of Stones: sparring |
+| 4 | The Heron Hide: archery | The Eel-Catchers’ Raft: sparring | The Lantern House: brewing |
+| 5 | The Toll House: sparring | The Roadside Shrine: brewing | The Broken Viaduct: archery |
+| 6 | The Herb Cloister: brewing | The Old Drill Yard: sparring | The Archers’ Gallery: archery |
+| 7 | The Miners’ Rest: sparring | Eagle Ledge: archery | The Hot Spring: brewing |
+| 8 | The Snowline Hut: brewing | The Ice Shelf: archery | The Bear Dancers’ Camp: sparring |
+| 9 | Glasswind Terrace: archery | The Last Well: brewing | The Cinder Ring: sparring |
+| 10 | The Bone Field: sparring | The Scale-Strewn Ledge: archery | The Everburning Brazier: brewing |
+
+Archery prepares a **wound**, brewing a **draught** and sparring a **charge** for that zone's boss (§7.8).
+
+Between them the hero has **meetings**, 22 in all: a title, two or three lines of story, and **two
+choices**, each saying beforehand what it gives. A choice gives one thing: 24 hours of walking; 48 for
+`40 × zone` gold; 168 conditioning, as from half a Hard task; 2 effort tokens; or a **ward** for the
+next boss. Gold only ever buys walking (§14.4), and one choice in every meeting is free and isn't a
+ward, so there is always one to take. Four meetings follow from an earlier answer: the lamb carried home comes back
+with its shepherd. The texts are in `content`.
 
 ## 4. Database schema (SQLite DDL — normative)
 
@@ -289,7 +316,9 @@ CREATE TABLE hero (                          -- exactly one row, id = 1
   gold             INTEGER NOT NULL DEFAULT 0,
   tokens           INTEGER NOT NULL DEFAULT 0,
   sim_at           TEXT NOT NULL,                   -- UTC; the simulation has run up to here
-  demands_for      INTEGER NOT NULL DEFAULT 0       -- the boss whose demands are set (§7.7); migration 3
+  demands_for      INTEGER NOT NULL DEFAULT 0,      -- the boss whose demands are set (§7.7); migration 3
+  worn_relic       INTEGER,                         -- the boss k whose relic is worn (§3.6); migration 4
+  banked_hours     INTEGER NOT NULL DEFAULT 0       -- hours to walk once the road opens (§7.8); migration 5
 );
 
 CREATE TABLE boss_demands (                  -- §7.7; migration 3
@@ -317,7 +346,8 @@ CREATE TABLE journal (
   id       TEXT PRIMARY KEY,
   at       TEXT NOT NULL,                           -- simulated time of the event
   kind     TEXT NOT NULL CHECK (kind IN ('zone_entered','boss_cleared','boss_blocked',
-             'retreat','gold','promotion','ease_off','comeback','item','unlock','chest','forge')),
+             'retreat','gold','promotion','ease_off','comeback','item','unlock','chest','forge',
+             'road_stop')),
   payload  TEXT NOT NULL,                           -- JSON
   seen     INTEGER NOT NULL DEFAULT 0
 );
@@ -335,6 +365,24 @@ CREATE TABLE village (                       -- Phase 6
   building_id  TEXT PRIMARY KEY,
   built_at     TEXT NOT NULL,
   level        INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 3)   -- §3.5
+);
+
+CREATE TABLE road_stops (                    -- §7.8; migration 5
+  id           TEXT PRIMARY KEY,                    -- the session's that opened it
+  opened_at    TEXT NOT NULL,
+  zone         INTEGER NOT NULL,                    -- the hero's zone then
+  kind         TEXT NOT NULL CHECK (kind IN ('landmark','meeting')),
+  ref          TEXT NOT NULL,                       -- '<zone>-<index>' or a meeting's id
+  choice       INTEGER,                             -- a meeting's answer, 0 or 1
+  grade        INTEGER CHECK (grade IN (1, 2)),     -- a landmark's
+  answered_at  TEXT                                 -- null while it waits
+);
+
+CREATE TABLE preparations (                  -- §7.8; migration 5
+  zone    INTEGER NOT NULL,                         -- the boss's k
+  kind    TEXT NOT NULL CHECK (kind IN ('wound','draught','charge','ward')),
+  amount  INTEGER NOT NULL,
+  PRIMARY KEY (zone, kind)
 );
 ```
 
@@ -504,6 +552,8 @@ keeps accruing.
 
 Gold earned in one `advance` call is written as a single `gold` journal entry for the total.
 
+Hours given by a stop or by rations are walked at once, outside these steps (§7.8).
+
 ### 7.5 Boss requirement hint
 
 While camped at boss `k` with `power < B[k]`, the Hero tab shows the boss name, `B[k]`, the current power, and:
@@ -532,15 +582,16 @@ time runs out. Damage to the boss / hearts lost:
 
 - The bold answer is the right one. Three right answers charge the **great blow**: 4 damage, no
   hearts lost, whatever the intent. It uses up the charge and does not add to the next.
-- **Hearts:** `3 + min(3, floor(10 × (power − B) / B))`, +1 with armor equipped, plus the Chapel's
-  and the worn relic's.
+- **Hearts:** `3 + min(3, floor(10 × (power − B) / B))`, +1 with armor equipped, plus the Chapel's,
+  the worn relic's and a draught's (§7.8).
 - **Boss health:** `12 + 2k`. At half health or less it **rages**: it uses its second set of tells.
 - **Time to answer:** `3500 − 150 × (k − 1)` ms, ×0.8 (rounded) while raging, then +750 with
   boots equipped. The clock stops while the app is in the background, and **with reduced motion
   there is no clock**.
 - **Gear,** by equipped slot: boots, the extra time; weapon, +1 damage for a strike at an
   opening; armor, the extra heart; trinket, the great blow starts one answer charged; shield, the
-  first blow that would cost hearts costs none. A worn relic adds to these (§3.6).
+  first blow that would cost hearts costs none. A worn relic adds to these (§3.6), and so does what the
+  hero prepared on the road (§7.8).
 - **Intents** are drawn evenly at random, except: never the same one three times running, and
   after three rounds without an opening the next is one.
 - **Feints:** a raging boss feints with chance `(15 + 3k) / 100` a round (18% for the first boss,
@@ -585,6 +636,42 @@ also demands one to three stats (§3.3), each as a level on its track.
   an unmet demand says "<Boss> demands this. Hard counts most."
 - The duel itself is unchanged: stats decide whether it opens, not how it plays.
 
+### 7.8 Stops on the road
+
+Round 11 asked for "things to do that contribute to the fight, helping you get further faster". **Each
+session logged opens one stop**, never the passing of time, so everything a stop gives has exercise
+behind it (§14.4). Its id is the session's, which also seeds the meeting drawn.
+
+- **Which stop:** the first landmark of the next boss's zone that the hero has reached and not been
+  given yet, else a meeting. A hero camped at the boss still gets the landmarks they passed, one a
+  session. After the Dragon there are no more stops.
+- **Meetings** are drawn evenly from those not among the last 8. One that follows from an earlier answer
+  can come only after that answer, once, and is three times as likely as another.
+- **Waiting:** a stop waits on Today, oldest first, until it is answered; none expires. When a boss falls, a
+  landmark of its zone still waiting turns into a meeting; when the Dragon falls, the stops still
+  waiting go.
+- **Answering** runs the simulation up to now, gives the choice's gift (conditioning up to its ceiling),
+  and writes a `road_stop` journal entry, already seen. A choice the hero can't pay for, or a ward when
+  they carry one, can't be picked.
+- **Hours of walking** are done at once at the hero's own speed (§7.4), as far as the zone's end: no drain,
+  no gold, and no boss passed. Hours left over, and all of them while camped, are kept in
+  `banked_hours` and walked when the boss falls, and the button says so.
+- **A landmark** offers its mini-game, one try, or having it done, which counts as a fair showing. A
+  **fine showing** is 18 of 30 at archery, the recipe matched in the brewer's own number of herbs, or
+  seven in a row at sparring. Anything less is fair.
+
+What the hero prepares is for the next boss only: one of each kind, kept however many tries the duel
+takes, and gone once that boss falls. Rematches and practice duels don't use it.
+
+| Preparation | From | Fair | Fine |
+|---|---|---|---|
+| Wound | archery | the boss starts 1 health down | 2 down |
+| Draught | brewing | +1 heart | +1 heart and +400 ms to answer |
+| Charge | sparring | the great blow starts 1 answer charged | 2 charged |
+| Ward | a meeting, or a week chest's charm (§9.1) | one blow turned aside | |
+
+With all four at their best, always guessing still loses most duels (T17).
+
 ## 8. Rewards (exact)
 
 ### 8.1 Per session
@@ -595,8 +682,9 @@ also demands one to three stats (§3.3), each as a level on its track.
 | Medium | +224 | +2 | 2 | — |
 | Hard | +336 | +3 | 3 | one drop (§8.2) |
 
-Also set `last_session_at = done_at`. The Bakery, the Tavern and the worn relic add to these
-(§3.5–3.6); the reward screen shows the sums, and the gold when there is any.
+Also set `last_session_at = done_at`. The Bakery and the worn relic add to these
+(§3.5–3.6); the reward screen shows the sums, and the gold when there is any. Each session also opens a
+stop on the road (§7.8).
 
 ### 8.2 Item drops
 
@@ -634,7 +722,7 @@ before the change keep the gear they had.
 A spare item (one not equipped) can be **let go** from the Hero tab, one at a time or all of a
 slot's spares at once, behind a confirm. It leaves the inventory for good, and **every token
 spent tempering it comes back** (its `tokens_spent`; a forge's free temper cost none). An untempered
-item gives nothing. Its journal entries stay.
+item gives nothing. Each button and the confirm say exactly what comes back. Its journal entries stay.
 
 ### 8.5 The forge
 
@@ -671,11 +759,12 @@ running the simulation up to now.
   week's row takes it too.
 - **Week chest:** each closed week with `active_days ≥ goal` and no `chest_opened_at` is
   presented as a chest on Today. Opening it grants
-  tokens = `tier_points` and gold = `50 × goal`, **and one of three, the player's pick**, each shown
-  in full beforehand: **gear**, at least rare (roll as §8.2, seeded by the week), for the slot of the
-  week's most trained track (a tie goes to the one done last) at its level now, auto-equipped as §8.2;
-  **tokens**, half of `tier_points` again, rounded up; or **gold**, `50 × goal` again. It stamps
-  `chest_opened_at`. A week that
+  tokens = `tier_points` and gold = `50 × goal`, **and one of three, the player's pick**, each a
+  different kind of help: **tokens**, half of `tier_points` again, rounded up (stronger); **rations**, 48
+  hours of walking at once, as §7.8 (further); or **a charm**, a ward for the next boss (readier), unless the
+  hero carries one. Once the Dragon has fallen only the tokens are left. It stamps
+  `chest_opened_at`. (Until round 11 the picks were gear, tokens or gold. Gear every week made power creep, and
+  was worth a pick only when it beat what was worn.) A week that
   missed its goal shows nothing; there's no "missed" message.
 
 ### 9.2 Goal offer
@@ -719,7 +808,9 @@ legs (§5.3).
 name and floor, the hero's power against its power as a bar, and about how many days' walk is
 left; tapping it opens the Hero tab. Under it, what the boss **demands** (§7.7), and while one is
 unmet and today's task is open, **"Train <track> today for <stat>"**. When the boss is ready (§7.6),
-a **Fight** button sits under it. Then today's track name (with "<Boss> demands this" when it
+a **Fight** button sits under it. Then **the road to that boss** as a strip: its three landmarks, each
+ahead, waiting or visited, the hero between them, and which of the four preparations they have (§7.8).
+The oldest stop waiting is the first card, with how many wait after it. Then today's track name (with "<Boss> demands this" when it
 works toward an unmet demand) and the three tier cards (§5.1),
 the selected one with its cue (and, for mobility, the six stretches); the **promotion outlook** on the Hard card ("about N more to level up": the Hard
 sessions rated *About right* that would fire §6.2 rule 2, with the window sliding; absent at
@@ -734,15 +825,15 @@ item's slot, rarity, name and power and whether it was equipped; once every card
 the hero's power without and with the drops), a promotion celebration if one happened or else the
 promotion outlook for the track just logged, then, when the hero has just reached a boss or is
 ready for one, **the boss barring the road**: its portrait, power against power, and *Fight now*
-if ready (§7.6). Then **"While you were away"**: the hero walking the road from where they
+if ready (§7.6), and **the stop the session opened** (§7.8), to visit now or later. Then **"While you were away"**: the hero walking the road from where they
 were when the last reward screen closed to where they are now, the unseen journal entries since
 the last view, newest last, plus total gold. Closing it marks them seen.
 
 **Hero** — the hero fighting along the road (§12), the next boss (as on Today), and the way into
 its duel when ready (§7.6); the road as a strip of ten
 **scenes**, one per zone with its floor range, opening at the hero's own: a beaten zone shows
-the hero in the gear they wore the day its boss fell, with the date and a **Rematch** (§7.6), and a
-zone not reached yet is in shadow; power with its breakdown (base, gear ×, conditioning ×);
+the hero in the gear they wore the day its boss fell, with the date and a **Rematch** (§7.6), a zone
+reached lists its landmarks with the visited ones ticked, and a zone not reached yet is in shadow; power with its breakdown (base, gear ×, conditioning ×);
 the conditioning bar and its state (§7.2); stats per track (L and stat name); equipment slots,
 one per placed track, each tappable to see the owned items for that slot, equip, temper
 (§8.3) and let go (§8.4), then the relic worn and the others won (§3.6); what effort tokens and gold are for; the hero's floor (§3.3); the boss
@@ -752,6 +843,11 @@ the hero on the green; the hero's gold and the zone's gold an hour; then each bu
 level, what it does and what the next level would do, and a button to raise it, or how much more gold
 it needs and about how long the road takes to find it; under the Watchtower, what it has seen; and
 its story card.
+
+**A stop** (modal, from Today or the reward screen) — the scene, the story, and a meeting's two choices with
+what each gives and costs, or a landmark's mini-game with what a fair and a fine showing give. It is saved as
+it is answered; then what happened and what it gave, under the finished game if there was one. *Not now*
+leaves it waiting.
 
 **Progress** — per track: today's Easy/Medium/Hard, the ladder with the current level
 marked, and the **progress mirror**: one sentence comparing the current offers with the
@@ -768,7 +864,7 @@ hero starts again on floor 1); export data (share a JSON dump of all tables); de
 `?playtest=1`, which adds a Playtest section (the game date, skip one day, skip 10 days, back
 to the real date) that moves the app's clock by whole days so the daily loop can be played
 in minutes, and a bar on Today: skip a day, skip a week, a practice duel with any boss at
-`max(power, B)`, and the mini-games (archery, sparring and brewing, §16, and the forge to practise), all of which save nothing, and gold for the village, which is kept. The installed app never shows any of it.
+`max(power, B)`, and the mini-games to practise (archery, sparring, brewing and the forge), all of which save nothing, and gold for the village and a stop on the road without a session, which are kept. The installed app never shows any of it.
 
 **Empty states** — every list names the action that fills it (for example, the journal before
 any session: "Log your first task and your hero sets out").
@@ -829,7 +925,8 @@ promotion celebration; the PWA build on the Playtest Hub for a phone playtest. �
 loop (place → log Hard → promotion → drop → hero advances → boss beaten) works on a device.
 Under way: the village, export and delete all are built (2026-12-17, after the round 7 playtest
 chose the village next), and since round 10 the village does something (§3.5), bosses leave relics
-(§3.6), the forge is in the game (§8.5) and a week chest offers a choice (§9.1); the empty states, the promotion celebration and the device check remain.
+(§3.6), the forge is in the game (§8.5) and a week chest offers a choice (§9.1), and since round 11 the road has landmarks and meetings (§7.8);
+the empty states, the promotion celebration and the device check remain.
 
 ## 14. Hard prohibitions
 
@@ -843,7 +940,8 @@ chose the village next), and since round 10 the village does something (§3.5), 
    (Restated at the round 9 playtest from "nothing raises power except exercise". The test: a
    reward that adds power must be earned by logged exercise, as items and tempering are, never by
    time, gold alone or play. Buildings and relics (§3.5–3.6) only make exercise go further. A
-   mini-game's reward must itself be opened by exercise, at most once a week, as the forge is, §8.5.)
+   reward from play must itself be opened by exercise: the forge once a week (§8.5), a stop on the road once a
+   session (§7.8). A landmark's mini-game only prepares for a duel, and gold on the road buys walking alone.)
 5. **Never take earned things away.** Items, cleared bosses, journal and history are
    permanent. Only conditioning drains; only §6 changes levels. The one exception is the
    player's own choice: letting a spare item go (§8.4), behind a confirm, and Reset progress and
@@ -936,8 +1034,15 @@ Chapel and Watchtower at 3 and the best relic so far, always guessing still lose
 Lit by the third of three days at goal 3, not the second; still lit the next Sunday, out the Monday
 after; the older of two first.
 
-**T16 — The chest's choice.** Goal 3 with 9 tier points → 5 tokens or 150 gold. Walk, push, walk → walk;
-walk, push, legs → legs. Push at L 5 with rng 0 → rare, power 9, "Fine Iron Sword".
+**T16 — The chest's choice.** The tokens pick is 5, 3 and 1 for 9, 6 and 1 tier points.
+
+**T17 — Stops on the road.** Hearthfield's landmarks stand at 2000, 5000 and 8000: none at 1999, the first
+at 2000; camped at 10000 the hero is given all three in turn, then none; none in a cleared zone. Over 400
+meetings none is among the 8 before it, and a follow-up comes once and only after its answer. At walk L 3,
+24 hours from 0 → 3840; from 9000 → 10000 with 17 left; 10 hours in a cleared zone → 6400. Boss 1 with every
+preparation at its best: 12 of 14 health, 4 hearts, 2 charged, 1 ward, 3900 ms to answer. With all of them,
+Chapel and Watchtower at 3 and the best relic so far (none of those three at bosses 1 and 2), always guessing
+still loses most duels at bosses 1, 2, 5, 7 and 10.
 
 ## 16. Explicitly future (do not build, but do not preclude)
 
@@ -957,8 +1062,8 @@ walk, push, legs → legs. Push at L 5 with rng 0 → rare, power 9, "Fine Iron 
   the day's three choices (a run, a class, a hike) with some equivalence to Easy, Medium or
   Hard. Not designed yet; §5.4's one session a day and §6's window are what it must fit.
 - **A second mini-game** (from the round 5 playtest, which asked for at least two in the finished
-  game): the duel (§7.6) is the first and **the forge** (§8.5, built after round 10) the second. More
-  are being tried. A delve under the road was sketched and found dull, and so was **the arena**
+  game): the duel (§7.6) is the first, **the forge** (§8.5, built after round 10) the second, and **archery,
+  brewing and sparring** (§7.8, at the road's landmarks since round 11) three more. How they came about: a delve under the road was sketched and found dull, and so was **the arena**
   (round 6: waves of foes to tap down; round 7 rated it 2/5, "not fun as it is"). Two are sketched
   in playtest mode: **the forge** (4/5), five timed strikes making a finish (a look) for an item,
   each heat varied since round 7 (the heart moves and narrows, and some heats surge); and **guarding
@@ -966,21 +1071,22 @@ walk, push, legs → legs. Push at L 5 with rng 0 → rare, power 9, "Fine Iron 
   behind, warned of by a horn. Round 8 chose **the forge** (5/5) and found the caravan too easy
   (3/5); the forge's late strikes were eased. Round 9 asked for the caravan reworked: raids come
   sooner and bigger, and **archers** stop out of reach and shoot a crate every 4 s (three arrows)
-  until a guard goes out to them; round 10 rated it 2/5 again, and it was dropped. Round 9 also picked six of ten concepts to sketch; three are in
-  playtest mode: **archery** (draw, aim against the wind, loose; three arrows), **brewing** (match a
+  until a guard goes out to them; round 10 rated it 2/5 again, and it was dropped. Round 9 also picked six of ten concepts to sketch, three of them
+  first: **archery** (draw, aim against the wind, loose; three arrows), **brewing** (match a
   recipe's colour from four herbs in as few as the brewer would) and **sparring** (repeat the
   trainer's growing sequence of strike, guard and dodge). Round 10 rated them 4, 5 and 5; sparring is
   too easy a way to learn a duel move, so its sequences start longer, run quicker and carry feints to
-  leave out, and archery had a first graphics pass. The river, the map and the bells come
-  next. Whatever is chosen must fit
+  leave out, and archery had a first graphics pass. **Duel moves** learned at the training yards are still
+  to be designed (round 11: "have we really thought through the new move part of sparring?"), and the
+  river, the map and the bells are still to try. Whatever is chosen must fit
   §14.4, §14.7 (it never notifies), and
   stay optional.
 - **A design revisit** (round 8: "a basically one dimensional auto battler isn't going to cut it"):
   rewards that count toward the quest, under a restated §14.4. Proposals and ten mini-game concepts
   are in `fit-for-the-realm-design-revisit.md`. Round 9 wanted all five proposals and built first
   **stats that matter** and **choosing today's training** (§7.7); round 10 chose **a village that does
-  something** (§3.5) and **rewards that count** (§3.6, §8.5, §9.1). Still future: quests, and something
-  more on the road itself.
+  something** (§3.5) and **rewards that count** (§3.6, §8.5, §9.1); round 11 chose **meetings and landmarks** on the road (§7.8). Still future: quests, and
+  what gold is for once the village is complete.
 - **A design pass** (from the round 5 playtest): better art and activity on the road (round 6:
   "a little something is missing"), a week chest
   worth opening, and a clearer way to let items go and see what comes back.

@@ -1,10 +1,11 @@
 /**
- * Sketch: brewing (round 9 playtest, idea 6). A recipe names a potion's colour as three
+ * Brewing at a landmark (spec §7.8). A recipe names a potion's colour as three
  * humours, Heat, Bloom and Murk, each 0–4. Each herb shifts them; reach the recipe in as few
- * herbs as the brewer would (par). Six herbs at most, then the brew is spoiled. A playtest
- * sketch, not in the spec (§16): pure rules, nothing saved. In the full game a good brew would
- * be a potion, an extra heart for one duel.
+ * herbs as the brewer would (par). Six herbs at most, then the brew is spoiled, though even that
+ * is drinkable: the draught it makes gives a heart in the next duel, and one at par more. Pure rules.
  */
+
+import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
 
 export type Humours = readonly [heat: number, bloom: number, murk: number];
 
@@ -88,6 +89,8 @@ export function brewGrade(b: Brew): 'perfect' | 'good' | 'spoiled' {
   if (!solved(b)) return 'spoiled';
   return b.added.length <= b.par ? 'perfect' : 'good';
 }
+
+export const stopGradeOf = (b: Brew): StopGrade => (brewGrade(b) === 'perfect' ? 2 : 1);
 
 /** The potion's colour on screen. */
 export const colourOf = (h: Humours): string => `rgb(${50 + 45 * h[0]}, ${50 + 45 * h[1]}, ${60 + 45 * h[2]})`;

@@ -1,19 +1,20 @@
 /**
- * Sketch: sparring in the yard (round 9 playtest, idea 8; made harder after round 10 found it too
- * easy a way to learn a move). The trainer shows a sequence of the duel's answers, strike, guard and
+ * Sparring at a landmark (spec §7.8). The trainer shows a sequence of the duel's answers, strike, guard and
  * dodge, and the player repeats it. Each round it grows by one and is shown faster. From
  * `FEINTS_FROM` on the trainer also feints: a drill shown crossed out, somewhere new each round,
- * which must be left out. One slip ends the session. A playtest sketch, not in the spec (§16): pure
- * rules, nothing saved. In the full game a long enough sequence would teach a duel move.
+ * which must be left out. One slip ends the session, and its longest sequence decides how far the
+ * great blow starts charged in the next duel. Pure rules.
  */
+
+import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
 
 export type Drill = 'strike' | 'guard' | 'dodge';
 export const DRILLS: readonly Drill[] = ['strike', 'guard', 'dodge'];
 export const START_LENGTH = 4;
 /** The trainer feints once a round from this length, and twice from two longer. */
 export const FEINTS_FROM = 6;
-/** A sequence this long, repeated, would teach a move. */
-export const LEARN_AT = 9;
+/** Repeating a sequence this long is a fine showing. */
+export const FINE_LENGTH = 7;
 
 export interface Feint {
   /** It is shown just before this drill of the sequence. */
@@ -44,6 +45,8 @@ function planFeints(length: number, rng: () => number): Feint[] {
 export function startSpar(rng: () => number = Math.random): Spar {
   return { seq: Array.from({ length: START_LENGTH }, () => draw(rng)), feints: [], at: 0, best: 0, over: false };
 }
+
+export const sparGrade = (s: Spar): StopGrade => (s.best >= FINE_LENGTH ? 2 : 1);
 
 /** How long each drill is shown: quicker as the sequence grows. */
 export const showMs = (s: Spar): number => Math.max(330, 680 - 50 * (s.seq.length - START_LENGTH));

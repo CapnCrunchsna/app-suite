@@ -30,7 +30,7 @@ inside it.
   village, export and delete all are built, and since the round 9 design revisit bosses demand
   stats (spec §7.7).
   Playtests: its web build on the Playtest Hub, opened with `?playtest=1` for the day-skip
-  controls, practice duels with any boss and the mini-game sketches (`scripts/playtest-hub/build.mjs fit-for-the-realm`); the reminder is native only.
+  controls, practice duels with any boss and the mini-games to practise (`scripts/playtest-hub/build.mjs fit-for-the-realm`); the reminder is native only.
 - **Shared SQLite** — `libs/shared/sqlite` (the `SqlDb` port, `runMigrations`, and a
   better-sqlite3 `SqlDb` at `@metrum/shared-sqlite/testing`) and
   `libs/shared/sqlite-capacitor` (the Capacitor adapter). Used by Meal Planner and Fit for

@@ -8,6 +8,7 @@ import { ITEM_NAMES, RARITY_PREFIX, TRACKS, type Rarity, type Slot, type TrackId
 
 export type Rng = () => number;
 
+/** `chest`: from the week chests of before round 12, which could hold gear. */
 export type DropSource = 'hard' | 'promotion' | 'chest';
 
 /** A drop before it has an id: what `items` stores, less the bookkeeping. */
@@ -58,13 +59,6 @@ export function promotionDrop(trackId: TrackId, newLevel: number, equipped: numb
     power: Math.max(scaled(newLevel, rarity), equipped + 1),
     source: 'promotion',
   };
-}
-
-/** §9.1 the gear a week chest offers: the slot of the week's most trained track, at its level now, at least rare. */
-export function chestDrop(trackId: TrackId, level: number, rng: Rng): NewItem {
-  const slot = TRACKS[trackId].slot;
-  const rarity = rollRarity(rng(), true);
-  return { slot, name: itemName(slot, level, rarity), rarity, power: scaled(level, rarity), source: 'chest' };
 }
 
 /** An item's contribution to `G` (§7.1). */

@@ -43,6 +43,7 @@ import {
 import { Store } from '../data/store';
 import { Duels } from '../fight/duels';
 import { appClock } from '../platform/playtest';
+import { placesOf, type Place } from '../road/road-text';
 import { GOLD_USE, powerText, RARITY_NAMES, SLOT_GLYPHS, TOKEN_USE } from '../shared/gear-text';
 import { journalDay, journalText, journalWhen } from '../shared/journal-text';
 import type { Fighter } from './battle';
@@ -62,6 +63,8 @@ interface RoadStop {
   /** The hero in this scene: as they were when its boss fell, or as they are now. */
   readonly look: Look;
   readonly note: string;
+  /** Its landmarks (§7.8), once the hero has reached the zone. */
+  readonly places: readonly Place[];
 }
 
 interface SlotView {
@@ -72,6 +75,8 @@ interface SlotView {
   readonly items: readonly Item[];
   /** The items not equipped, which can be let go (§8.4). */
   readonly spares: readonly Item[];
+  /** The tokens letting every spare go gives back. */
+  readonly spareTokens: number;
 }
 
 interface View {
@@ -211,6 +216,13 @@ interface View {
                 <small>Floors {{ (r.zone.k - 1) * 10 + 1 }}–{{ r.zone.k * 10 }}{{ r.mark === 'current' ? ' · here now' : '' }}</small>
                 <strong>{{ r.zone.name }}</strong>
                 <span class="note">{{ r.note }}</span>
+                @if (r.places.length) {
+                  <ul class="places">
+                    @for (p of r.places; track p.name) {
+                      <li [class.seen]="p.state === 'done'">{{ p.state === 'done' ? '✓' : '·' }} {{ p.name }}</li>
+                    }
+                  </ul>
+                }
                 @if (r.cleared) {
                   <ion-button size="small" fill="clear" [disabled]="busy()" (click)="fight(r.zone.k, 'rematch')">Rematch</ion-button>
                 }
@@ -289,7 +301,7 @@ interface View {
                               <span class="maxed">Fully tempered</span>
                             }
                             @if (!i.equipped) {
-                              <ion-button size="small" fill="clear" color="medium" [disabled]="busy()" (click)="letGo([i])">Let go</ion-button>
+                              <ion-button size="small" fill="clear" color="medium" [disabled]="busy()" (click)="letGo([i])">Let go · {{ backText(i.tokensSpent) }}</ion-button>
                             }
                           </span>
                         </li>
@@ -297,9 +309,12 @@ interface View {
                         <li class="none">Log a Hard {{ s.track.toLowerCase() }} task to find your first {{ slotNames[s.slot].toLowerCase() }}.</li>
                       }
                     </ul>
+                    @if (s.spares.length) {
+                      <p class="temper-why">Letting go clears your pack. You get back the tokens you spent tempering an item, and nothing for one you never tempered.</p>
+                    }
                     @if (s.spares.length > 1) {
                       <ion-button class="clear-out" size="small" fill="outline" color="medium" [disabled]="busy()" (click)="letGo(s.spares)">
-                        Let go of all {{ s.spares.length }} spares
+                        Let go of all {{ s.spares.length }} spares · {{ backText(s.spareTokens) }}
                       </ion-button>
                     }
                   }
@@ -388,6 +403,9 @@ interface View {
     .road li { flex: 0 0 230px; scroll-snap-align: center; display: flex; flex-direction: column; }
     .road small { color: var(--ion-color-medium); margin-top: 6px; font-variant-numeric: tabular-nums; }
     .road .note { color: var(--ion-color-medium); font-size: 0.85rem; }
+    .road .places { list-style: none; margin: 4px 0 0; padding: 0; font-size: 0.8rem; color: var(--ion-color-medium); }
+    .road .places li { display: block; flex: none; }
+    .road .places .seen { color: var(--ion-text-color); }
     .road ion-button { align-self: flex-start; margin: 0; text-transform: none; letter-spacing: 0; --padding-start: 0; }
     .road .current small { color: var(--ion-color-primary); font-weight: 700; }
     .road .current ffr-hero-canvas { outline: 3px solid var(--ion-color-primary); outline-offset: -1px; border-radius: 12px; }
@@ -487,6 +505,10 @@ export class HeroPage implements ViewWillEnter {
     this.openSlot.update((s) => (s === slot ? null : slot));
   }
 
+  protected backText(tokens: number): string {
+    return tokens ? `${tokens} tokens back` : 'nothing back';
+  }
+
   protected equip(itemId: string): Promise<void> {
     return this.gearAction((game) => game.equip(itemId));
   }
@@ -505,7 +527,7 @@ export class HeroPage implements ViewWillEnter {
     const what = items.length === 1 ? items[0].name : `these ${items.length} items`;
     const alert = await this.alerts.create({
       header: `Let go of ${what}?`,
-      message: `${items.length === 1 ? 'It leaves' : 'They leave'} your pack for good.${refund ? ` You get back the ${refund} effort tokens you spent tempering.` : ''}`,
+      message: `${items.length === 1 ? 'It leaves' : 'They leave'} your pack for good.${refund ? ` You get back the ${refund} effort tokens you spent tempering.` : ' You never tempered ' + (items.length === 1 ? 'it' : 'them') + ', so nothing comes back.'}`,
       buttons: [
         { text: 'Keep', role: 'cancel' },
         { text: 'Let go', role: 'confirm' },
@@ -547,7 +569,7 @@ export class HeroPage implements ViewWillEnter {
       // §7.3: the Hero tab opening is one of the points the simulation runs.
       await this.store.catchUp();
       const game = await this.store.ready();
-      const [settings, hero, tracks, gear, journal, items, found, falls, village, demands, boons] = await Promise.all([
+      const [settings, hero, tracks, gear, journal, items, found, falls, village, demands, boons, along] = await Promise.all([
         game.settings(),
         game.hero(),
         game.tracks(),
@@ -559,6 +581,7 @@ export class HeroPage implements ViewWillEnter {
         game.village(),
         game.demands(),
         game.boons(),
+        game.road(),
       ]);
       if (!settings || !hero) {
         this.view.set(null);
@@ -593,13 +616,15 @@ export class HeroPage implements ViewWillEnter {
         slots: ROTATION_ORDER.filter((id) => placed.some((p) => p.trackId === id)).map((id) => {
           const slot = TRACKS[id].slot;
           const owned = items.filter((i) => i.slot === slot).sort((a, b) => effectivePower(b) - effectivePower(a));
-          return { slot, track: TRACKS[id].name, equipped: owned.find((i) => i.equipped) ?? null, items: owned, spares: owned.filter((i) => !i.equipped) };
+          const spares = owned.filter((i) => !i.equipped);
+          const spareTokens = spares.reduce((sum, i) => sum + i.tokensSpent, 0);
+          return { slot, track: TRACKS[id].name, equipped: owned.find((i) => i.equipped) ?? null, items: owned, spares, spareTokens };
         }),
         road: ZONES.map((z) => {
           const cleared = z.k <= hero.bossesCleared;
           const on = fell.get(z.k);
           const mark = roadMark(z.k, hero);
-          return { zone: z, mark, cleared, look: cleared && on ? lookAt(found, on) : look, note: roadNote(z, mark, cleared, on) };
+          return { zone: z, mark, cleared, look: cleared && on ? lookAt(found, on) : look, note: roadNote(z, mark, cleared, on), places: mark === 'locked' ? [] : placesOf(z.k, along.seen, along.waiting) };
         }),
         floor: floorOf(hero.zone, hero.position),
         waitingFor:

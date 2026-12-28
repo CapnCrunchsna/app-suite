@@ -248,6 +248,7 @@ export const SLOT_NAMES: Readonly<Record<Slot, string>> = {
 export * from './lib/boons.js';
 export * from './lib/village.js';
 export * from './lib/relics.js';
+export * from './lib/road.js';
 
 /** The spec phase this lib's data is complete through. */
 export const CONTENT_PHASE = 6;

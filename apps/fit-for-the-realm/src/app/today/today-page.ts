@@ -6,9 +6,10 @@
  * Logging ends on the reward screen (`RewardModal`), which marks the journal seen.
  *
  * At the top, the hero on the road and the next boss to strive for; tapping it opens the Hero
- * tab, and a button under it opens the duel once that boss waits (§7.6). Then, as cards (§11): the goal offer (§9.2), each week chest waiting with its choice of three (§9.1), the lit forge (§8.5) and each
+ * tab, and a button under it opens the duel once that boss waits (§7.6). Under that, the road to it
+ * with its landmarks and what the hero has prepared (§7.8). Then, as cards (§11): the oldest stop waiting on the road (§7.8), the goal offer (§9.2), each week chest waiting with its choice of three (§9.1), the lit forge (§8.5) and each
  * newly unlocked track waiting for placement (§9.3). Playtest mode adds a bar that skips days,
- * opens a practice duel with any boss and the mini-games, and adds gold for the village.
+ * opens a practice duel with any boss, the mini-games and another stop on the road, and adds gold for the village.
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -28,7 +29,7 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type TrackId } from '@metrum/fit-for-the-realm-content';
-import { DayAlreadyLoggedError, type Chest, type Demand, type GoalOffer, type Hero, type Item, type JournalEntry, type LogResult, type OpenedChest, type Session } from '@metrum/fit-for-the-realm-data';
+import { DayAlreadyLoggedError, type Chest, type Demand, type GoalOffer, type Hero, type Item, type JournalEntry, type LogResult, type OpenedChest, type RoadState, type RoadStop, type Session } from '@metrum/fit-for-the-realm-data';
 import { addDays, basePower, canFace, canForge, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, type ChestPick, type Feel, type Offer, type Tier } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { Duels } from '../fight/duels';
@@ -41,8 +42,11 @@ import type { Look } from '../hero/scene';
 import { isPlaytest, lastRoadSeen, rememberRoadSeen, skipDays, today } from '../platform/playtest';
 import { localInstant, Reminders } from '../platform/reminders';
 import { PlacementModal } from '../settings/placement-modal';
-import { GOLD_USE, RARITY_NAMES, SLOT_GLYPHS, TOKEN_USE } from '../shared/gear-text';
-import { SketchModal } from '../sketches/sketch-modal';
+import { PracticeModal } from '../minigames/practice-modal';
+import { RoadStrip } from '../road/road-strip';
+import { hoursText, stopText } from '../road/road-text';
+import { StopModal } from '../road/stop-modal';
+import { GOLD_USE, TOKEN_USE } from '../shared/gear-text';
 import { RewardModal } from './reward-modal';
 
 interface View {
@@ -62,6 +66,7 @@ interface View {
   /** The worn items the lit forge can work (§8.5); null while there is no fire. */
   readonly forge: readonly Item[] | null;
   readonly goalOffer: GoalOffer | null;
+  readonly road: RoadState;
   readonly realm: { readonly hero: Hero; readonly look: Look; readonly goal: NextGoal | null; readonly floor: number; readonly fighter: Fighter } | null;
 }
 
@@ -74,7 +79,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
 
 @Component({
   selector: 'ffr-today-page',
-  imports: [BattleCanvas, NextGoalBar, IonHeader, IonToolbar, IonTitle, IonContent, IonSpinner, IonButton, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent],
+  imports: [BattleCanvas, NextGoalBar, RoadStrip, IonHeader, IonToolbar, IonTitle, IonContent, IonSpinner, IonButton, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ion-header>
@@ -94,7 +99,8 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(1)">Skip day</ion-button>
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="skip(7)">Skip week</ion-button>
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="practise()">Duels</ion-button>
-            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="openSketches()">Mini-games</ion-button>
+            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="openPractice()">Mini-games</ion-button>
+            <ion-button size="small" fill="outline" [disabled]="busy()" (click)="giveStop()">+1 road stop</ion-button>
             <ion-button size="small" fill="outline" [disabled]="busy()" (click)="giveGold()">+1000 gold</ion-button>
           </div>
         }
@@ -114,7 +120,21 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
                 Train {{ trackName(d.trackId) }} today for {{ d.stat }}
               </ion-button>
             }
+            <ffr-road-strip [zone]="r.hero.bossesCleared + 1" [road]="v.road" [progress]="r.hero.zone > r.hero.bossesCleared ? r.fighter.progress : 0" />
           }
+        }
+        @if (v.road.waiting[0]; as stop) {
+          @let t = stopText(stop);
+          <ion-card class="stop">
+            <ion-card-header>
+              <ion-card-subtitle>{{ t.kicker }}{{ v.road.waiting.length > 1 ? ' · ' + (v.road.waiting.length - 1) + ' more after this' : '' }}</ion-card-subtitle>
+              <ion-card-title><span aria-hidden="true">{{ t.glyph }}</span> {{ t.title }}</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <p>{{ t.story }}</p>
+              <ion-button size="small" [disabled]="busy()" (click)="visit(stop)">{{ t.action }}</ion-button>
+            </ion-card-content>
+          </ion-card>
         }
         @for (entry of v.comebacks; track entry.id) {
           <ion-card color="light">
@@ -143,11 +163,13 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
               <ion-card-title>+{{ o.tokens }} effort tokens · +{{ o.gold }} gold</ion-card-title>
             </ion-card-header>
             <ion-card-content>
-              @if (o.drop; as d) {
+              @if (o.pick === 'rations') {
                 <p>
-                  <span aria-hidden="true">{{ glyphs[d.item.slot] }}</span> <strong>{{ d.item.name }}</strong>, {{ rarities[d.item.rarity].toLowerCase() }}, power {{ d.item.power }}.
-                  {{ d.item.equipped ? 'Your hero has put it on.' : 'It is in your pack.' }}
+                  <strong>Rations:</strong>
+                  {{ o.banked >= o.hours ? 'your hero is camped, so the two days of walking are saved for when this boss falls.' : 'your hero has walked ' + hoursText(o.hours - o.banked) + ' further along the road.' }}
                 </p>
+              } @else if (o.pick === 'charm') {
+                <p><strong>Charm:</strong> it will turn one blow aside in the next duel.</p>
               }
               <p><strong>Effort tokens:</strong> {{ tokenUse }}</p>
               <p><strong>Gold:</strong> {{ goldUse }}</p>
@@ -164,20 +186,20 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
             <ion-card-content>
               <p>{{ w.activeDays }} active days, goal {{ w.goal }}. It holds {{ w.holds.tokens }} effort tokens and {{ w.holds.gold }} gold, and <strong>one of these, your pick</strong>:</p>
               <div class="picks">
-                <button type="button" [disabled]="busy()" (click)="openChest(w.weekStart, 'gear')">
-                  <span class="glyph" aria-hidden="true">{{ glyphs[w.gear.slot] }}</span>
-                  <strong>{{ w.gear.name }}</strong>
-                  <small>Power {{ w.gear.power }}{{ w.equippedPower === null ? '' : ', yours is ' + w.equippedPower }}</small>
-                </button>
                 <button type="button" [disabled]="busy()" (click)="openChest(w.weekStart, 'tokens')">
                   <span class="glyph" aria-hidden="true">✦</span>
-                  <strong>+{{ w.extra.tokens }} tokens</strong>
-                  <small>To temper gear</small>
+                  <strong>+{{ w.extraTokens }} tokens</strong>
+                  <small>Stronger: temper gear</small>
                 </button>
-                <button type="button" [disabled]="busy()" (click)="openChest(w.weekStart, 'gold')">
-                  <span class="glyph" aria-hidden="true">💰</span>
-                  <strong>+{{ w.extra.gold }} gold</strong>
-                  <small>For the village</small>
+                <button type="button" [disabled]="busy() || !w.picks.includes('rations')" (click)="openChest(w.weekStart, 'rations')">
+                  <span class="glyph" aria-hidden="true">🍞</span>
+                  <strong>Rations</strong>
+                  <small>{{ !w.picks.includes('rations') ? 'The road is done' : camped() ? 'Further: two days’ walk once this boss falls' : 'Further: two days’ walk at once' }}</small>
+                </button>
+                <button type="button" [disabled]="busy() || !w.picks.includes('charm')" (click)="openChest(w.weekStart, 'charm')">
+                  <span class="glyph" aria-hidden="true">🍀</span>
+                  <strong>A charm</strong>
+                  <small>{{ w.picks.includes('charm') ? 'Readier: turns a blow aside next duel' : w.picks.includes('rations') ? 'You carry a ward already' : 'The road is done' }}</small>
                 </button>
               </div>
             </ion-card-content>
@@ -324,6 +346,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .chest { border-left: 4px solid var(--ion-color-primary); }
     .chest.opened ion-card-title { font-size: 1.1rem; }
     .forge { border-left: 4px solid #e0601e; }
+    .stop { border-left: 4px solid #f2b134; }
     .picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
     .picks button { font: inherit; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border-radius: 12px; border: 2px solid var(--ion-color-primary); background: transparent; color: var(--ion-text-color); text-align: center; }
     .picks button:disabled { opacity: 0.5; }
@@ -345,8 +368,9 @@ export class TodayPage implements ViewWillEnter {
   protected readonly feels = FEELS;
   protected readonly tokenUse = TOKEN_USE;
   protected readonly goldUse = GOLD_USE;
-  protected readonly glyphs = SLOT_GLYPHS;
-  protected readonly rarities = RARITY_NAMES;
+  protected readonly camped = computed(() => (this.view()?.realm?.hero.bossBlockedK ?? null) !== null);
+  protected readonly stopText = stopText;
+  protected readonly hoursText = hoursText;
   protected readonly view = signal<View | null>(null);
   protected readonly failure = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -462,6 +486,36 @@ export class TodayPage implements ViewWillEnter {
     await this.load();
   }
 
+  /** Playtest mode: a stop on the road without a session. */
+  protected async giveStop(): Promise<void> {
+    await (await this.store.ready()).playtestStop();
+    await this.load();
+  }
+
+  /** §7.8: a meeting or a landmark. */
+  protected async visit(stop: RoadStop): Promise<void> {
+    const v = this.view();
+    if (!v?.realm) return;
+    const { hero, look } = v.realm;
+    const modal = await this.modals.create({
+      component: StopModal,
+      componentProps: {
+        stop,
+        gold: hero.gold,
+        warded: v.road.preparations.some((p) => p.kind === 'ward'),
+        camped: hero.bossBlockedK !== null,
+        position: hero.zone === stop.zone ? hero.position : 0,
+        look,
+        boss: ZONES[hero.bossesCleared]?.boss,
+      },
+    });
+    await this.over(async () => {
+      await modal.present();
+      await modal.onDidDismiss();
+    });
+    await this.load();
+  }
+
   /** §8.5: one session at the forge. */
   protected async openForge(items: readonly Item[]): Promise<void> {
     const modal = await this.modals.create({ component: ForgeModal, componentProps: { items } });
@@ -473,8 +527,8 @@ export class TodayPage implements ViewWillEnter {
   }
 
   /** Playtest mode: the mini-games, to practise. */
-  protected async openSketches(): Promise<void> {
-    const modal = await this.modals.create({ component: SketchModal });
+  protected async openPractice(): Promise<void> {
+    const modal = await this.modals.create({ component: PracticeModal });
     await this.over(async () => {
       await modal.present();
       await modal.onDidDismiss();
@@ -665,6 +719,7 @@ export class TodayPage implements ViewWillEnter {
     if (roadTo) rememberRoadSeen(roadTo);
     if (role === 'fight' && hero) await this.over(() => this.duels.fight(hero.zone, 'real'));
     await this.load();
+    if (role === 'stop' && result.stop) await this.visit(result.stop);
   }
 
   private async load(): Promise<void> {
@@ -672,7 +727,7 @@ export class TodayPage implements ViewWillEnter {
       const game = await this.store.ready();
       await this.store.settled();
       const date = today();
-      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items, demands, forge] = await Promise.all([
+      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items, demands, forge, road] = await Promise.all([
         game.dueTrack(),
         game.tracks(),
         game.available(),
@@ -686,6 +741,7 @@ export class TodayPage implements ViewWillEnter {
         game.items(),
         game.demands(),
         game.forge(date),
+        game.road(),
       ]);
       const outlooks = Object.fromEntries(await Promise.all(available.map(async (id) => [id, await game.promotionOutlook(id)] as const)));
       if (this.view() && this.view()?.date !== date) {
@@ -708,6 +764,7 @@ export class TodayPage implements ViewWillEnter {
         chests,
         forge: forge === null ? null : items.filter((i) => i.equipped && canForge(i)),
         goalOffer,
+        road,
         realm: hero && {
           hero,
           look: lookOf(items),

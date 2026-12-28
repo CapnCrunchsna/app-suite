@@ -13,6 +13,8 @@ describe('migrate', () => {
       'items',
       'journal',
       'level_changes',
+      'preparations',
+      'road_stops',
       'sessions',
       'settings',
       'track_state',
@@ -112,6 +114,18 @@ describe('migrate', () => {
     expect((await db.all<{ id: string }>('SELECT id FROM journal ORDER BY rowid')).map((r) => r.id)).toEqual(['b', 'a']);
     expect(await db.all('SELECT worn_relic FROM hero')).toEqual([{ worn_relic: 2 }]);
     expect(await db.all('SELECT level FROM village')).toEqual([{ level: 1 }]);
+  });
+
+  it('migration 5 keeps the journal and the hero, with no stops waiting', async () => {
+    const db = nodeSqliteDb();
+    const clock = testClock();
+    await migrate(db, clock, MIGRATIONS.slice(0, 4));
+    await db.run("INSERT INTO hero (id, sim_at, zone, position, bosses_cleared, worn_relic) VALUES (1, 'x', 3, 700, 2, 1)");
+    for (const id of ['b', 'a']) await db.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, 'x', 'forge', '{}', 1)", [id]);
+    await migrate(db, clock);
+    expect((await db.all<{ id: string }>('SELECT id FROM journal ORDER BY rowid')).map((r) => r.id)).toEqual(['b', 'a']);
+    expect(await db.all('SELECT zone, position, worn_relic, banked_hours FROM hero')).toEqual([{ zone: 3, position: 700, worn_relic: 1, banked_hours: 0 }]);
+    expect(await db.all('SELECT * FROM road_stops')).toEqual([]);
   });
 
   it('allows one session per local day', async () => {

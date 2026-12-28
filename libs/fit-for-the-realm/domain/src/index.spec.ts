@@ -3,7 +3,7 @@
  * of these fails, the code is wrong, not the test.
  */
 
-import { ZONES, type BossIntent, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
+import { MEETINGS, ZONES, type BossIntent, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
   addDays,
   advance,
@@ -55,8 +55,17 @@ import {
   seededRng,
   temperCost,
   boonsOf,
-  chestDrop,
-  chestExtra,
+  chestTokens,
+  drawMeeting,
+  landmarkPosition,
+  landmarkReached,
+  MEETING_REST,
+  meetingOf,
+  prepared,
+  walkAhead,
+  withPreparations,
+  type PastMeeting,
+  type Preparation,
   festivalGold,
   finishOf,
   forgeLit,
@@ -64,7 +73,6 @@ import {
   glowAt,
   gradeOf,
   heatOf,
-  mostTrained,
   NO_BOONS,
   planHeats,
   startForge,
@@ -589,6 +597,20 @@ describe('T12 — the duel', () => {
     }
   });
 
+  it('stays a duel with every preparation from the road as well (§7.8)', () => {
+    const chapel: Standing[] = [{ buildingId: 'chapel', level: 3 }, { buildingId: 'watchtower', level: 3 }];
+    const all: Preparation[] = [prepared('archery', 2), prepared('brewing', 2), prepared('sparring', 2), { kind: 'ward', amount: 1 }];
+    const rates = [1, 2, 5, 7, 10].map((z) => {
+      const slots = z <= 2 ? NONE : ALL;
+      const boons = withPreparations(z <= 2 ? NO_BOONS : boonsOf(chapel, Math.min(7, z - 1)), all);
+      return [1 / 3, 0.7].map((skill) => winRate(z, slots, ZONES[z - 1].bossPower, skill, 400, boons));
+    });
+    for (const [guessing, reading] of rates) {
+      expect(guessing).toBeLessThan(0.5);
+      expect(reading).toBeGreaterThan(0.6);
+    }
+  });
+
   it('feints only while raging, more the further the boss, never with the real intent', () => {
     expect([feintChance(1), feintChance(10)]).toEqual([0.18, 0.45]);
     expect(FEINT_SHARE).toBe(0.4);
@@ -723,18 +745,57 @@ describe('T15 — the forge (§8.5)', () => {
 });
 
 describe('T16 — the chest’s choice (§9.1)', () => {
-  it('offers half the tier points again, the gold again, or gear for the most trained track', () => {
-    expect(chestExtra({ goal: 3, tierPoints: 9 })).toEqual({ tokens: 5, gold: 150 });
-    const s = (trackId: TrackId, doneAt: string) => ({ trackId, doneAt });
-    expect(mostTrained([])).toBeNull();
-    expect(mostTrained([s('walk', '1'), s('push', '2'), s('walk', '3')])).toBe('walk');
-    // A tie goes to the track done last.
-    expect(mostTrained([s('walk', '1'), s('push', '2'), s('legs', '3')])).toBe('legs');
+  it('the tokens pick is half the tier points again, rounded up', () => {
+    expect([9, 6, 1].map((tierPoints) => chestTokens({ tierPoints }))).toEqual([5, 3, 1]);
+  });
+});
+
+describe('T17 — stops on the road (§7.8)', () => {
+  const at = (zone: number, position: number, bossesCleared = zone - 1) => ({ zone, position, bossesCleared });
+
+  it('comes to each landmark in turn, once, only on the way to a boss still standing', () => {
+    expect([0, 1, 2].map((i) => landmarkPosition(1, i))).toEqual([2000, 5000, 8000]);
+    expect(landmarkReached(at(1, 1999), [])).toBeNull();
+    expect(landmarkReached(at(1, 2000), [])).toBe('1-0');
+    // A hero camped before the boss still has every one to see, first to last.
+    expect(landmarkReached(at(1, 10000), [])).toBe('1-0');
+    expect(landmarkReached(at(1, 10000), ['1-0', '1-1'])).toBe('1-2');
+    expect(landmarkReached(at(1, 10000), ['1-0', '1-1', '1-2'])).toBeNull();
+    expect(landmarkReached(at(1, 10000, 2), [])).toBeNull();
   });
 
-  it('gear is at least rare, at the track’s level', () => {
-    expect(chestDrop('push', 5, () => 0)).toEqual({ slot: 'weapon', name: 'Fine Iron Sword', rarity: 'rare', power: 9, source: 'chest' });
-    expect(chestDrop('push', 5, () => 0.99)).toMatchObject({ rarity: 'epic', power: 11 });
+  it('draws no meeting that came lately, and a follow-up only after its answer, once', () => {
+    const rng = seededRng('road');
+    const past: PastMeeting[] = [];
+    for (let i = 0; i < 400; i++) {
+      const ref = drawMeeting(past, rng);
+      expect(past.slice(0, MEETING_REST).map((p) => p.ref)).not.toContain(ref);
+      const { follows } = meetingOf(ref);
+      if (follows) expect(past.some((p) => p.ref === follows.meeting && p.choice === follows.choice)).toBe(true);
+      past.unshift({ ref, choice: i % 2 });
+    }
+    const count = (id: string) => past.filter((p) => p.ref === id).length;
+    for (const m of MEETINGS) expect([m.id, m.follows ? count(m.id) === 1 : count(m.id) > 1]).toEqual([m.id, true]);
+  });
+
+  it('walks ahead at the hero’s own speed, stops at the zone’s end, and keeps the rest', () => {
+    // Walking level 3: 160 an hour.
+    expect(walkAhead(at(1, 0), 3, 24)).toEqual({ position: 3840, left: 0 });
+    expect(walkAhead(at(1, 9000), 3, 24)).toEqual({ position: 10000, left: 17 });
+    expect(walkAhead(at(1, 10000), 3, 24)).toEqual({ position: 10000, left: 24 });
+    // Cleared ground is four times as quick.
+    expect(walkAhead(at(1, 0, 1), 3, 10)).toEqual({ position: 6400, left: 0 });
+  });
+
+  it('prepares by grade, and carries it into the duel', () => {
+    expect([prepared('archery', 1), prepared('brewing', 2)]).toEqual([{ kind: 'wound', amount: 1 }, { kind: 'draught', amount: 2 }]);
+    const all: Preparation[] = [prepared('archery', 2), prepared('brewing', 2), prepared('sparring', 2), { kind: 'ward', amount: 1 }];
+    const d = startDuel(1, { power: 55, slots: [], boons: withPreparations(NO_BOONS, all) }, () => 0);
+    expect(d).toMatchObject({ boss: 12, maxBoss: 14, hearts: 4, focus: 2, wards: 1 });
+    // A fine draught also gives longer to answer; a fair one is the heart alone.
+    expect(answerMs(d)).toBe(3900);
+    expect(withPreparations(NO_BOONS, [prepared('brewing', 1)])).toEqual({ ...NO_BOONS, hearts: 1 });
+    expect(withPreparations(NO_BOONS, [])).toEqual(NO_BOONS);
   });
 });
 

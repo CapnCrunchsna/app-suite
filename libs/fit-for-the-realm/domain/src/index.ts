@@ -10,6 +10,7 @@
  * Phase 5: the boss duel (§7.6); a boss no longer falls in the simulation.
  * Round 9 design revisit: each boss demands stats as well as power (§7.7).
  * Round 10: what the village and relics give (§3.5–3.6), the forge (§8.5), the chest's choice (§9.1).
+ * Round 12: stops on the road (§7.8).
  */
 
 export * from './lib/dates.js';
@@ -25,6 +26,7 @@ export * from './lib/gear.js';
 export * from './lib/boons.js';
 export * from './lib/forge.js';
 export * from './lib/weeks.js';
+export * from './lib/road.js';
 export * from './lib/reminders.js';
 
 /** The spec phase this lib's rules are complete through. */

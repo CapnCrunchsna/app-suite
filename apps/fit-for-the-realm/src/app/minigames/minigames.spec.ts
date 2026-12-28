@@ -1,8 +1,8 @@
-import { landing, loose, pointsAt, rangeOver, rangeScore, shakeAt, startRange, STEADY_MS, WIND_CARRY, type Range } from './archery';
-import { addHerb, brewGrade, brewOver, HERBS, MAX_HERBS, mix, parOf, pourOut, solved, startBrew, type Brew } from './brewing';
-import { answer, FEINTS_FROM, showMs, shown, startSpar, type Spar } from './sparring';
+import { landing, loose, pointsAt, rangeGrade, rangeOver, rangeScore, shakeAt, startRange, STEADY_MS, WIND_CARRY, type Range } from './archery';
+import { addHerb, brewGrade, brewOver, HERBS, MAX_HERBS, mix, parOf, pourOut, solved, startBrew, stopGradeOf, type Brew } from './brewing';
+import { answer, FEINTS_FROM, FINE_LENGTH, showMs, shown, sparGrade, startSpar, type Spar } from './sparring';
 
-describe('sketch: brewing', () => {
+describe('brewing', () => {
   it('mixes within 0–4 and finds the fewest herbs to a recipe', () => {
     const [ember, moss, cap, water] = HERBS;
     expect(mix([0, 0, 0], ember)).toEqual([2, 0, 0]);
@@ -23,11 +23,12 @@ describe('sketch: brewing', () => {
     expect([solved(made), brewOver(made), made.par, brewGrade(made)]).toEqual([true, true, 3, 'perfect']);
     const spoiled = Array.from({ length: MAX_HERBS }).reduce<Brew>((b) => addHerb(b, 'water'), brew);
     expect([brewOver(spoiled), brewGrade(spoiled), addHerb(spoiled, 'moss')]).toEqual([true, 'spoiled', spoiled]);
+    expect([stopGradeOf(made), stopGradeOf(spoiled)]).toEqual([2, 1]);
     expect(pourOut(spoiled)).toMatchObject({ pot: [0, 0, 0], added: [] });
   });
 });
 
-describe('sketch: sparring', () => {
+describe('sparring', () => {
   it('grows by one on each full repeat, quicker each time, and ends on a slip', () => {
     const s = startSpar(() => 0);
     expect(s.seq).toEqual(['strike', 'strike', 'strike', 'strike']);
@@ -50,10 +51,11 @@ describe('sketch: sparring', () => {
     // Lengths 5 to 9.
     expect(counts).toEqual([0, 1, 1, 2, 2]);
     expect(FEINTS_FROM).toBe(6);
+    expect([sparGrade({ ...s, best: FINE_LENGTH }), sparGrade({ ...s, best: FINE_LENGTH - 1 })]).toEqual([2, 1]);
   });
 });
 
-describe('sketch: archery', () => {
+describe('archery', () => {
   it('scores rings, and the wind carries the arrow sideways', () => {
     expect([pointsAt(0, 0), pointsAt(0.2, 0), pointsAt(0, 0.5), pointsAt(0.9, 0), pointsAt(1.2, 0)]).toEqual([10, 7, 4, 1, 0]);
     expect(landing(0, 1000, 1)).toEqual({ x: WIND_CARRY, y: 0 });
@@ -69,5 +71,8 @@ describe('sketch: archery', () => {
     expect(r.hits.map((h) => h.points)).toEqual([10, 10, 10]);
     expect([rangeOver(r), rangeScore(r), loose(r, 0, 1000)]).toEqual([true, 30, r]);
     expect(startRange(() => 0.5).winds).toEqual([0, 0, 0]);
+    // 18 is a fine showing: 7 and 7 and 4.
+    const scored = (points: number[]): Range => ({ winds: [0, 0, 0], hits: points.map((p) => ({ x: 0, y: 0, points: p })) });
+    expect([rangeGrade(scored([7, 7, 4])), rangeGrade(scored([10, 7, 0]))]).toEqual([2, 1]);
   });
 });

@@ -11,10 +11,11 @@ import { IonContent } from '@ionic/angular/ion-content';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { BOSS_TELLS, BUILDINGS, LEGEND_TITLE, RELICS, SLOT_NAMES, ZONES, type BossIntent, type Slot } from '@metrum/fit-for-the-realm-content';
 import type { BossWin, Built } from '@metrum/fit-for-the-realm-data';
-import { answerMs, duelHearts, FEINT_SHARE, FOCUS_FULL, isRaging, NO_BOONS, playRound, startDuel, type Boons, type Duel, type DuelKit, type Move } from '@metrum/fit-for-the-realm-domain';
+import { answerMs, duelHearts, FEINT_SHARE, FOCUS_FULL, isRaging, NO_BOONS, playRound, startDuel, type Boons, type Duel, type DuelKit, type Move, type Preparation } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { paint, reducedMotion } from '../hero/paint';
 import { BARE, drawFight, type Look } from '../hero/scene';
+import { PREP_GLYPHS, prepText } from '../road/road-text';
 import { SLOT_GLYPHS } from '../shared/gear-text';
 import { duelFrame, LAST_ROUND_MS, ROUND_MS } from './duel-frame';
 import { signRows } from '../village/scout';
@@ -58,6 +59,14 @@ const MOVES: readonly { move: Move; text: string; why: string }[] = [
           <ul class="perks">
             @for (s of slots(); track s) {
               <li><span aria-hidden="true">{{ glyphs[s] }}</span> {{ slotNames[s] }}: {{ perks[s] }}</li>
+            }
+          </ul>
+        }
+        @if (prepared().length) {
+          <h2>From the road</h2>
+          <ul class="perks">
+            @for (p of prepared(); track p.kind) {
+              <li><span aria-hidden="true">{{ prepGlyphs[p.kind] }}</span> {{ prepText(p, bossName()) }}</li>
             }
           </ul>
         }
@@ -203,7 +212,9 @@ export class DuelModal {
   readonly look = input<Look>(BARE);
   /** The slots holding an equipped item, in slot order. */
   readonly slots = input<readonly Slot[]>([]);
-  /** The village's and the relic's (§3.5–3.6), summed, and where they come from. */
+  /** What the hero prepared on the road (§7.8), already counted in `boons`. */
+  readonly prepared = input<readonly Preparation[]>([]);
+  /** The village's and the relic's (§3.5–3.6) and the preparations, summed, and where they come from. */
   readonly boons = input<Boons>(NO_BOONS);
   readonly village = input<readonly Built[]>([]);
   readonly relic = input<number | null>(null);
@@ -213,6 +224,8 @@ export class DuelModal {
   protected readonly moves = MOVES;
   protected readonly perks = DUEL_PERKS;
   protected readonly glyphs = SLOT_GLYPHS;
+  protected readonly prepGlyphs = PREP_GLYPHS;
+  protected readonly prepText = prepText;
   protected readonly slotNames = SLOT_NAMES;
   protected readonly legend = LEGEND_TITLE;
   protected readonly full = FOCUS_FULL;

@@ -1,14 +1,17 @@
 /**
- * Sketch: archery at the butts (round 9 playtest, idea 1). Hold to draw, move the thumb to aim,
+ * Archery at a landmark (spec §7.8). Hold to draw, move the thumb to aim,
  * let go to loose. The wind, shown by the flag, carries the arrow sideways, so aim off by that
  * much. Under-drawn arrows fall short; held too long, the arm shakes. Three arrows, a different
- * wind each. A playtest sketch, not in the spec (§16): pure rules, nothing saved. In the full
- * game a steady hand would give extra time to answer in the next duel.
+ * wind each, and the score decides how wounded the boss starts. Pure rules.
  *
  * The target is the unit circle: x across (−1 left, +1 right), y down (+1 below the gold).
  */
 
+import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
+
 export const ARROWS = 3;
+/** A fine showing, of 30. */
+export const FINE_SCORE = 18;
 /** A full draw. */
 export const DRAW_MS = 900;
 /** Held this long, the arm starts to shake. */
@@ -57,3 +60,4 @@ export function loose(r: Range, aim: number, ms: number): Range {
 }
 
 export const rangeScore = (r: Range): number => r.hits.reduce((sum, h) => sum + h.points, 0);
+export const rangeGrade = (r: Range): StopGrade => (rangeScore(r) >= FINE_SCORE ? 2 : 1);

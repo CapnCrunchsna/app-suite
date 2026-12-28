@@ -1,4 +1,4 @@
-import { BUILDINGS, RELICS, ROTATION_ORDER, STARTING_TRACKS, TRACKS, ZONES } from './index.js';
+import { BUILDINGS, LANDMARKS, MEETINGS, PREPARES, RELICS, ROTATION_ORDER, STARTING_TRACKS, TRACKS, ZONES } from './index.js';
 
 describe('content §3.3 zones', () => {
   it('has the ten zones in order, each boss strong enough to hold the next zone', () => {
@@ -26,7 +26,7 @@ describe('content §3.5–3.6 village and relics', () => {
       'Every task gives 10% more conditioning.',
       'Tempering costs 1 token less, and the forge is lit once in every week you reach your goal.',
       '1 more heart in every duel.',
-      'The house stands your hero a round: 20 gold for every task you log.',
+      'Word goes ahead of your hero: every stop on the road also gives 3 hours of walking.',
       'Sees which stats the next three bosses will demand.',
     ]);
   });
@@ -34,6 +34,31 @@ describe('content §3.5–3.6 village and relics', () => {
   it('has a relic for every boss, in order', () => {
     expect(RELICS.map((r) => r.zone)).toEqual(ZONES.map((z) => z.k));
     for (const r of RELICS) expect(Object.keys(r.boon)).toHaveLength(1);
+  });
+});
+
+describe('content §3.7 the road', () => {
+  it('has three landmarks in every zone, one for each mini-game, in the order the hero comes to them', () => {
+    expect(LANDMARKS).toHaveLength(ZONES.length);
+    for (const zone of LANDMARKS) {
+      expect(zone.map((l) => l.at)).toEqual([20, 50, 80]);
+      expect(zone.map((l) => l.game).sort()).toEqual(Object.keys(PREPARES).sort());
+    }
+    const names = LANDMARKS.flat().map((l) => l.name);
+    expect(new Set(names).size).toBe(30);
+  });
+
+  it('gives every meeting two choices, one of them always open: free, and not a second ward', () => {
+    expect(new Set(MEETINGS.map((m) => m.id)).size).toBe(MEETINGS.length);
+    for (const m of MEETINGS) {
+      expect([m.id, m.choices.some((c) => !c.paid && !c.gift.ward)]).toEqual([m.id, true]);
+      for (const c of m.choices) {
+        expect([m.id, Object.keys(c.gift).length]).toEqual([m.id, 1]);
+        // §14.4: gold buys walking, never anything that could become power.
+        if (c.paid) expect([m.id, Object.keys(c.gift)]).toEqual([m.id, ['hours']]);
+      }
+      if (m.follows) expect(MEETINGS.find((x) => x.id === m.follows?.meeting)?.follows).toBeUndefined();
+    }
   });
 });
 

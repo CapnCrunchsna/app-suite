@@ -2,7 +2,7 @@
  * The reward screen (spec §11), shown after logging: conditioning gained with the bar
  * animating, tokens gained, the promotion celebration or a neutral recalibration, each item
  * drop as a face-down card the player taps to reveal (§8.2), then the boss barring the road, if
- * the hero has just reached it or can now face it (§7.6), and "While you were away": the hero
+ * the hero has just reached it or can now face it (§7.6), the stop on the road the session opened (§7.8), and "While you were away": the hero
  * walking the road since last time, the unseen journal entries, newest last, plus gold. The caller marks the entries seen when
  * it closes.
  */
@@ -16,6 +16,7 @@ import type { Drop, JournalEntry, LogResult, RoadPoint } from '@metrum/fit-for-t
 import { CONDITIONING_MAX, floorOf, rungLabelAt, type Tier } from '@metrum/fit-for-the-realm-domain';
 import { HeroCanvas } from '../hero/hero-canvas';
 import { BARE, type Look } from '../hero/scene';
+import { stopText } from '../road/road-text';
 import { powerText, RARITY_NAMES, SLOT_GLYPHS } from '../shared/gear-text';
 import { journalText } from '../shared/journal-text';
 
@@ -110,6 +111,16 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
         </section>
       }
 
+      @if (stop(); as s) {
+        <section class="stop">
+          <p class="when">{{ s.kicker }}</p>
+          <h2><span aria-hidden="true">{{ s.glyph }}</span> {{ s.title }}</h2>
+          <p>{{ s.story }}</p>
+          <ion-button expand="block" fill="outline" (click)="visit()">{{ s.action }}</ion-button>
+          <p class="use">Or later: it waits for you on the Today tab.</p>
+        </section>
+      }
+
       <section class="away">
         <h2>While you were away</h2>
         @if (roadTo(); as to) {
@@ -154,6 +165,9 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
     .gate { margin: 24px 0; text-align: center; }
     .gate h2 { font-size: 1.3rem; margin: 0 0 8px; }
     .gate p { margin: 10px 0; }
+    .stop { margin: 24px 0; padding: 14px; border-radius: 14px; border: 2px solid #f2b134; text-align: center; }
+    .stop h2 { margin: 2px 0 6px; font-size: 1.2rem; }
+    .stop p { margin: 0 0 8px; }
     .away .walk { margin-bottom: 8px; }
     .away h2 { font-size: 1.1rem; margin: 24px 0 8px; }
     .away ul { list-style: none; padding: 0; margin: 0 0 24px; }
@@ -219,6 +233,11 @@ export class RewardModal implements AfterViewInit {
   readonly bossReady = input(false);
   /** This session reached the week's goal, and the smithy's fire is lit (§8.5). */
   readonly forgeLit = input(false);
+
+  protected readonly stop = computed(() => {
+    const s = this.result().stop;
+    return s && stopText(s);
+  });
 
   /** The boss to show: one just reached, or one the hero can now face. */
   protected readonly boss = computed(() => {
@@ -298,6 +317,11 @@ export class RewardModal implements AfterViewInit {
   /** The caller opens the duel once this screen has closed. */
   protected fight(): void {
     void this.modals.dismiss(undefined, 'fight');
+  }
+
+  /** The caller opens the stop once this screen has closed. */
+  protected visit(): void {
+    void this.modals.dismiss(undefined, 'stop');
   }
 
   protected close(): void {

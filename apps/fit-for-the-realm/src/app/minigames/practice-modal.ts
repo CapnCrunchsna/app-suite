@@ -1,8 +1,7 @@
 /**
- * The mini-games, from Today in playtest mode only, where nothing is saved: the forge to practise
- * (the game's own is §8.5), and the sketches of archery, brewing and sparring (round 9's picks from
- * ten ideas), which are not in the spec's v1 (§16). The arena (round 6) and the caravan (rounds 7 to
- * 10) were tried and dropped.
+ * The mini-games to practise, from Today in playtest mode only, where nothing is saved: the forge
+ * (the game's own is §8.5), and archery, brewing and sparring, which the game plays at the road's
+ * landmarks (§7.8). The arena (round 6) and the caravan (rounds 7 to 10) were tried and dropped.
  */
 
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
@@ -28,7 +27,7 @@ const PICKS: readonly { readonly id: Pick; readonly name: string }[] = [
 ];
 
 @Component({
-  selector: 'ffr-sketch-modal',
+  selector: 'ffr-practice-modal',
   imports: [IonHeader, IonToolbar, IonTitle, IonButtons, IonButton, IonContent, ForgeGame, ArcheryGame, BrewingGame, SparringGame],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -57,7 +56,7 @@ const PICKS: readonly { readonly id: Pick; readonly name: string }[] = [
         <p class="how">A glow sweeps along the hot metal. <strong>Strike</strong> while it is over the heart, the brightest part. Each heat is different: the heart moves, narrows, and some heats surge through the middle. Five strikes, each faster than the last.</p>
         <ffr-forge-game [practice]="true" />
       }
-      <p class="quiet">Here to practise: nothing is saved. The forge is in the game now, lit when you reach your weekly goal with a Smithy built. The others are sketches.</p>
+      <p class="quiet">Here to practise: nothing is saved. In the game the forge is lit when you reach your weekly goal with a Smithy built, and the others are at the landmarks along the road.</p>
     </ion-content>
   `,
   styles: `
@@ -68,7 +67,7 @@ const PICKS: readonly { readonly id: Pick; readonly name: string }[] = [
     .quiet { color: var(--ion-color-medium); font-size: 0.85rem; margin-top: 16px; }
   `,
 })
-export class SketchModal {
+export class PracticeModal {
   private readonly modals = inject(ModalController);
   protected readonly picks = PICKS;
   protected readonly pick = signal<Pick>('archery');

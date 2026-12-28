@@ -193,6 +193,45 @@ DROP TABLE journal;
 ALTER TABLE journal_new RENAME TO journal;
 `,
   },
+  {
+    // Round 12: stops on the road and preparations for the next boss (§7.8). Sessions logged before
+    // it open no stops. SQLite can't widen a CHECK, so `journal` is rebuilt again.
+    version: 5,
+    name: 'stops on the road, preparations',
+    sql: `
+ALTER TABLE hero ADD COLUMN banked_hours INTEGER NOT NULL DEFAULT 0;  -- hours to walk once the road opens
+
+CREATE TABLE road_stops (
+  id           TEXT PRIMARY KEY,                    -- the session's that opened it
+  opened_at    TEXT NOT NULL,
+  zone         INTEGER NOT NULL,                    -- the hero's zone then
+  kind         TEXT NOT NULL CHECK (kind IN ('landmark','meeting')),
+  ref          TEXT NOT NULL,                       -- '<zone>-<index>' or a meeting's id
+  choice       INTEGER,                             -- a meeting's answer, 0 or 1
+  grade        INTEGER CHECK (grade IN (1, 2)), -- a landmark's
+  answered_at  TEXT
+);
+
+CREATE TABLE preparations (
+  zone    INTEGER NOT NULL,                         -- the boss's k
+  kind    TEXT NOT NULL CHECK (kind IN ('wound','draught','charge','ward')),
+  amount  INTEGER NOT NULL,
+  PRIMARY KEY (zone, kind)
+);
+
+CREATE TABLE journal_new (
+  id       TEXT PRIMARY KEY,
+  at       TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN ('zone_entered','boss_cleared','boss_blocked',
+             'retreat','gold','promotion','ease_off','comeback','item','unlock','chest','forge','road_stop')),
+  payload  TEXT NOT NULL,
+  seen     INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO journal_new (id, at, kind, payload, seen) SELECT id, at, kind, payload, seen FROM journal ORDER BY rowid;
+DROP TABLE journal;
+ALTER TABLE journal_new RENAME TO journal;
+`,
+  },
 ];
 
 /** Applies every migration newer than the database, each in its own transaction. Returns the resulting version. */

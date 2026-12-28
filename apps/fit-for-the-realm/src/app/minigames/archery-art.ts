@@ -1,5 +1,5 @@
 /**
- * The archery sketch's picture: the butts at the edge of a village green, a straw boss with a
+ * Archery's picture: the butts at the edge of a village green, a straw boss with a
  * painted face, a windsock and drifting leaves that show the wind, arrows that fly in and stay, and
  * the bow drawn in the hands. Pure drawing: the game says what is where.
  */

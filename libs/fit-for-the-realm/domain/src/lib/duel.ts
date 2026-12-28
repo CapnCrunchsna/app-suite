@@ -8,7 +8,7 @@
  * answer given before the switch is an answer to the wrong thing.
  *
  * Exercise decides how hard it is: power and the boss's demands open the duel at all (§7.5, §7.7), power to spare adds
- * hearts, each equipped slot gives its perk, and so do the village and the relic worn (§3.5–3.6).
+ * hearts, each equipped slot gives its perk, and so do the village and the relic worn (§3.5–3.6) and what the hero prepared on the road (§7.8).
  */
 
 import { ZONES, type BossIntent, type Slot } from '@metrum/fit-for-the-realm-content';
@@ -21,7 +21,7 @@ export interface DuelKit {
   readonly power: number;
   /** The slots holding an equipped item. */
   readonly slots: readonly Slot[];
-  /** The village's and the relic's; none if absent. */
+  /** The village's, the relic's and the road's (`withPreparations`); none if absent. */
   readonly boons?: Boons;
 }
 
@@ -116,7 +116,7 @@ export function startDuel(zone: number, kit: DuelKit, rng: () => number): Duel {
     zone,
     hearts,
     maxHearts: hearts,
-    boss: health,
+    boss: Math.max(1, health - boons.wound),
     maxBoss: health,
     focus: Math.min(FOCUS_FULL, (kit.slots.includes('trinket') ? 1 : 0) + boons.focus),
     wards: (kit.slots.includes('shield') ? 1 : 0) + boons.wards,

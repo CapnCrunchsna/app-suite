@@ -1,9 +1,9 @@
-/** Opens the boss duel (spec §7.6) with the hero as they are now. */
+/** Opens the boss duel (spec §7.6) with the hero as they are now, and in a real one what they prepared on the road (§7.8). */
 
 import { Injectable, inject } from '@angular/core';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { ZONES, type Slot } from '@metrum/fit-for-the-realm-content';
-import { basePower, heroPower } from '@metrum/fit-for-the-realm-domain';
+import { basePower, heroPower, withPreparations } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { lookOf } from '../hero/road';
 import { DuelModal } from './duel-modal';
@@ -25,14 +25,15 @@ export class Duels {
   /** Resolves when the duel closes, with whether the road opened. */
   async fight(zone: number, kind: DuelKind): Promise<boolean> {
     const game = await this.store.ready();
-    const [hero, tracks, gear, items, boons, village] = await Promise.all([game.hero(), game.tracks(), game.gear(), game.items(), game.boons(), game.village()]);
+    const [hero, tracks, gear, items, boons, village, road] = await Promise.all([game.hero(), game.tracks(), game.gear(), game.items(), game.boons(), game.village(), game.road()]);
     if (!hero) return false;
     const own = heroPower(basePower(tracks.filter((t) => t.placedAt !== null).map((t) => t.level)), gear, hero.conditioning);
     const power = kind === 'real' ? own : Math.max(own, ZONES[zone - 1].bossPower);
+    const prepared = kind === 'real' ? road.preparations : [];
     const equipped = new Set<Slot>(items.filter((i) => i.equipped).map((i) => i.slot));
     const modal = await this.modals.create({
       component: DuelModal,
-      componentProps: { zone, power, look: lookOf(items), slots: [...equipped], boons, village, relic: hero.wornRelic, practice: PRACTICE[kind] },
+      componentProps: { zone, power, look: lookOf(items), slots: [...equipped], boons: withPreparations(boons, prepared), prepared, village, relic: hero.wornRelic, practice: PRACTICE[kind] },
     });
     await modal.present();
     return (await modal.onDidDismiss()).role === 'won';
