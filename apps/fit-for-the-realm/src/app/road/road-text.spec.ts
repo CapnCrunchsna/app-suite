@@ -1,7 +1,8 @@
 import { LANDMARKS, MEETINGS } from '@metrum/fit-for-the-realm-content';
 import type { JournalEntry, RoadStop } from '@metrum/fit-for-the-realm-data';
 import { journalText } from '../shared/journal-text';
-import { giftText, hoursText, placesOf, prepShort, prepText, stopText } from './road-text';
+import { powerNote } from '../today/power-text';
+import { giftText, goalText, placesOf, prepShort, prepText, questText, stopText } from './road-text';
 
 const stop = (kind: RoadStop['kind'], ref: string, zone = 1): RoadStop => ({ id: ref, kind, ref, zone });
 
@@ -9,17 +10,35 @@ describe('the road’s stops (§7.8)', () => {
   it('has words for every landmark and every meeting', () => {
     LANDMARKS.forEach((zone, k) => zone.forEach((l, i) => expect(stopText(stop('landmark', `${k + 1}-${i}`))).toMatchObject({ title: l.name, story: l.story })));
     for (const m of MEETINGS) {
-      expect(stopText(stop('meeting', m.id))).toMatchObject({ title: m.title, glyph: m.glyph, action: 'Stop and see' });
-      for (const c of m.choices) expect(giftText(c.gift)).not.toBe('');
+      expect(stopText(stop('meeting', m.id))).toMatchObject({ title: m.title, glyph: m.glyph, action: 'See the quest' });
+      for (const c of m.choices) expect([goalText(c.goal), giftText(c.gift, 1)]).not.toContain('');
     }
   });
 
-  it('promises a camped hero the walk only once the boss falls', () => {
-    expect([giftText({ hours: 24 }), giftText({ hours: 48 }, true)]).toEqual(['Walk a day further, now', 'Walk two days further, once this boss falls']);
+  it('says what a quest asks and pays', () => {
+    expect([goalText({ count: 2, track: 'push' }), goalText({ count: 1, track: 'walk', hard: true }), goalText({ count: 3, hard: true }), goalText({ count: 3 })]).toEqual([
+      '2 Push tasks',
+      '1 Hard Walking task',
+      '3 Hard tasks, any track',
+      '3 tasks, any track',
+    ]);
+    expect([giftText({ tokens: 4 }, 3), giftText({ gold: 80 }, 3), giftText({ gold: 80 }, 1, 1), giftText({ ward: true }, 1)]).toEqual([
+      '4 effort tokens',
+      '240 gold',
+      '80 gold and 1 effort token',
+      'a ward, which turns one blow aside in the next duel',
+    ]);
+    expect(questText({ ref: 'miller', choice: 0 })).toMatchObject({ glyph: '🌾', goal: '2 Push tasks' });
   });
 
-  it('says hours as people do', () => {
-    expect([1, 3, 24, 27, 48, 57, 75].map(hoursText)).toEqual(['an hour', '3 hours', 'a day', 'a day and 3 hours', 'two days', 'two days and 9 hours', '3 days and 3 hours']);
+  it('says why power rose, or why it didn’t', () => {
+    const note = (training: number, reason: 'promote' | 'ease_off' | null, outlook: number | null) =>
+      powerNote({ session: { trackId: 'push' }, training, change: reason && { from: 3, to: 4, reason } } as Parameters<typeof powerNote>[0], outlook);
+    expect(note(4, null, 2)).toBe('Push is trained 4 of 10 toward its next level.');
+    expect(note(8, null, 3)).toBe('Push has all the training this level can hold. Hard days raise the level.');
+    expect(note(8, null, null)).toContain('as high as it goes');
+    expect(note(0, 'promote', 4)).toBe('Push went up a level.');
+    expect(note(0, 'ease_off', 4)).toContain('comes back');
   });
 
   it('shows which places are visited, waiting and ahead', () => {
@@ -39,6 +58,8 @@ describe('the road’s stops (§7.8)', () => {
     const entry = (kind: string, payload: Record<string, unknown>) => journalText({ id: 'x', at: '2026-03-01T00:00:00.000Z', kind, payload } as JournalEntry);
     expect(entry('road_stop', { stop: 'landmark', ref: '1-0', title: 'The Barley Butts', kind: 'wound', amount: 2 })).toBe('Stopped at The Barley Butts, and prepared for the next boss: −2 boss health.');
     expect(entry('road_stop', { stop: 'meeting', ref: 'goose', title: 'A goose in the road', choice: 'Hold your ground' })).toBe('A goose in the road: hold your ground.');
+    expect(entry('road_stop', { stop: 'landmark', ref: '1-0', title: 'The Barley Butts' })).toBe('Stopped at The Barley Butts.');
+    expect(entry('road_stop', { stop: 'quest', title: 'A cart in the mud', choice: 'Put your shoulder to it', tokens: 4, gold: 0, ward: false })).toBe('A cart in the mud: put your shoulder to it. Paid 4 effort tokens.');
     expect(entry('chest', { tokens: 6, gold: 150, pick: 'rations' })).toBe('Opened a week chest: +6 effort tokens, +150 gold, and rations for two days.');
     expect(entry('chest', { tokens: 6, gold: 150 })).toBe('Opened a week chest: +6 effort tokens, +150 gold.');
   });

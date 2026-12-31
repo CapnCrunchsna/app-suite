@@ -26,7 +26,7 @@ describe('content §3.5–3.6 village and relics', () => {
       'Every task gives 10% more conditioning.',
       'Tempering costs 1 token less, and the forge is lit once in every week you reach your goal.',
       '1 more heart in every duel.',
-      'Word goes ahead of your hero: every stop on the road also gives 3 hours of walking.',
+      'Every quest you finish pays 1 more effort token.',
       'Sees which stats the next three bosses will demand.',
     ]);
   });
@@ -48,14 +48,18 @@ describe('content §3.7 the road', () => {
     expect(new Set(names).size).toBe(30);
   });
 
-  it('gives every meeting two choices, one of them always open: free, and not a second ward', () => {
+  it('gives every meeting two quests that differ, each asking for exercise and paying one thing, one of them never a ward', () => {
     expect(new Set(MEETINGS.map((m) => m.id)).size).toBe(MEETINGS.length);
     for (const m of MEETINGS) {
-      expect([m.id, m.choices.some((c) => !c.paid && !c.gift.ward)]).toEqual([m.id, true]);
-      for (const c of m.choices) {
-        expect([m.id, Object.keys(c.gift).length]).toEqual([m.id, 1]);
-        // §14.4: gold buys walking, never anything that could become power.
-        if (c.paid) expect([m.id, Object.keys(c.gift)]).toEqual([m.id, ['hours']]);
+      expect([m.id, m.choices.some((c) => !c.gift.ward)]).toEqual([m.id, true]);
+      const [a, b] = m.choices;
+      expect(a.goal).not.toEqual(b.goal);
+      expect(Object.keys(a.gift)).not.toEqual(Object.keys(b.gift));
+      for (const { goal, gift } of m.choices) {
+        expect([m.id, Object.keys(gift).length]).toEqual([m.id, 1]);
+        expect(goal.count).toBeGreaterThanOrEqual(1);
+        // Harder asks pay more: a token a task, and more for Hard or for a named track.
+        if (gift.tokens) expect([m.id, gift.tokens > goal.count]).toEqual([m.id, true]);
       }
       if (m.follows) expect(MEETINGS.find((x) => x.id === m.follows?.meeting)?.follows).toBeUndefined();
     }

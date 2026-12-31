@@ -1,7 +1,9 @@
 /**
  * What the hero finds along the road (spec §3.7): three landmarks in each zone, each with a
- * mini-game that prepares for that zone's boss, and the meetings between them.
+ * mini-game that prepares for that zone's boss, and the people met between them, who offer quests.
  */
+
+import type { TrackId } from '../index.js';
 
 export type MiniGame = 'archery' | 'brewing' | 'sparring';
 
@@ -17,7 +19,7 @@ export interface Landmark {
   readonly story: string;
 }
 
-/** What each mini-game prepares: one of it for a fair try, two for a fine one. */
+/** What each mini-game prepares: one of it for a fair showing, two for a fine one. */
 export const PREPARES: Readonly<Record<MiniGame, PreparationKind>> = { archery: 'wound', brewing: 'draught', sparring: 'charge' };
 
 const zone = (...places: readonly (readonly [name: string, game: MiniGame, story: string])[]): readonly Landmark[] =>
@@ -77,21 +79,28 @@ export const LANDMARKS: readonly (readonly Landmark[])[] = [
   ),
 ];
 
-/** What a choice gives. Hours are hours of walking, done at once (§7.8). */
+/** What a quest asks for: this many tasks logged, from one track, or Hard ones, or simply any (§3.7). */
+export interface Goal {
+  readonly count: number;
+  readonly track?: TrackId;
+  readonly hard?: true;
+}
+
+/** What finishing a quest gives: one of these. */
 export interface Gift {
-  readonly hours?: number;
-  readonly conditioning?: number;
   readonly tokens?: number;
+  /** Gold for each zone the hero has come: this × the zone they were in when the quest was offered. */
+  readonly gold?: number;
   /** A ward for the next boss: one blow turned aside. */
   readonly ward?: true;
 }
 
+/** One of the two quests somebody on the road offers. */
 export interface Choice {
   readonly text: string;
+  readonly goal: Goal;
   readonly gift: Gift;
-  /** It costs gold: `MEETING_PRICE` × the zone. */
-  readonly paid?: true;
-  /** What happens. */
+  /** What happens, told when the quest is done. */
   readonly then: string;
 }
 
@@ -101,17 +110,16 @@ export interface Meeting {
   readonly title: string;
   readonly story: string;
   readonly choices: readonly [Choice, Choice];
-  /** Comes only after this meeting was answered with this choice, and once. */
+  /** Comes only once this meeting's quest with this choice is done, and once. */
   readonly follows?: { readonly meeting: string; readonly choice: 0 | 1 };
 }
 
-/** Gold a paid choice costs per zone: a little under a day's worth of the zone's own. */
-export const MEETING_PRICE = 40;
-
-const WALK: Gift = { hours: 24 };
-const FAR: Gift = { hours: 48 };
-const FIT: Gift = { conditioning: 168 };
-const TOKENS: Gift = { tokens: 2 };
+const any = (count: number): Goal => ({ count });
+const hard = (count: number): Goal => ({ count, hard: true });
+const on = (track: TrackId, count: number): Goal => ({ track, count });
+const hardOn = (track: TrackId): Goal => ({ track, count: 1, hard: true });
+const tokens = (n: number): Gift => ({ tokens: n });
+const GOLD: Gift = { gold: 80 };
 const WARD: Gift = { ward: true };
 
 export const MEETINGS: readonly Meeting[] = [
@@ -121,8 +129,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A cart in the mud',
     story: 'A miller’s cart has sunk to the axle. The miller is explaining this to the horse.',
     choices: [
-      { text: 'Put your shoulder to it', gift: FIT, then: 'It comes free all at once, and so do you. The miller waves until you are out of sight.' },
-      { text: 'Lay a plank, and ask for a lift', gift: WALK, then: 'The wheel bites, the cart rolls, and you cover the next day’s road sitting on flour.' },
+      { text: 'Put your shoulder to it', goal: on('push', 2), gift: tokens(4), then: 'It comes free all at once, and so do you. The miller waves until you are out of sight.' },
+      { text: 'Lay planks, and lead the horse', goal: on('walk', 2), gift: GOLD, then: 'The wheel bites and the cart rolls. The miller pays in coin, lightly dusted with flour.' },
     ],
   },
   {
@@ -131,8 +139,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'One lamb short',
     story: 'A shepherd counts the flock again, slowly, in case it comes out different this time.',
     choices: [
-      { text: 'Search the slopes', gift: FIT, then: 'You find the lamb two hills over, very pleased with itself. You carry it back.' },
-      { text: 'Say where you saw tracks', gift: WALK, then: 'The shepherd thanks you with a shortcut only sheep know about.' },
+      { text: 'Search the slopes', goal: on('legs', 2), gift: tokens(4), then: 'You find the lamb two hills over, very pleased with itself. You carry it back.' },
+      { text: 'Watch the rest of the flock', goal: any(3), gift: GOLD, then: 'Nothing else goes missing. The shepherd pays you for the quiet.' },
     ],
   },
   {
@@ -142,8 +150,8 @@ export const MEETINGS: readonly Meeting[] = [
     story: 'The lamb you carried home is half a sheep now, and remembers you. So does the shepherd.',
     follows: { meeting: 'lamb', choice: 0 },
     choices: [
-      { text: 'Take the bell from its collar', gift: WARD, then: 'The shepherd swears nothing with teeth has come near it yet.' },
-      { text: 'Stay for supper', gift: FIT, then: 'There is a great deal of supper.' },
+      { text: 'Earn the bell from its collar', goal: any(3), gift: WARD, then: 'The shepherd swears nothing with teeth has come near it yet.' },
+      { text: 'Work for your supper', goal: hard(2), gift: tokens(4), then: 'There is a great deal of supper.' },
     ],
   },
   {
@@ -152,8 +160,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A pedlar and a mule',
     story: 'The mule has sat down. The pedlar has decided this is a good place for a shop.',
     choices: [
-      { text: 'Buy a map', gift: FAR, paid: true, then: 'It is a very good map. It even has the mule on it.' },
-      { text: 'Share your water', gift: TOKENS, then: 'The mule gets up. The pedlar pays you in whetstones.' },
+      { text: 'Lift the mule', goal: hardOn('legs'), gift: tokens(3), then: 'The mule gets up, mostly from surprise. The pedlar pays you in whetstones.' },
+      { text: 'Mind the shop', goal: any(3), gift: GOLD, then: 'You sell two buckles and a map. The map has the mule on it.' },
     ],
   },
   {
@@ -162,8 +170,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'The ferryman is asleep',
     story: 'There is a river, a boat, and a hat with a ferryman under it.',
     choices: [
-      { text: 'Row yourself over', gift: FIT, then: 'It is wider than it looked. You leave the boat tied up neatly on the wrong side.' },
-      { text: 'Wake him and pay to go downriver', gift: FAR, paid: true, then: 'He rows as he sleeps: steadily, for hours.' },
+      { text: 'Row yourself over', goal: hardOn('push'), gift: tokens(3), then: 'It is wider than it looked. You leave the boat tied up neatly on the wrong side.' },
+      { text: 'Take his shift', goal: any(3), gift: GOLD, then: 'He wakes at last, and is surprised to find he has been working. He gives you half.' },
     ],
   },
   {
@@ -172,8 +180,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'An old soldier',
     story: 'He sits on a milestone, watching the road as if it might try something.',
     choices: [
-      { text: 'Ask how he kept his sword', gift: TOKENS, then: 'Oil, patience, and never lending it. He shows you all three.' },
-      { text: 'Ask what kept him alive', gift: WARD, then: 'He unpins a dented badge and pins it on you. It is dented on one side only.' },
+      { text: 'Ask how he kept his sword', goal: hard(2), gift: tokens(4), then: 'Oil, patience, and never lending it. He shows you all three.' },
+      { text: 'Ask what kept him alive', goal: on('walk', 2), gift: WARD, then: 'He unpins a dented badge and pins it on you. It is dented on one side only.' },
     ],
   },
   {
@@ -183,18 +191,18 @@ export const MEETINGS: readonly Meeting[] = [
     story: 'He has cleaned his own sword since you met. He would like to see whether he remembers how it works.',
     follows: { meeting: 'soldier', choice: 0 },
     choices: [
-      { text: 'Trade blows until dusk', gift: FIT, then: 'He remembers.' },
-      { text: 'Ask to borrow his shield strap', gift: WARD, then: 'He says to bring it back. He says it twice.' },
+      { text: 'Trade blows until dusk', goal: hard(3), gift: tokens(6), then: 'He remembers.' },
+      { text: 'Earn the loan of his shield strap', goal: on('push', 2), gift: WARD, then: 'He says to bring it back. He says it twice.' },
     ],
   },
   {
     id: 'minstrel',
     glyph: '🎵',
     title: 'A minstrel, stuck',
-    story: 'She has a song about you. It is nearly finished. Nothing rhymes with what you did.',
+    story: 'She has a song about you. It is nearly finished. It needs you to do something that rhymes.',
     choices: [
-      { text: 'Help with the verse', gift: TOKENS, then: 'You settle on something close enough. She pays her debts in good steel pins.' },
-      { text: 'Walk along to the tune', gift: WALK, then: 'It is a marching song by the end, and the miles go by in fours.' },
+      { text: 'Do something worth a verse', goal: hard(2), gift: tokens(4), then: 'It doesn’t rhyme, but it is close enough. She pays her debts in good steel pins.' },
+      { text: 'Walk along to the tune', goal: on('walk', 2), gift: GOLD, then: 'It is a marching song by the end. The next village throws coins.' },
     ],
   },
   {
@@ -203,8 +211,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'Three planks missing',
     story: 'The bridge is mostly there.',
     choices: [
-      { text: 'Mend it', gift: TOKENS, then: 'You find old nails, straighten them, and keep the ones left over.' },
-      { text: 'Take a run at it', gift: WALK, then: 'You clear it with room to spare, and see no reason to stop running.' },
+      { text: 'Mend it', goal: on('push', 2), gift: tokens(4), then: 'You find old nails, straighten them, and keep the ones left over.' },
+      { text: 'Carry people across', goal: on('legs', 2), gift: GOLD, then: 'Most of them tip. One of them is a goat.' },
     ],
   },
   {
@@ -213,8 +221,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'Two children and a finish line',
     story: 'They have drawn a line across the road and are looking for somebody slow.',
     choices: [
-      { text: 'Race them to the next village', gift: WALK, then: 'You lose. You are also a day further on.' },
-      { text: 'Best of ten, here', gift: FIT, then: 'Four to six. They ask for ten more.' },
+      { text: 'Race them to the next village', goal: hardOn('walk'), gift: tokens(3), then: 'You lose. They are very gracious about it.' },
+      { text: 'Best of ten, here', goal: on('legs', 2), gift: GOLD, then: 'Four to six. Their grandmother had money on you not giving up.' },
     ],
   },
   {
@@ -223,8 +231,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A hermit',
     story: 'He has not spoken for a year, and does not start now. He moves over to make room.',
     choices: [
-      { text: 'Sit with him', gift: FIT, then: 'Your breath slows to match his. You stand up lighter than you sat down.' },
-      { text: 'Bow, and ask a blessing', gift: WARD, then: 'He thinks about it for some time, then taps you once on the forehead.' },
+      { text: 'Sit with him', goal: on('mobility', 2), gift: tokens(4), then: 'Your breath slows to match his. You stand up lighter than you sat down.' },
+      { text: 'Bow, and earn a blessing', goal: any(3), gift: WARD, then: 'He thinks about it for some time, then taps you once on the forehead.' },
     ],
   },
   {
@@ -234,18 +242,18 @@ export const MEETINGS: readonly Meeting[] = [
     story: 'He broke his silence the day after you left, and has a year of it to catch up on.',
     follows: { meeting: 'hermit', choice: 0 },
     choices: [
-      { text: 'Hear about every path he knows', gift: WALK, then: 'The eleventh path turns out to be an excellent one.' },
-      { text: 'Hear about his years as a smith', gift: TOKENS, then: 'He was a good one. You take notes.' },
+      { text: 'Try every path he knows', goal: on('walk', 2), gift: GOLD, then: 'There is a purse on the eleventh. He says it has been there all year.' },
+      { text: 'Work the way he did as a smith', goal: hard(2), gift: tokens(4), then: 'He was a good one. You take notes.' },
     ],
   },
   {
     id: 'apprentice',
     glyph: '🔨',
     title: 'A smith’s apprentice',
-    story: 'She is carrying more iron than she weighs, and it is all needed by dark.',
+    story: 'She is carrying more iron than she weighs, and there is more of it at home.',
     choices: [
-      { text: 'Take half the load', gift: FIT, then: 'You take the larger half. She pretends not to notice.' },
-      { text: 'Hold the tongs for the smith', gift: TOKENS, then: 'An evening’s work, and an evening’s pay.' },
+      { text: 'Take half the load', goal: hard(3), gift: tokens(6), then: 'You take the larger half. She pretends not to notice.' },
+      { text: 'Walk ahead and clear the road', goal: on('walk', 2), gift: GOLD, then: 'It is all in by dark. The smith pays on the spot.' },
     ],
   },
   {
@@ -254,29 +262,29 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A goose in the road',
     story: 'It is one goose. The queue behind you is eleven people long.',
     choices: [
-      { text: 'Hold your ground', gift: FIT, then: 'It takes most of an hour, and all of your nerve. The queue applauds.' },
-      { text: 'Buy it a loaf', gift: FAR, paid: true, then: 'It steps aside like a doorman. The queue carries you along for miles.' },
+      { text: 'Hold your ground', goal: hardOn('core'), gift: tokens(3), then: 'It takes most of an hour, and all of your nerve. The queue applauds.' },
+      { text: 'Go and fetch it a loaf', goal: on('walk', 2), gift: GOLD, then: 'It steps aside like a doorman. The queue passes a hat round for you.' },
     ],
   },
   {
     id: 'goose-again',
     glyph: '🥖',
     title: 'The same goose',
-    story: 'It has walked a very long way, and it knows exactly who buys bread.',
+    story: 'It has walked a very long way, and it knows exactly who fetches bread.',
     follows: { meeting: 'goose', choice: 1 },
     choices: [
-      { text: 'Let it come along', gift: WARD, then: 'Nobody gets past that goose. You have seen people try.' },
-      { text: 'Walk faster', gift: WALK, then: 'It is right behind you. You make very good time.' },
+      { text: 'Let it come along', goal: any(3), gift: WARD, then: 'Nobody gets past that goose. You have seen people try.' },
+      { text: 'Walk faster', goal: hardOn('walk'), gift: tokens(3), then: 'It is right behind you. You make very good time.' },
     ],
   },
   {
     id: 'storm',
     glyph: '⛈️',
     title: 'A storm, and a barn',
-    story: 'The sky goes the colour of slate. The barn is dry, and the road is still there.',
+    story: 'The sky goes the colour of slate. The barn is dry, if somebody can shut its doors.',
     choices: [
-      { text: 'Rest in the hay', gift: FIT, then: 'You sleep like the hay does. In the morning nothing aches.' },
-      { text: 'Walk through it', gift: WALK, then: 'You come out of the far side soaked, singing, and well ahead.' },
+      { text: 'Stretch out in the hay', goal: on('mobility', 2), gift: tokens(4), then: 'You sleep like the hay does. In the morning nothing aches.' },
+      { text: 'Hold the doors', goal: on('push', 2), gift: GOLD, then: 'The barn stands. So does the farmer’s good opinion of you, which comes with a purse.' },
     ],
   },
   {
@@ -285,8 +293,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A mapmaker, counting',
     story: 'She is measuring the realm in footsteps and has just lost count.',
     choices: [
-      { text: 'Count for her as you go', gift: WALK, then: 'Forty thousand, two hundred and six. You are a long way on when you write it down.' },
-      { text: 'Hold the other end of the chain', gift: TOKENS, then: 'She gives you a few spare links. They are very good links.' },
+      { text: 'Count for her as you go', goal: on('walk', 2), gift: tokens(4), then: 'Forty thousand, two hundred and six. She checks it. It is right.' },
+      { text: 'Hold the other end of the chain', goal: any(3), gift: GOLD, then: 'She gives you a few spare links. They turn out to be silver.' },
     ],
   },
   {
@@ -295,8 +303,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A signpost with no arms',
     story: 'All four arms are in the ditch, and each one is certain of itself.',
     choices: [
-      { text: 'Put them back up', gift: TOKENS, then: 'You are nearly sure about three of them. The brackets were worth saving.' },
-      { text: 'Follow your nose', gift: WALK, then: 'Your nose is right, for once, and the road falls away behind you.' },
+      { text: 'Put them back up', goal: hardOn('push'), gift: tokens(3), then: 'You are nearly sure about three of them. The brackets were worth saving.' },
+      { text: 'Walk each road and see', goal: on('walk', 2), gift: GOLD, then: 'Three go where they say. The fourth goes to an inn that was giving up hope.' },
     ],
   },
   {
@@ -305,8 +313,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A weaver at her door',
     story: 'She looks at your cloak the way a healer looks at a cough.',
     choices: [
-      { text: 'Take a red thread for luck', gift: WARD, then: 'She ties it round your wrist with a knot you could not undo if you wanted to.' },
-      { text: 'Help her haul the wool in', gift: FIT, then: 'Wool is light. This much wool is not. She sends you off in a better cloak.' },
+      { text: 'Help her haul the wool in', goal: on('legs', 2), gift: tokens(4), then: 'Wool is light. This much wool is not. She sends you off in a better cloak.' },
+      { text: 'Earn a red thread for luck', goal: any(3), gift: WARD, then: 'She ties it round your wrist with a knot you could not undo if you wanted to.' },
     ],
   },
   {
@@ -315,8 +323,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'Stand very still',
     story: 'That is all the beekeeper says. There is a humming noise, and it is on your hat.',
     choices: [
-      { text: 'Stand very still', gift: TOKENS, then: 'After a while the hum moves on. The beekeeper pays for your trouble in wax and wire.' },
-      { text: 'Do not stand still', gift: WALK, then: 'You have never covered ground like it.' },
+      { text: 'Stand very still', goal: on('core', 2), gift: tokens(4), then: 'After a while the hum moves on. The beekeeper pays for your trouble in wax and wire.' },
+      { text: 'Do not stand still', goal: on('walk', 2), gift: GOLD, then: 'You have never covered ground like it. The beekeeper returns your hat, with something in it.' },
     ],
   },
   {
@@ -325,8 +333,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A gate with no wall',
     story: 'The gatekeeper wants a toll. The field on either side is open as far as you can see.',
     choices: [
-      { text: 'Pay it, to be kind', gift: FAR, paid: true, then: 'He opens the gate with both hands. Behind it, it turns out, is the good road.' },
-      { text: 'Offer to oil the hinges', gift: FIT, then: 'They are very old hinges. By the end your arms know it.' },
+      { text: 'Offer to free the hinges', goal: on('push', 2), gift: tokens(4), then: 'They are very old hinges. By the end your arms know it.' },
+      { text: 'Keep the gate for a while', goal: any(3), gift: GOLD, then: 'Eleven people pay. Not one of them tries the field.' },
     ],
   },
   {
@@ -335,8 +343,8 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'Too much stew',
     story: 'The camp cook made enough for thirty. The thirty have not come.',
     choices: [
-      { text: 'Sit down and eat', gift: FIT, then: 'You do the work of four or five of them.' },
-      { text: 'Take a pot for the road', gift: WALK, then: 'You do not stop to cook for a day, and it shows.' },
+      { text: 'Work up an appetite', goal: hard(3), gift: tokens(6), then: 'You do the eating of four or five of them.' },
+      { text: 'Go and find the thirty', goal: on('walk', 2), gift: GOLD, then: 'They were at the wrong camp. They are extremely grateful.' },
     ],
   },
 ];

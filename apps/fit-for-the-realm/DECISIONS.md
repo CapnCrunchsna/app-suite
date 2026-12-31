@@ -783,3 +783,60 @@ game: all three games at Hearthfield's landmarks, five meetings answered while c
 Old Boar beaten with all four preparations showing in the duel, the saved hours walked into Brackenwood; no
 console errors. Not seen in the browser: an older save opening (its migration has a test) and a paid choice
 the hero can't afford.
+
+### After the round 12 playtest (2026-12-31): quests, and power that moves
+
+The playtest (feedback ask `2026-12-28-fit-for-the-realm-the-road`) gave the road 3/5 as a reason to look and
+daily pull 3/5, down from 4: "It actually feels too busy now … a lot of them also look like they'd fall into easy
+skip habits", "being able to advance an extra day at every event would make things way too fast". It picked
+**quests** next, and reported "I logged a lot of days and gained no power. That doesn't feel right."
+
+**Training (spec §7.1).** The report was right. In a model of a steady player, 74 to 85% of logged days left power
+unchanged, with runs of 55 to 106 such days: conditioning fills in a week, and after that only a Hard task could
+drop gear or lead to a promotion, and tokens do nothing until spent. Now every task adds 1 or 2 to its track's
+share of base power.
+
+- **Capped at 8 of the 10 a level is worth,** so a level up is always a step up and Hard is still what raises
+  the ceiling. With it, the share of days that move nothing falls to about 15% for a mix of tiers.
+- **Derived from the sessions,** not stored, so it needs no migration and an old save has its training at once.
+- **Bosses weren't retuned.** Boss days in the model barely move; the demands (§7.7) set that pace.
+- **The reward screen always says "Hero power X → Y" and why,** also when nothing moved. The Hero tab says what
+  conditioning is, which the user had to ask.
+- **"About N promotions away" shows only when power is short.** It also showed with power enough and a stat
+  missing, where it was wrong.
+
+**Quests replace giveaways (spec §3.7, §7.8).** The user's "Quests", "too busy" and "no apparent downside" have one
+answer: the people on the road stop handing things out and ask for exercise instead.
+
+- **From meetings, not a board at the Tavern:** the stories and their follow-ups are kept, and Today gains no
+  new place to look.
+- **About two a week, two at a time.** 60 hours between meetings falls on the third day whatever the hour.
+- **No quest names more than three tasks,** and no deadline: §14.6 forbids anything that says "too late".
+- **No walking as pay,** so nothing skips days. `banked_hours` stays in the schema, unused; what was owed became
+  tokens.
+- **The Tavern** now adds tokens to each quest, since its hours went with the walking.
+
+**Landmarks are earned.** Having it done gave the same as a fair try, so skipping was the sensible choice. Now a
+poor showing or walking past gives nothing, and fine is harder (22 points, nine in a row, recipes of four herbs or
+more). What they prepare is unchanged.
+
+**The week chest has no pick.** "I'd always take the tokens."
+
+**Yesterday's log opens no stop** (§5.5): it is for a forgotten tap, and two meetings in a day was the complaint. The
+exercise itself counts in full, quests too.
+
+**Today puts the task first.** Everything that can wait is under it, and the road strip moved to the Hero tab.
+
+**Migration 6 deletes nothing.** The first version removed old meetings with a DELETE. The tests passed, but on the
+web build jeep-sqlite joins the lines of any script containing one, so its first `--` comment swallowed the rest,
+and the version was still recorded: the save would not open. Found in the browser before it shipped. A test now
+keeps deletes out of migrations.
+
+**Not built, and asked next:** bosses that fight differently ("the current duels are all basically the same"), duel
+moves and whether they fade, making the village yours, and a second journey.
+
+Verified: the libs' and the app's lint, typecheck and tests (T4, T10, T16, T17, migration 6 on an old save, quests,
+yesterday), the whole repo's check, and the production web build at phone size. There, a round 12 save opened and
+migrated, and a fresh one got to the first screen; on the older save, a landmark walked past, a brew spoiled for
+nothing, a quest taken, trained for and paid, yesterday logged with no stop, a chest opened, and a level up; no
+console errors. Not seen in the browser: a ward quest, a follow-up meeting, and letting a quest go (each has a test).

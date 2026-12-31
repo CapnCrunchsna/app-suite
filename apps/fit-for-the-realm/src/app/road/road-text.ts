@@ -1,8 +1,8 @@
-/** What the road's stops say (spec §7.8): who or what is there, what a choice gives, and what the hero has prepared. */
+/** What the road says (spec §7.8): who or what is there, what a quest asks and pays, and what the hero has prepared. */
 
-import { LANDMARKS, MEETING_PRICE, ZONES, type Gift, type MiniGame, type PreparationKind } from '@metrum/fit-for-the-realm-content';
-import type { RoadStop } from '@metrum/fit-for-the-realm-data';
-import { DRAUGHT_MS, landmarkAt, landmarkRef, meetingOf, type Preparation } from '@metrum/fit-for-the-realm-domain';
+import { LANDMARKS, TRACKS, ZONES, type Choice, type Gift, type Goal, type MiniGame, type PreparationKind } from '@metrum/fit-for-the-realm-content';
+import type { Quest, RoadStop } from '@metrum/fit-for-the-realm-data';
+import { DRAUGHT_MS, landmarkAt, landmarkRef, meetingOf, questReward, type Preparation, type QuestReward } from '@metrum/fit-for-the-realm-domain';
 
 export const GAME_NAMES: Readonly<Record<MiniGame, string>> = { archery: 'Archery', brewing: 'Brewing', sparring: 'Sparring' };
 
@@ -37,21 +37,36 @@ export function prepText({ kind, amount }: Preparation, boss: string): string {
   }
 }
 
-/** "24 hours" as people say it: "a day", "a day and 3 hours". */
-export function hoursText(hours: number): string {
-  const days = Math.floor(hours / 24);
-  const rest = hours % 24;
-  const d = days === 1 ? 'a day' : days === 2 ? 'two days' : `${days} days`;
-  const h = rest === 1 ? 'an hour' : `${rest} hours`;
-  return !days ? h : rest ? `${d} and ${h}` : d;
+/** What a quest asks for: "2 Push tasks", "1 Hard Legs task", "3 tasks, any track". */
+export function goalText({ count, track, hard }: Goal): string {
+  const what = [hard ? 'Hard' : '', track ? TRACKS[track].name : '', count === 1 ? 'task' : 'tasks'].filter(Boolean).join(' ');
+  return `${count} ${what}${track ? '' : ', any track'}`;
 }
 
-/** What a choice gives, on its button. A camped hero can't walk on until the boss falls. */
-export function giftText(gift: Gift, camped = false): string {
-  if (gift.hours) return `Walk ${hoursText(gift.hours)} further, ${camped ? 'once this boss falls' : 'now'}`;
-  if (gift.conditioning) return 'Conditioning, as from half a Hard task';
-  if (gift.tokens) return `${gift.tokens} effort tokens`;
-  return 'A ward: one blow turned aside in the next duel';
+/** What a finished quest pays, as a list: "4 effort tokens", "160 gold and 1 effort token". */
+export function rewardText({ tokens, gold, ward }: QuestReward): string {
+  return [
+    ward ? 'a ward, which turns one blow aside in the next duel' : '',
+    gold ? `${gold} gold` : '',
+    tokens ? `${tokens} effort ${tokens === 1 ? 'token' : 'tokens'}` : '',
+  ]
+    .filter(Boolean)
+    .join(' and ');
+}
+
+/** What a quest will pay, for one offered in `zone`, with the tavern's tokens. */
+export const giftText = (gift: Gift, zone: number, tavernTokens = 0): string => rewardText(questReward(gift, zone, tavernTokens));
+
+export interface QuestText {
+  readonly glyph: string;
+  readonly choice: Choice;
+  readonly goal: string;
+}
+
+export function questText(q: Pick<Quest, 'ref' | 'choice'>): QuestText {
+  const m = meetingOf(q.ref);
+  const choice = m.choices[q.choice];
+  return { glyph: m.glyph, choice, goal: goalText(choice.goal) };
 }
 
 export interface StopText {
@@ -69,10 +84,8 @@ export function stopText(stop: RoadStop): StopText {
     return { kicker: `A landmark in ${ZONES[l.zone - 1].name}`, glyph: { archery: '🎯', brewing: '🍵', sparring: '⚔️' }[l.game], title: l.name, story: l.story, action: `Go in: ${GAME_NAMES[l.game].toLowerCase()}` };
   }
   const m = meetingOf(stop.ref);
-  return { kicker: 'Met on the road', glyph: m.glyph, title: m.title, story: m.story, action: 'Stop and see' };
+  return { kicker: 'Somebody has a quest for you', glyph: m.glyph, title: m.title, story: m.story, action: 'See the quest' };
 }
-
-export const priceOf = (stop: RoadStop): number => MEETING_PRICE * stop.zone;
 
 export interface Place {
   readonly name: string;

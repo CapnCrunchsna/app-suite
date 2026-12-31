@@ -128,6 +128,31 @@ describe('migrate', () => {
     expect(await db.all('SELECT * FROM road_stops')).toEqual([]);
   });
 
+  it('deletes in no migration: the web build would run only half of it, and record it as done', () => {
+    expect(MIGRATIONS.filter((m) => /delete from/i.test(m.sql)).map((m) => m.version)).toEqual([]);
+  });
+
+  it('migration 6 closes the meetings answered before quests, keeps the newest waiting, and pays for walking still owed', async () => {
+    const db = nodeSqliteDb();
+    const clock = testClock();
+    await migrate(db, clock, MIGRATIONS.slice(0, 5));
+    await db.run("INSERT INTO hero (id, sim_at, tokens, banked_hours) VALUES (1, 'x', 5, 27)");
+    const stop = (id: string, kind: string, choice: number | null, answered: string | null) =>
+      db.run('INSERT INTO road_stops (id, opened_at, zone, kind, ref, choice, answered_at) VALUES (?, ?, 1, ?, ?, ?, ?)', [id, id, kind, kind === 'landmark' ? '1-0' : 'goose', choice, answered]);
+    await stop('1', 'meeting', 1, 'y');
+    await stop('2', 'meeting', null, null);
+    await stop('3', 'landmark', null, null);
+    await stop('4', 'meeting', null, null);
+    await migrate(db, clock);
+    expect(await db.all('SELECT id, progress, answered_at, done_at FROM road_stops ORDER BY id')).toEqual([
+      { id: '1', progress: 0, answered_at: 'y', done_at: 'y' },
+      { id: '2', progress: 0, answered_at: '2', done_at: null },
+      { id: '3', progress: 0, answered_at: null, done_at: null },
+      { id: '4', progress: 0, answered_at: null, done_at: null },
+    ]);
+    expect(await db.all('SELECT tokens, banked_hours FROM hero')).toEqual([{ tokens: 8, banked_hours: 0 }]);
+  });
+
   it('allows one session per local day', async () => {
     const db = nodeSqliteDb();
     await migrate(db, testClock());

@@ -6,8 +6,9 @@
  * Logging ends on the reward screen (`RewardModal`), which marks the journal seen.
  *
  * At the top, the hero on the road and the next boss to strive for; tapping it opens the Hero
- * tab, and a button under it opens the duel once that boss waits (§7.6). Under that, the road to it
- * with its landmarks and what the hero has prepared (§7.8). Then, as cards (§11): the oldest stop waiting on the road (§7.8), the goal offer (§9.2), each week chest waiting with its choice of three (§9.1), the lit forge (§8.5) and each
+ * tab, and a button under it opens the duel once that boss waits (§7.6). Under that, a line for each
+ * quest carried (§7.8), then the task. What can wait comes after it, as cards (§11): the oldest stop on
+ * the road (§7.8), the goal offer (§9.2), each week chest (§9.1), the lit forge (§8.5) and each
  * newly unlocked track waiting for placement (§9.3). Playtest mode adds a bar that skips days,
  * opens a practice duel with any boss, the mini-games and another stop on the road, and adds gold for the village.
  */
@@ -29,8 +30,8 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type TrackId } from '@metrum/fit-for-the-realm-content';
-import { DayAlreadyLoggedError, type Chest, type Demand, type GoalOffer, type Hero, type Item, type JournalEntry, type LogResult, type OpenedChest, type RoadState, type RoadStop, type Session } from '@metrum/fit-for-the-realm-data';
-import { addDays, basePower, canFace, canForge, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, type ChestPick, type Feel, type Offer, type Tier } from '@metrum/fit-for-the-realm-domain';
+import { DayAlreadyLoggedError, type Chest, type Demand, type GoalOffer, type ChestContents, type Hero, type Item, type JournalEntry, type LogResult, type Quest, type RoadState, type RoadStop, type Session } from '@metrum/fit-for-the-realm-data';
+import { addDays, basePower, canFace, canForge, floorOf, heroPower, offersFor, rungLabel, rungLabelAt, type Feel, type Offer, type Tier } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { Duels } from '../fight/duels';
 import { ForgeModal } from '../forge/forge-modal';
@@ -43,8 +44,7 @@ import { isPlaytest, lastRoadSeen, rememberRoadSeen, skipDays, today } from '../
 import { localInstant, Reminders } from '../platform/reminders';
 import { PlacementModal } from '../settings/placement-modal';
 import { PracticeModal } from '../minigames/practice-modal';
-import { RoadStrip } from '../road/road-strip';
-import { hoursText, stopText } from '../road/road-text';
+import { giftText, questText, stopText } from '../road/road-text';
 import { StopModal } from '../road/stop-modal';
 import { GOLD_USE, TOKEN_USE } from '../shared/gear-text';
 import { RewardModal } from './reward-modal';
@@ -67,6 +67,8 @@ interface View {
   readonly forge: readonly Item[] | null;
   readonly goalOffer: GoalOffer | null;
   readonly road: RoadState;
+  /** The tavern's tokens for each quest (§3.5). */
+  readonly tavernTokens: number;
   readonly realm: { readonly hero: Hero; readonly look: Look; readonly goal: NextGoal | null; readonly floor: number; readonly fighter: Fighter } | null;
 }
 
@@ -79,7 +81,7 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
 
 @Component({
   selector: 'ffr-today-page',
-  imports: [BattleCanvas, NextGoalBar, RoadStrip, IonHeader, IonToolbar, IonTitle, IonContent, IonSpinner, IonButton, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent],
+  imports: [BattleCanvas, NextGoalBar, IonHeader, IonToolbar, IonTitle, IonContent, IonSpinner, IonButton, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ion-header>
@@ -120,116 +122,27 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
                 Train {{ trackName(d.trackId) }} today for {{ d.stat }}
               </ion-button>
             }
-            <ffr-road-strip [zone]="r.hero.bossesCleared + 1" [road]="v.road" [progress]="r.hero.zone > r.hero.bossesCleared ? r.fighter.progress : 0" />
           }
         }
-        @if (v.road.waiting[0]; as stop) {
-          @let t = stopText(stop);
-          <ion-card class="stop">
-            <ion-card-header>
-              <ion-card-subtitle>{{ t.kicker }}{{ v.road.waiting.length > 1 ? ' · ' + (v.road.waiting.length - 1) + ' more after this' : '' }}</ion-card-subtitle>
-              <ion-card-title><span aria-hidden="true">{{ t.glyph }}</span> {{ t.title }}</ion-card-title>
-            </ion-card-header>
-            <ion-card-content>
-              <p>{{ t.story }}</p>
-              <ion-button size="small" [disabled]="busy()" (click)="visit(stop)">{{ t.action }}</ion-button>
-            </ion-card-content>
-          </ion-card>
+        @if (v.road.quests.length) {
+          <ul class="quests" aria-label="Quests">
+            @for (q of v.road.quests; track q.id) {
+              @let t = questText(q);
+              <li>
+                <button type="button" (click)="openQuest(v, q)">
+                  <span class="glyph" aria-hidden="true">{{ t.glyph }}</span>
+                  <span class="what"><strong>{{ t.choice.text }}</strong><small>{{ t.goal }}</small></span>
+                  <span class="count">{{ q.progress }} of {{ t.choice.goal.count }}</span>
+                </button>
+              </li>
+            }
+          </ul>
         }
         @for (entry of v.comebacks; track entry.id) {
           <ion-card color="light">
             <ion-card-content>
               <p>{{ entry.payload['message'] }}</p>
               <ion-button size="small" fill="clear" (click)="dismiss(entry.id)">OK</ion-button>
-            </ion-card-content>
-          </ion-card>
-        }
-
-        @if (v.goalOffer; as g) {
-          <ion-card color="light">
-            <ion-card-content>
-              <p>You've beaten your goal four weeks running. Raise it to {{ g.raiseTo }}?</p>
-              <div class="card-actions">
-                <ion-button size="small" (click)="answerGoal(true)">Raise to {{ g.raiseTo }}</ion-button>
-                <ion-button size="small" fill="clear" (click)="answerGoal(false)">Keep {{ g.goal }}</ion-button>
-              </div>
-            </ion-card-content>
-          </ion-card>
-        }
-        @if (opened(); as o) {
-          <ion-card class="chest opened">
-            <ion-card-header>
-              <ion-card-subtitle>Chest opened</ion-card-subtitle>
-              <ion-card-title>+{{ o.tokens }} effort tokens · +{{ o.gold }} gold</ion-card-title>
-            </ion-card-header>
-            <ion-card-content>
-              @if (o.pick === 'rations') {
-                <p>
-                  <strong>Rations:</strong>
-                  {{ o.banked >= o.hours ? 'your hero is camped, so the two days of walking are saved for when this boss falls.' : 'your hero has walked ' + hoursText(o.hours - o.banked) + ' further along the road.' }}
-                </p>
-              } @else if (o.pick === 'charm') {
-                <p><strong>Charm:</strong> it will turn one blow aside in the next duel.</p>
-              }
-              <p><strong>Effort tokens:</strong> {{ tokenUse }}</p>
-              <p><strong>Gold:</strong> {{ goldUse }}</p>
-              <ion-button size="small" fill="clear" (click)="opened.set(null)">OK</ion-button>
-            </ion-card-content>
-          </ion-card>
-        }
-        @for (w of v.chests; track w.weekStart) {
-          <ion-card class="chest">
-            <ion-card-header>
-              <ion-card-subtitle>Week chest</ion-card-subtitle>
-              <ion-card-title>Week of {{ weekName(w.weekStart) }}</ion-card-title>
-            </ion-card-header>
-            <ion-card-content>
-              <p>{{ w.activeDays }} active days, goal {{ w.goal }}. It holds {{ w.holds.tokens }} effort tokens and {{ w.holds.gold }} gold, and <strong>one of these, your pick</strong>:</p>
-              <div class="picks">
-                <button type="button" [disabled]="busy()" (click)="openChest(w.weekStart, 'tokens')">
-                  <span class="glyph" aria-hidden="true">✦</span>
-                  <strong>+{{ w.extraTokens }} tokens</strong>
-                  <small>Stronger: temper gear</small>
-                </button>
-                <button type="button" [disabled]="busy() || !w.picks.includes('rations')" (click)="openChest(w.weekStart, 'rations')">
-                  <span class="glyph" aria-hidden="true">🍞</span>
-                  <strong>Rations</strong>
-                  <small>{{ !w.picks.includes('rations') ? 'The road is done' : camped() ? 'Further: two days’ walk once this boss falls' : 'Further: two days’ walk at once' }}</small>
-                </button>
-                <button type="button" [disabled]="busy() || !w.picks.includes('charm')" (click)="openChest(w.weekStart, 'charm')">
-                  <span class="glyph" aria-hidden="true">🍀</span>
-                  <strong>A charm</strong>
-                  <small>{{ w.picks.includes('charm') ? 'Readier: turns a blow aside next duel' : w.picks.includes('rations') ? 'You carry a ward already' : 'The road is done' }}</small>
-                </button>
-              </div>
-            </ion-card-content>
-          </ion-card>
-        }
-        @if (v.forge; as items) {
-          <ion-card class="forge">
-            <ion-card-header>
-              <ion-card-subtitle>You reached your weekly goal</ion-card-subtitle>
-              <ion-card-title>The forge is lit</ion-card-title>
-            </ion-card-header>
-            <ion-card-content>
-              @if (items.length) {
-                <p>Work one piece of your gear, once. A Masterwork makes it stronger for free.</p>
-                <ion-button size="small" [disabled]="busy()" (click)="openForge(items)">Go to the forge</ion-button>
-              } @else {
-                <p>There is nothing to work yet: a Hard task drops your first piece of gear.</p>
-              }
-            </ion-card-content>
-          </ion-card>
-        }
-        @for (id of v.unplaced; track id) {
-          <ion-card class="unlock">
-            <ion-card-header>
-              <ion-card-subtitle>New track</ion-card-subtitle>
-              <ion-card-title>{{ trackName(id) }}</ion-card-title>
-            </ion-card-header>
-            <ion-card-content>
-              <p>{{ unlockNote(id) }}</p>
-              <ion-button size="small" (click)="place(id)">Place {{ trackName(id) }}</ion-button>
             </ion-card-content>
           </ion-card>
         }
@@ -243,6 +156,9 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
               <h1>{{ trackName(id) }}</h1>
               @if (demandedBy(v, id); as boss) {
                 <p class="demand">{{ boss }} demands this. Hard counts most.</p>
+              }
+              @for (line of questLines(v, id); track line) {
+                <p class="demand">{{ line }}</p>
               }
               <p class="unit">{{ unitNote(id) }}</p>
               @for (offer of offers(); track offer.tier) {
@@ -310,6 +226,84 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
         @if (v.yesterdayOpen && pickingDate() !== yesterday(v)) {
           <ion-button fill="outline" expand="block" class="yesterday" (click)="logYesterday()">Log yesterday</ion-button>
         }
+
+        @if (v.road.waiting[0]; as stop) {
+          @let t = stopText(stop);
+          <ion-card class="stop">
+            <ion-card-header>
+              <ion-card-subtitle>{{ t.kicker }}{{ v.road.waiting.length > 1 ? ' · ' + (v.road.waiting.length - 1) + ' more after this' : '' }}</ion-card-subtitle>
+              <ion-card-title><span aria-hidden="true">{{ t.glyph }}</span> {{ t.title }}</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <p>{{ t.story }}</p>
+              <ion-button size="small" [disabled]="busy()" (click)="visit(stop)">{{ t.action }}</ion-button>
+            </ion-card-content>
+          </ion-card>
+        }
+        @if (v.goalOffer; as g) {
+          <ion-card color="light">
+            <ion-card-content>
+              <p>You've beaten your goal four weeks running. Raise it to {{ g.raiseTo }}?</p>
+              <div class="card-actions">
+                <ion-button size="small" (click)="answerGoal(true)">Raise to {{ g.raiseTo }}</ion-button>
+                <ion-button size="small" fill="clear" (click)="answerGoal(false)">Keep {{ g.goal }}</ion-button>
+              </div>
+            </ion-card-content>
+          </ion-card>
+        }
+        @if (opened(); as o) {
+          <ion-card class="chest opened">
+            <ion-card-header>
+              <ion-card-subtitle>Chest opened</ion-card-subtitle>
+              <ion-card-title>+{{ o.tokens }} effort tokens · +{{ o.gold }} gold</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <p><strong>Effort tokens:</strong> {{ tokenUse }}</p>
+              <p><strong>Gold:</strong> {{ goldUse }}</p>
+              <ion-button size="small" fill="clear" (click)="opened.set(null)">OK</ion-button>
+            </ion-card-content>
+          </ion-card>
+        }
+        @for (w of v.chests; track w.weekStart) {
+          <ion-card class="chest">
+            <ion-card-header>
+              <ion-card-subtitle>Week chest</ion-card-subtitle>
+              <ion-card-title>Week of {{ weekName(w.weekStart) }}</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <p>{{ w.activeDays }} active days, goal {{ w.goal }}. It holds {{ w.holds.tokens }} effort tokens and {{ w.holds.gold }} gold.</p>
+              <ion-button size="small" [disabled]="busy()" (click)="openChest(w.weekStart)">Open it</ion-button>
+            </ion-card-content>
+          </ion-card>
+        }
+        @if (v.forge; as items) {
+          <ion-card class="forge">
+            <ion-card-header>
+              <ion-card-subtitle>You reached your weekly goal</ion-card-subtitle>
+              <ion-card-title>The forge is lit</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              @if (items.length) {
+                <p>Work one piece of your gear, once. A Masterwork makes it stronger for free.</p>
+                <ion-button size="small" [disabled]="busy()" (click)="openForge(items)">Go to the forge</ion-button>
+              } @else {
+                <p>There is nothing to work yet: a Hard task drops your first piece of gear.</p>
+              }
+            </ion-card-content>
+          </ion-card>
+        }
+        @for (id of v.unplaced; track id) {
+          <ion-card class="unlock">
+            <ion-card-header>
+              <ion-card-subtitle>New track</ion-card-subtitle>
+              <ion-card-title>{{ trackName(id) }}</ion-card-title>
+            </ion-card-header>
+            <ion-card-content>
+              <p>{{ unlockNote(id) }}</p>
+              <ion-button size="small" (click)="place(id)">Place {{ trackName(id) }}</ion-button>
+            </ion-card-content>
+          </ion-card>
+        }
       } @else {
         <div class="empty-state" aria-busy="true"><ion-spinner /></div>
       }
@@ -347,12 +341,14 @@ const FEELS: readonly { feel: Feel; text: string }[] = [
     .chest.opened ion-card-title { font-size: 1.1rem; }
     .forge { border-left: 4px solid #e0601e; }
     .stop { border-left: 4px solid #f2b134; }
-    .picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
-    .picks button { font: inherit; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border-radius: 12px; border: 2px solid var(--ion-color-primary); background: transparent; color: var(--ion-text-color); text-align: center; }
-    .picks button:disabled { opacity: 0.5; }
-    .picks .glyph { font-size: 1.6rem; line-height: 1.2; }
-    .picks strong { font-size: 0.88rem; line-height: 1.2; }
-    .picks small { color: var(--ion-color-medium); font-size: 0.75rem; }
+    .quests { list-style: none; margin: 0 0 20px; padding: 0; border: 1px solid #f2b134; border-radius: 12px; }
+    .quests li + li { border-top: 1px solid var(--ion-color-light); }
+    .quests button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.8em 1fr auto; gap: 8px; align-items: center; padding: 10px 12px; cursor: pointer; }
+    .quests button:focus-visible { outline: 2px solid var(--ion-color-primary); border-radius: 12px; }
+    .quests .glyph { font-size: 1.3rem; }
+    .quests .what { display: flex; flex-direction: column; min-width: 0; }
+    .quests small { color: var(--ion-color-medium); }
+    .quests .count { font-weight: 700; font-variant-numeric: tabular-nums; }
     .unlock { border-left: 4px solid var(--ion-color-success); }
   `,
 })
@@ -368,9 +364,8 @@ export class TodayPage implements ViewWillEnter {
   protected readonly feels = FEELS;
   protected readonly tokenUse = TOKEN_USE;
   protected readonly goldUse = GOLD_USE;
-  protected readonly camped = computed(() => (this.view()?.realm?.hero.bossBlockedK ?? null) !== null);
   protected readonly stopText = stopText;
-  protected readonly hoursText = hoursText;
+  protected readonly questText = questText;
   protected readonly view = signal<View | null>(null);
   protected readonly failure = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -378,7 +373,7 @@ export class TodayPage implements ViewWillEnter {
   protected readonly covered = signal(false);
   protected readonly selected = signal<Tier | null>(null);
   /** The chest just opened, shown until dismissed. */
-  protected readonly opened = signal<OpenedChest | null>(null);
+  protected readonly opened = signal<ChestContents | null>(null);
   /** A track swapped in for today only (§5.2); not stored. */
   private readonly swapped = signal<{ date: string; trackId: TrackId } | null>(null);
   /** Set while logging yesterday (§5.5). */
@@ -492,6 +487,35 @@ export class TodayPage implements ViewWillEnter {
     await this.load();
   }
 
+  /** A quest's own menu (§7.8): what it pays, today's task swapped to the track it asks for, or letting it go. */
+  protected async openQuest(v: View, q: Quest): Promise<void> {
+    const { choice, goal } = questText(q);
+    const track = choice.goal.track;
+    const canTrain = track !== undefined && this.pickingDate() !== null && track !== this.trackId() && v.available.includes(track);
+    const sheet = await this.sheets.create({
+      header: choice.text,
+      subHeader: `${goal}, ${q.progress} of ${choice.goal.count} done. Pays ${giftText(choice.gift, q.zone, v.tavernTokens)}.`,
+      buttons: [
+        ...(canTrain ? [{ text: `Train ${TRACKS[track].name} today`, handler: () => this.train(track) }] : []),
+        { text: 'Let this quest go', role: 'destructive', data: 'let-go' },
+        { text: 'Close', role: 'cancel' },
+      ],
+    });
+    await sheet.present();
+    if ((await sheet.onDidDismiss<string>()).data !== 'let-go') return;
+    await (await this.store.ready()).letQuestGo(q.id);
+    await this.load();
+  }
+
+  /** What today's task would do for the quests that ask for something in particular. */
+  protected questLines(v: View, id: TrackId): string[] {
+    return v.road.quests.flatMap((q) => {
+      const { text, goal } = questText(q).choice;
+      if ((goal.track && goal.track !== id) || (!goal.track && !goal.hard)) return [];
+      return [`${goal.hard ? 'The Hard one counts' : 'This counts'} toward your quest: ${text}.`];
+    });
+  }
+
   /** §7.8: a meeting or a landmark. */
   protected async visit(stop: RoadStop): Promise<void> {
     const v = this.view();
@@ -501,9 +525,8 @@ export class TodayPage implements ViewWillEnter {
       component: StopModal,
       componentProps: {
         stop,
-        gold: hero.gold,
-        warded: v.road.preparations.some((p) => p.kind === 'ward'),
-        camped: hero.bossBlockedK !== null,
+        road: v.road,
+        tavernTokens: v.tavernTokens,
         position: hero.zone === stop.zone ? hero.position : 0,
         look,
         boss: ZONES[hero.bossesCleared]?.boss,
@@ -571,12 +594,12 @@ export class TodayPage implements ViewWillEnter {
     await this.load();
   }
 
-  /** §9.1: what the chest holds, and the one of three the player picked. */
-  protected async openChest(weekStart: string, pick: ChestPick): Promise<void> {
+  /** §9.1. */
+  protected async openChest(weekStart: string): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
     try {
-      this.opened.set(await (await this.store.ready()).openChest(weekStart, pick));
+      this.opened.set(await (await this.store.ready()).openChest(weekStart));
       await this.load();
     } catch (error) {
       this.failure.set(error instanceof Error ? error.message : String(error));
@@ -665,7 +688,7 @@ export class TodayPage implements ViewWillEnter {
     try {
       const game = await this.store.ready();
       const wasLit = this.view()?.forge !== null;
-      const r = await game.logSession({ localDate: date, trackId, tier, feel });
+      const r = await game.logSession({ localDate: date, trackId, tier, feel, yesterday: date !== this.view()?.date });
       // A Sunday logged on Monday can close last week (§9), and today's reminder is now moot (§10).
       await game.closeWeeks(today());
       void this.reminders.reschedule();
@@ -727,7 +750,7 @@ export class TodayPage implements ViewWillEnter {
       const game = await this.store.ready();
       await this.store.settled();
       const date = today();
-      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items, demands, forge, road] = await Promise.all([
+      const [due, tracks, available, todaySession, yesterdaySession, comebacks, chests, goalOffer, hero, gear, items, demands, forge, road, boons] = await Promise.all([
         game.dueTrack(),
         game.tracks(),
         game.available(),
@@ -742,6 +765,7 @@ export class TodayPage implements ViewWillEnter {
         game.demands(),
         game.forge(date),
         game.road(),
+        game.boons(),
       ]);
       const outlooks = Object.fromEntries(await Promise.all(available.map(async (id) => [id, await game.promotionOutlook(id)] as const)));
       if (this.view() && this.view()?.date !== date) {
@@ -750,7 +774,7 @@ export class TodayPage implements ViewWillEnter {
         this.selected.set(null);
         this.loggingYesterday.set(false);
       }
-      const power = hero ? heroPower(basePower(tracks.filter((t) => t.placedAt !== null).map((t) => t.level)), gear, hero.conditioning) : 0;
+      const power = hero ? heroPower(basePower(tracks.filter((t) => t.placedAt !== null)), gear, hero.conditioning) : 0;
       this.view.set({
         date,
         due,
@@ -765,6 +789,7 @@ export class TodayPage implements ViewWillEnter {
         forge: forge === null ? null : items.filter((i) => i.equipped && canForge(i)),
         goalOffer,
         road,
+        tavernTokens: boons.questTokens,
         realm: hero && {
           hero,
           look: lookOf(items),

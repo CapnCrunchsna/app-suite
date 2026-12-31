@@ -232,6 +232,26 @@ DROP TABLE journal;
 ALTER TABLE journal_new RENAME TO journal;
 `,
   },
+  {
+    // Round 13: a meeting offers quests (§7.8), so its row carries the quest taken. Meetings answered
+    // before were over at once, and count as done. Of those still waiting only the newest stays, and the rest
+    // count as turned down: one for every session had piled up. (Turned down, not deleted: jeep-sqlite
+    // joins the lines of a script with a delete in it, so its first comment swallows what follows.) Stops give no walking any more, so `banked_hours` is unused; a
+    // day still owed becomes two effort tokens.
+    version: 6,
+    name: 'quests',
+    sql: `
+ALTER TABLE road_stops ADD COLUMN progress INTEGER NOT NULL DEFAULT 0;  -- tasks logged toward the quest taken
+ALTER TABLE road_stops ADD COLUMN done_at TEXT;                         -- when the quest was finished
+
+UPDATE road_stops SET done_at = answered_at WHERE kind = 'meeting' AND choice IS NOT NULL;
+
+UPDATE road_stops SET answered_at = opened_at WHERE kind = 'meeting' AND answered_at IS NULL
+  AND id NOT IN (SELECT id FROM road_stops WHERE kind = 'meeting' AND answered_at IS NULL ORDER BY opened_at DESC, rowid DESC LIMIT 1);
+
+UPDATE hero SET tokens = tokens + (banked_hours + 11) / 12, banked_hours = 0;
+`,
+  },
 ];
 
 /** Applies every migration newer than the database, each in its own transaction. Returns the resulting version. */

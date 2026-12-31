@@ -65,7 +65,7 @@ export const BUILDINGS: readonly Building[] = [
   {
     id: 'tavern',
     name: 'Tavern',
-    levels: levels([600, 2400, 9000], (n) => ({ boon: { stopHours: 3 * n }, does: `Word goes ahead of your hero: every stop on the road also gives ${3 * n} hours of walking.` })),
+    levels: levels([600, 2400, 9000], (n) => ({ boon: { questTokens: n }, does: `Every quest you finish pays ${count(n, 'more effort token')}.` })),
     story: 'A long table, a low fire, and a song about your hero. It grows a verse with every boss, and travellers carry it up the road ahead of you.',
   },
   {

@@ -193,8 +193,20 @@ The round 11 playtest picked the road next, with R1 and R2 (section 8) together.
 - **The week chest** offers tokens, rations or a charm. Gear every week was power creep.
 - **The Tavern** gives walking at each stop in place of gold.
 
-Still to come: D (quests), duel moves, a use for gold once the village is complete, R3 and R4, and the river, the
-map and the bells.
+### Built in round 13
+
+The round 12 playtest found a stop at every session "too busy", its walking too generous, and the landmark games
+too easy to skip. It picked quests next.
+
+- **D, quests:** given by the people met on the road instead of a board. Each offers two, the player takes one,
+  and their own tasks do it. Two at a time, about two new ones a week, and none expires (spec §3.7, §7.8).
+- **Every task moves power:** a track trains toward its next level, up to 8 of the 10 points a level is worth
+  (§7.1). Before, only a promotion, a better item or tempering did.
+- **Landmarks are earned:** no more having it done, and a poor showing prepares nothing.
+- **The week chest** simply holds the tokens everyone picked, and **Today** puts the task before the extras.
+
+Still to come: bosses that fight differently, duel moves, making the village yours, a second journey after the
+Dragon, R3 and R4, and the river, the map and the bells.
 
 ## 8. The road
 

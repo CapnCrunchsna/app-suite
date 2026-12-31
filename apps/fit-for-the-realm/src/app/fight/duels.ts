@@ -27,7 +27,7 @@ export class Duels {
     const game = await this.store.ready();
     const [hero, tracks, gear, items, boons, village, road] = await Promise.all([game.hero(), game.tracks(), game.gear(), game.items(), game.boons(), game.village(), game.road()]);
     if (!hero) return false;
-    const own = heroPower(basePower(tracks.filter((t) => t.placedAt !== null).map((t) => t.level)), gear, hero.conditioning);
+    const own = heroPower(basePower(tracks.filter((t) => t.placedAt !== null)), gear, hero.conditioning);
     const power = kind === 'real' ? own : Math.max(own, ZONES[zone - 1].bossPower);
     const prepared = kind === 'real' ? road.preparations : [];
     const equipped = new Set<Slot>(items.filter((i) => i.equipped).map((i) => i.slot));

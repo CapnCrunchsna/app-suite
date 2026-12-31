@@ -10,8 +10,10 @@
 import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
 
 export const ARROWS = 3;
-/** A fine showing, of 30. */
-export const FINE_SCORE = 18;
+/** A fine showing, of 30: more than three sevens, so at least one gold. */
+export const FINE_SCORE = 22;
+/** A fair one. Less prepares nothing. */
+export const FAIR_SCORE = 12;
 /** A full draw. */
 export const DRAW_MS = 900;
 /** Held this long, the arm starts to shake. */
@@ -60,4 +62,4 @@ export function loose(r: Range, aim: number, ms: number): Range {
 }
 
 export const rangeScore = (r: Range): number => r.hits.reduce((sum, h) => sum + h.points, 0);
-export const rangeGrade = (r: Range): StopGrade => (rangeScore(r) >= FINE_SCORE ? 2 : 1);
+export const rangeGrade = (r: Range): StopGrade => (rangeScore(r) >= FINE_SCORE ? 2 : rangeScore(r) >= FAIR_SCORE ? 1 : 0);

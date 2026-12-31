@@ -26,7 +26,7 @@ import { IonLabel } from '@ionic/angular/ion-label';
 import { IonSegment } from '@ionic/angular/ion-segment';
 import { IonSegmentButton } from '@ionic/angular/ion-segment-button';
 import { LEGEND_TITLE, RELICS, type Relic, ROTATION_ORDER, SLOT_NAMES, TRACKS, ZONES, type BuildingId, type Slot, type Zone } from '@metrum/fit-for-the-realm-content';
-import type { Built, GameRepo, Hero, Item, JournalEntry } from '@metrum/fit-for-the-realm-data';
+import type { Built, GameRepo, Hero, Item, JournalEntry, RoadState } from '@metrum/fit-for-the-realm-data';
 import {
   basePower,
   bossHint,
@@ -43,6 +43,7 @@ import {
 import { Store } from '../data/store';
 import { Duels } from '../fight/duels';
 import { appClock } from '../platform/playtest';
+import { RoadStrip } from '../road/road-strip';
 import { placesOf, type Place } from '../road/road-text';
 import { GOLD_USE, powerText, RARITY_NAMES, SLOT_GLYPHS, TOKEN_USE } from '../shared/gear-text';
 import { journalDay, journalText, journalWhen } from '../shared/journal-text';
@@ -91,11 +92,13 @@ interface View {
   readonly conditioningPct: number;
   readonly conditioningText: string;
   readonly hint: (BossHint & { readonly boss: string; readonly bossPower: number }) | null;
-  readonly stats: readonly { readonly id: string; readonly stat: string; readonly track: string; readonly level: number }[];
+  readonly stats: readonly { readonly id: string; readonly stat: string; readonly track: string; readonly level: number; readonly training: number }[];
   /** `G` (§7.1). */
   readonly gear: number;
   readonly slots: readonly SlotView[];
   readonly road: readonly RoadStop[];
+  /** The landmarks to the next boss, and what is prepared for it (§7.8). */
+  readonly along: RoadState;
   /** Set while the hero waits at the end of a cleared zone for power to hold the next. */
   readonly waitingFor: Zone | null;
   /** The road in floors: ten a zone, the boss on every tenth. */
@@ -118,6 +121,7 @@ interface View {
     BattleCanvas,
     HeroCanvas,
     NextGoalBar,
+    RoadStrip,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -206,6 +210,9 @@ interface View {
         } @else if (v.goal; as g) {
           <ffr-next-goal class="goal" [goal]="g" />
         }
+        @if (v.goal) {
+          <ffr-road-strip [zone]="v.hero.bossesCleared + 1" [road]="v.along" [progress]="v.hero.zone > v.hero.bossesCleared ? v.fighter.progress : 0" />
+        }
 
         <section class="road">
           <h2>The road so far</h2>
@@ -238,17 +245,26 @@ interface View {
           </ion-card-header>
           <ion-card-content>
             <p class="breakdown">
-              Base {{ v.power.base }} × gear {{ v.power.gear | number: '1.2-2' }} × conditioning {{ v.power.conditioning | number: '1.2-2' }}
+              Stats {{ v.power.base }} × gear {{ v.power.gear | number: '1.2-2' }} × conditioning {{ v.power.conditioning | number: '1.2-2' }}
             </p>
+            <h3>Stats</h3>
+            <p class="why">10 power a level. Every task trains its stat toward the next one, and power rises as it does.</p>
+            <ul class="stats">
+              @for (s of v.stats; track s.id) {
+                <li>
+                  <span>{{ s.stat }}</span> {{ s.level }} <small>({{ s.track }})</small>
+                  <div class="bar" role="progressbar" [attr.aria-label]="s.stat + ' training'" [attr.aria-valuenow]="s.training" aria-valuemin="0" aria-valuemax="10">
+                    <div class="fill" [style.width.%]="10 * s.training"></div>
+                  </div>
+                </li>
+              }
+            </ul>
+            <h3>Conditioning</h3>
+            <p class="why">How much of that power your hero can use: half when it is empty, all of it when it is full. Any task fills it, and it drains after a few days off.</p>
             <div class="bar" role="progressbar" aria-label="Conditioning" [attr.aria-valuenow]="v.hero.conditioning" aria-valuemin="0" [attr.aria-valuemax]="max">
               <div class="fill" [style.width.%]="v.conditioningPct"></div>
             </div>
             <p class="state">Conditioning {{ v.conditioningPct | number: '1.0-0' }}% — {{ v.conditioningText }}</p>
-            <ul class="stats">
-              @for (s of v.stats; track s.id) {
-                <li><span>{{ s.stat }}</span> {{ s.level }} <small>({{ s.track }})</small></li>
-              }
-            </ul>
             <dl class="purse">
               <dt>{{ v.hero.tokens }} effort {{ v.hero.tokens === 1 ? 'token' : 'tokens' }}</dt>
               <dd>{{ tokenUse }}</dd>
@@ -397,6 +413,9 @@ interface View {
     .fill { height: 100%; background: var(--ion-color-primary); }
     .stats { list-style: none; padding: 0; margin: 8px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
     .stats span { font-weight: 600; }
+    .stats .bar { height: 5px; margin: 3px 0 6px; }
+    ion-card-content h3 { margin: 12px 0 2px; font-size: 0.95rem; font-weight: 700; color: var(--ion-text-color); }
+    .why { margin: 0 0 6px; font-size: 0.85rem; color: var(--ion-color-medium); }
     .stats small { color: var(--ion-color-medium); }
     .road h2 { font-size: 1rem; margin: 20px 4px 8px; }
     .road ol { position: relative; list-style: none; margin: 0 -16px; padding: 0 16px 8px; display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; }
@@ -589,7 +608,7 @@ export class HeroPage implements ViewWillEnter {
         return;
       }
       const placed = tracks.filter((t) => t.placedAt !== null);
-      const base = basePower(placed.map((t) => t.level));
+      const base = basePower(placed);
       const zone = ZONES[hero.zone - 1];
       const camped = hero.bossBlockedK === hero.zone;
       const power = powerBreakdown(base, gear, hero.conditioning);
@@ -606,10 +625,11 @@ export class HeroPage implements ViewWillEnter {
         power,
         conditioningPct: (100 * hero.conditioning) / CONDITIONING_MAX,
         conditioningText: stateText(hero.conditioning, hero.lastSessionAt, appClock.now(), boons.graceDays),
-        hint: camped ? { ...bossHint(zone.bossPower, base, gear, hero.conditioning), boss: zone.boss, bossPower: zone.bossPower } : null,
+        // Only when power is what is missing: the goal bar says so when it is a stat (§7.7).
+        hint: camped && power.power < zone.bossPower ? { ...bossHint(zone.bossPower, placed, gear, hero.conditioning), boss: zone.boss, bossPower: zone.bossPower } : null,
         stats: ROTATION_ORDER.flatMap((id) => {
           const t = placed.find((p) => p.trackId === id);
-          return t ? [{ id, stat: TRACKS[id].stat, track: TRACKS[id].name, level: t.level }] : [];
+          return t ? [{ id, stat: TRACKS[id].stat, track: TRACKS[id].name, level: t.level, training: t.training }] : [];
         }),
         gear,
         // One slot per placed track (§9.3: an unlock adds an empty slot); strongest first.
@@ -626,6 +646,7 @@ export class HeroPage implements ViewWillEnter {
           const mark = roadMark(z.k, hero);
           return { zone: z, mark, cleared, look: cleared && on ? lookAt(found, on) : look, note: roadNote(z, mark, cleared, on), places: mark === 'locked' ? [] : placesOf(z.k, along.seen, along.waiting) };
         }),
+        along,
         floor: floorOf(hero.zone, hero.position),
         waitingFor:
           hero.zone <= hero.bossesCleared && hero.zone < ZONES.length && hero.position >= zone.length ? ZONES[hero.zone] : null,

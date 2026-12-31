@@ -55,14 +55,17 @@ import {
   seededRng,
   temperCost,
   boonsOf,
-  chestTokens,
+  countsToward,
   drawMeeting,
   landmarkPosition,
   landmarkReached,
+  MEETING_GAP_HOURS,
   MEETING_REST,
+  meetingDue,
   meetingOf,
   prepared,
-  walkAhead,
+  questReward,
+  trainingOf,
   withPreparations,
   type PastMeeting,
   type Preparation,
@@ -253,7 +256,8 @@ const steps = (state: HeroState, inputs: SimInputs, n: number) => advance(state,
 const fixed = (power: number, walkLevel = 2): SimInputs => ({ walkLevel, power: () => power });
 
 describe('T4 — power', () => {
-  const base = basePower([4, 3, 2]);
+  const at = (...levels: number[]) => levels.map((level) => ({ level, training: 0 }));
+  const base = basePower(at(4, 3, 2));
   // Fixture rows standing in for equipped items until Phase 3 builds gear.
   const gear = gearSum([
     { power: 6, tempers: 0 },
@@ -275,8 +279,19 @@ describe('T4 — power', () => {
 
   it('gives the boss hint (§7.5)', () => {
     // Camped at the Hill Troll (155) on base 90, no gear, c 1680: power 68.
-    expect(bossHint(155, 90, 0, 1680)).toEqual({ fullPower: 90, promotionsAway: 12 });
-    expect(bossHint(55, 90, 0, 3360).promotionsAway).toBe(1);
+    expect(bossHint(155, at(4, 3, 2), 0, 1680)).toEqual({ fullPower: 90, promotionsAway: 12 });
+    expect(bossHint(55, at(4, 3, 2), 0, 3360).promotionsAway).toBe(1);
+    // Training is in the power, but not in the count: a level up spends it.
+    expect(bossHint(155, [{ level: 4, training: 6 }, ...at(3, 2)], 0, 1680)).toEqual({ fullPower: 96, promotionsAway: 12 });
+  });
+
+  it('trains a track toward its next level: Hard 2, the others 1, 8 at most', () => {
+    expect([trainingOf([]), trainingOf(['hard', 'medium', 'easy']), trainingOf(Array(3).fill('hard')), trainingOf(Array(20).fill('medium'))]).toEqual([0, 4, 6, 8]);
+    expect(basePower([{ level: 4, training: 6 }, { level: 3, training: 0 }])).toBe(76);
+    // At full conditioning, any task that trains raises power, whatever the gear.
+    for (const gear of [0, 40, 120]) expect(heroPower(91, gear, 3360)).toBeGreaterThan(heroPower(90, gear, 3360));
+    // Three Hard days, then the level up: every one is a step.
+    expect([0, 2, 4, 6].map((training) => basePower([{ level: 3, training }])).concat(basePower(at(4)))).toEqual([30, 32, 34, 36, 40]);
   });
 });
 
@@ -449,12 +464,12 @@ describe('T9 — drops', () => {
 });
 
 describe('T10 — week chest and goal', () => {
-  it('a goal-3 week with E, H, M has 3 active days and 6 tier points; its chest grants 6 tokens and 150 gold', () => {
+  it('a goal-3 week with E, H, M has 3 active days and 6 tier points; its chest grants 9 tokens and 150 gold', () => {
     let week: Week = emptyWeek('2026-03-02', 3);
     for (const tier of ['easy', 'hard', 'medium'] as const) week = addSession(week, tier);
     expect(week).toMatchObject({ activeDays: 3, tierPoints: 6 });
     expect(chestWaiting(week)).toBe(true);
-    expect(chestReward(week)).toEqual({ tokens: 6, gold: 150 });
+    expect(chestReward(week)).toEqual({ tokens: 9, gold: 150 });
     expect(chestWaiting({ ...week, chestOpenedAt: '2026-03-09T08:00:00Z' })).toBe(false);
     expect(chestWaiting({ ...week, activeDays: 2 })).toBe(false);
   });
@@ -744,9 +759,9 @@ describe('T15 — the forge (§8.5)', () => {
   });
 });
 
-describe('T16 — the chest’s choice (§9.1)', () => {
-  it('the tokens pick is half the tier points again, rounded up', () => {
-    expect([9, 6, 1].map((tierPoints) => chestTokens({ tierPoints }))).toEqual([5, 3, 1]);
+describe('T16 — the week chest (§9.1)', () => {
+  it('holds half as many tokens again as the tier points, rounded up', () => {
+    expect([9, 6, 1].map((tierPoints) => chestReward({ goal: 3, tierPoints }).tokens)).toEqual([14, 9, 2]);
   });
 });
 
@@ -764,27 +779,46 @@ describe('T17 — stops on the road (§7.8)', () => {
     expect(landmarkReached(at(1, 10000, 2), [])).toBeNull();
   });
 
-  it('draws no meeting that came lately, and a follow-up only after its answer, once', () => {
+  const TRACKS_ALL: readonly TrackId[] = ['walk', 'push', 'legs', 'mobility', 'core'];
+
+  it('draws no meeting that came lately, and a follow-up only once its quest is done, once', () => {
     const rng = seededRng('road');
     const past: PastMeeting[] = [];
     for (let i = 0; i < 400; i++) {
-      const ref = drawMeeting(past, rng);
+      const ref = drawMeeting(past, TRACKS_ALL, rng);
       expect(past.slice(0, MEETING_REST).map((p) => p.ref)).not.toContain(ref);
       const { follows } = meetingOf(ref);
-      if (follows) expect(past.some((p) => p.ref === follows.meeting && p.choice === follows.choice)).toBe(true);
-      past.unshift({ ref, choice: i % 2 });
+      if (follows) expect(past.some((p) => p.ref === follows.meeting && p.choice === follows.choice && p.done)).toBe(true);
+      past.unshift({ ref, choice: i % 2, done: i % 3 > 0 });
     }
     const count = (id: string) => past.filter((p) => p.ref === id).length;
     for (const m of MEETINGS) expect([m.id, m.follows ? count(m.id) === 1 : count(m.id) > 1]).toEqual([m.id, true]);
   });
 
-  it('walks ahead at the hero’s own speed, stops at the zone’s end, and keeps the rest', () => {
-    // Walking level 3: 160 an hour.
-    expect(walkAhead(at(1, 0), 3, 24)).toEqual({ position: 3840, left: 0 });
-    expect(walkAhead(at(1, 9000), 3, 24)).toEqual({ position: 10000, left: 17 });
-    expect(walkAhead(at(1, 10000), 3, 24)).toEqual({ position: 10000, left: 24 });
-    // Cleared ground is four times as quick.
-    expect(walkAhead(at(1, 0, 1), 3, 10)).toEqual({ position: 6400, left: 0 });
+  it('asks only for tracks the player has, and never runs out of people', () => {
+    const rng = seededRng('early');
+    const past: PastMeeting[] = [];
+    for (let i = 0; i < 100; i++) {
+      const ref = drawMeeting(past, ['walk', 'push', 'legs'], rng);
+      for (const c of meetingOf(ref).choices) expect(['mobility', 'core']).not.toContain(c.goal.track);
+      past.unshift({ ref, choice: null, done: false });
+    }
+  });
+
+  it('meets somebody new only with nobody waiting, room for a quest, and about three days since the last', () => {
+    const last = '2026-03-01T18:00:00.000Z';
+    const due = (over: Partial<Parameters<typeof meetingDue>[0]>, hours: number) => meetingDue({ waiting: false, quests: 0, lastMetAt: last, ...over }, hoursAfter(last, hours));
+    expect([due({ lastMetAt: null }, 0), due({}, MEETING_GAP_HOURS - 1), due({}, MEETING_GAP_HOURS), due({ quests: 1 }, 99)]).toEqual([true, false, true, true]);
+    expect([due({ waiting: true }, 99), due({ quests: 2 }, 99)]).toEqual([false, false]);
+  });
+
+  it('counts the tasks a quest asks for, and pays gold by the zone and the tavern’s tokens on top', () => {
+    const push = { trackId: 'push', tier: 'medium' } as const;
+    expect([countsToward({ count: 3 }, push), countsToward({ count: 2, track: 'push' }, push), countsToward({ count: 2, track: 'legs' }, push), countsToward({ count: 1, hard: true }, push)]).toEqual([true, true, false, false]);
+    expect(countsToward({ count: 1, track: 'push', hard: true }, { trackId: 'push', tier: 'hard' })).toBe(true);
+    expect(questReward({ tokens: 4 }, 3)).toEqual({ tokens: 4, gold: 0, ward: false });
+    expect(questReward({ gold: 80 }, 3, 2)).toEqual({ tokens: 2, gold: 240, ward: false });
+    expect(questReward({ ward: true }, 3)).toEqual({ tokens: 0, gold: 0, ward: true });
   });
 
   it('prepares by grade, and carries it into the duel', () => {
@@ -879,7 +913,7 @@ describe('floors view', () => {
 
 describe('§13 performance — a 30-day advance', () => {
   it('runs 720 steps in well under 50 ms', () => {
-    const inputs: SimInputs = { walkLevel: 3, power: (c) => heroPower(basePower([3, 3, 3]), 0, c) };
+    const inputs: SimInputs = { walkLevel: 3, power: (c) => heroPower(basePower([3, 3, 3].map((level) => ({ level, training: 0 }))), 0, c) };
     const start = hero({ lastSessionAt: '2026-03-01T12:00:00.000Z', conditioning: 3360 });
     advance(start, inputs, hoursAfter(start.simAt, 720)); // warm-up
     const t0 = performance.now();

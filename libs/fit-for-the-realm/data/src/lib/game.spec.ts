@@ -68,7 +68,7 @@ describe('GameRepo — reset progress (§11 Settings)', () => {
     expect(await game.items()).toHaveLength(5);
     // The week of 2 March met its goal of 3: a chest. Two played weeks: mobility unlocks.
     expect((await game.closeWeeks(day(10))).unlocked).toEqual(['mobility']);
-    await game.openChest(day(2), 'charm');
+    await game.openChest(day(2));
     await game.place('mobility', 2);
     await game.updateSettings({ weeklyGoal: 5 });
 
@@ -88,7 +88,7 @@ describe('GameRepo — reset progress (§11 Settings)', () => {
     expect((await game.levelChanges('walk')).map((c) => [c.reason, c.toLevel])).toEqual([['placement', 3]]);
     expect(await game.sessions()).toEqual([]);
     expect(await game.journal()).toEqual([]);
-    expect(await game.road()).toEqual({ waiting: [], seen: [], preparations: [] });
+    expect(await game.road()).toEqual({ waiting: [], seen: [], preparations: [], quests: [], wardWasted: null });
     expect(await game.hero()).toMatchObject({ zone: 1, position: 0, gold: 0, tokens: 0, bossesCleared: 0, conditioning: 1120, lastSessionAt: null });
     expect(await db.all('SELECT * FROM weeks')).toEqual([]);
 
@@ -295,6 +295,26 @@ describe('GameRepo — logging (§5.4, §6.2)', () => {
 describe('GameRepo — the hero (§7, §8.1)', () => {
   const HOUR = 3600;
 
+  it('every task trains its track toward the next level and raises power, and a level change starts it again', async () => {
+    const { db, game } = await setUp();
+    await db.run('UPDATE hero SET conditioning = 3360'); // full, so conditioning can't be what rises
+    const training = async () => (await game.tracks()).find((t) => t.trackId === 'push')?.training;
+    const seen = [];
+    for (const [i, tier] of (['medium', 'hard', 'easy', 'hard', 'hard'] as const).entries()) {
+      const r = await game.logSession({ localDate: day(i + 1), trackId: 'push', tier, feel: 'right' });
+      expect([i, r.power.withoutDrops > r.power.before]).toEqual([i, true]);
+      seen.push(r.training);
+    }
+    expect(seen).toEqual([1, 3, 4, 6, 8]);
+    const up = await game.logSession({ localDate: day(6), trackId: 'push', tier: 'hard', feel: 'right' });
+    expect([up.change?.reason, up.training, await training()]).toEqual(['promote', 0, 0]);
+    expect(up.power.withoutDrops).toBeGreaterThan(up.power.before);
+    // The other tracks kept theirs.
+    expect((await game.tracks()).map((t) => t.training)).toEqual([0, 0, 0]);
+    await game.place('push', 6);
+    expect(await training()).toBe(0);
+  });
+
   it('logging runs the simulation up to the session, then applies conditioning, tokens and last_session_at', async () => {
     const { clock, game } = await setUp();
     clock.tick(10 * HOUR);
@@ -425,79 +445,106 @@ describe('GameRepo — stops on the road (§7.8)', () => {
     await db.run("UPDATE road_stops SET kind = 'meeting', ref = ? WHERE id = ?", [ref, stop?.id ?? '']);
     return stop?.id ?? '';
   };
+  const quests = async ({ game }: Rig) => (await game.road()).quests.map((q) => [q.ref, q.progress]);
 
-  it('every session opens one: a meeting, then each landmark the hero has come to, and none expires', async () => {
+  it('opens each landmark the hero has come to, somebody with a quest now and then, and often nothing', async () => {
     const { clock, game } = await setUp();
-    const first = await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'easy', feel: 'right' });
-    expect(first.stop).toMatchObject({ id: first.session.id, zone: 1, kind: 'meeting' });
-    const refs = [];
-    for (let i = 2; i <= 5; i++) {
+    const kinds = [];
+    for (let i = 1; i <= 8; i++) {
+      const { stop } = await game.logSession({ localDate: day(i), trackId: 'walk', tier: 'easy', feel: 'right' });
+      kinds.push(stop?.kind ?? null);
+      if (stop) await game.passStop(stop.id);
       clock.tick(24 * HOUR);
-      refs.push((await game.logSession({ localDate: day(i), trackId: 'walk', tier: 'easy', feel: 'right' })).stop);
     }
     // 3840 a day: past the first landmark on day 2, the second on day 3, and at the boss by day 4.
-    expect(refs.map((s) => s?.kind)).toEqual(['landmark', 'landmark', 'landmark', 'meeting']);
-    expect(refs.slice(0, 3).map((s) => s?.ref)).toEqual(['1-0', '1-1', '1-2']);
-    expect((await game.road()).waiting).toHaveLength(5);
+    expect(kinds).toEqual(['meeting', 'landmark', 'landmark', 'landmark', 'meeting', null, null, 'meeting']);
+    expect(await game.road()).toEqual({ waiting: [], seen: ['1-0', '1-1', '1-2'], preparations: [], quests: [], wardWasted: null });
   });
 
-  it('a landmark prepares for the next boss, at the grade, once', async () => {
+  it('meets nobody for yesterday’s log, though the exercise counts in full, quests too', async () => {
+    const rig = await setUp();
+    const { game } = rig;
+    await game.takeQuest(await meet(rig, 'miller'), 0);
+    const r = await game.logSession({ localDate: day(1), trackId: 'push', tier: 'hard', feel: 'right', yesterday: true });
+    expect(r).toMatchObject({ stop: null, rewards: { tokens: 3 }, quests: [{ quest: { ref: 'miller', progress: 1 }, reward: null }] });
+    expect(r.drops).toHaveLength(1);
+  });
+
+  it('a landmark prepares for the next boss, at the grade, once; a poor showing or walking past prepares nothing', async () => {
     const { clock, game } = await setUp();
-    clock.tick(24 * HOUR);
+    clock.tick(72 * HOUR);
     const { stop } = await game.logSession({ localDate: day(1), trackId: 'walk', tier: 'easy', feel: 'right' });
     const id = stop?.id ?? '';
-    await expect(game.answerMeeting(id, 0)).rejects.toBeInstanceOf(CannotStopError);
+    await expect(game.takeQuest(id, 0)).rejects.toBeInstanceOf(CannotStopError);
     // The Barley Butts: archery.
-    expect(await game.finishLandmark(id, 2)).toEqual({ conditioning: 0, tokens: 0, goldSpent: 0, preparation: { kind: 'wound', amount: 2 }, hours: 0, banked: 0 });
-    expect(await game.road()).toEqual({ waiting: [], seen: ['1-0'], preparations: [{ kind: 'wound', amount: 2 }] });
+    expect(await game.finishLandmark(id, 2)).toEqual({ kind: 'wound', amount: 2 });
     await expect(game.finishLandmark(id, 2)).rejects.toBeInstanceOf(CannotStopError);
-    expect((await game.journalOf(['road_stop'])).map((e) => e.payload)).toEqual([{ stop: 'landmark', ref: '1-0', title: 'The Barley Butts', kind: 'wound', amount: 2 }]);
+    expect(await game.finishLandmark((await game.playtestStop())?.id ?? '', 0)).toBeNull();
+    await game.passStop((await game.playtestStop())?.id ?? '');
+    expect(await game.road()).toMatchObject({ waiting: [], seen: ['1-0', '1-1', '1-2'], preparations: [{ kind: 'wound', amount: 2 }] });
+    expect((await game.journalOf(['road_stop'])).map((e) => e.payload)).toEqual([
+      { stop: 'landmark', ref: '1-0', title: 'The Barley Butts', kind: 'wound', amount: 2 },
+      { stop: 'landmark', ref: '1-1', title: 'Nan Tolley’s Stillroom' },
+    ]);
     expect(await game.unseenJournal('road_stop')).toEqual([]);
   });
 
-  it('a meeting gives what was chosen: tokens, conditioning, or a day walked at once', async () => {
-    const rig = await setUp();
-    const { game } = rig;
-    expect(await game.answerMeeting(await meet(rig, 'bridge'), 0)).toMatchObject({ tokens: 2 });
-    expect(await game.answerMeeting(await meet(rig, 'stew'), 0)).toMatchObject({ conditioning: 168 });
-    expect(await game.answerMeeting(await meet(rig, 'stew'), 1)).toMatchObject({ hours: 24, banked: 0 });
-    expect(await game.hero()).toMatchObject({ tokens: 2, conditioning: 1288, position: 3840 });
-    // Conditioning stops at its most.
-    await rig.db.run('UPDATE hero SET conditioning = 3300');
-    expect(await game.answerMeeting(await meet(rig, 'storm'), 0)).toMatchObject({ conditioning: 60 });
-  });
-
-  it('a paid choice costs 40 gold a zone, and a second ward for one boss is refused', async () => {
+  it('a quest is done by the tasks it asks for, then pays once, with the tavern’s token', async () => {
     const rig = await setUp();
     const { db, game } = rig;
-    const pedlar = await meet(rig, 'pedlar');
-    await expect(game.answerMeeting(pedlar, 0)).rejects.toThrow('That costs 40 gold');
-    await db.run('UPDATE hero SET gold = 50');
-    expect(await game.answerMeeting(pedlar, 0)).toMatchObject({ goldSpent: 40, hours: 48 });
-    expect((await game.hero())?.gold).toBe(10);
-    await game.answerMeeting(await meet(rig, 'soldier'), 1);
-    const hermit = await meet(rig, 'hermit');
-    await expect(game.answerMeeting(hermit, 1)).rejects.toThrow('ward');
-    // Refused, it still waits for the other answer.
-    expect((await game.road()).waiting.map((s) => s.id)).toEqual([hermit]);
-    await game.answerMeeting(hermit, 0);
-  });
-
-  it('banks the walking of a camped hero until the road opens, the tavern’s hours too', async () => {
-    const rig = await setUp();
-    const { db, clock, game } = rig;
     await db.run('UPDATE hero SET gold = 600');
     await game.build('tavern');
-    clock.tick(72 * HOUR);
-    await game.catchUp();
-    expect(await game.answerMeeting(await meet(rig, 'stew'), 1)).toMatchObject({ hours: 27, banked: 27 });
-    expect(await game.hero()).toMatchObject({ zone: 1, position: 10000, bankedHours: 27 });
-    await setLevel(db, 'legs', 4);
-    const { hero } = await game.defeatBoss(1);
-    expect(hero).toMatchObject({ zone: 2, position: 27 * 160, bankedHours: 0 });
+    // Two Push tasks for 4 tokens, and two Walks for 80 gold a zone.
+    expect(await game.takeQuest(await meet(rig, 'miller'), 0)).toMatchObject({ ref: 'miller', choice: 0, progress: 0 });
+    await game.takeQuest(await meet(rig, 'minstrel'), 1);
+    const log = (d: number, trackId: 'walk' | 'push') => game.logSession({ localDate: day(d), trackId, tier: 'easy', feel: 'right' });
+    expect((await log(1, 'push')).quests).toMatchObject([{ quest: { ref: 'miller', progress: 1 }, reward: null }]);
+    await log(2, 'walk');
+    expect(await quests(rig)).toEqual([['miller', 1], ['minstrel', 1]]);
+    const before = await game.hero();
+    expect((await log(3, 'push')).quests).toMatchObject([{ quest: { ref: 'miller' }, reward: { tokens: 5, gold: 0, ward: false } }]);
+    expect((await game.hero())?.tokens).toBe((before?.tokens ?? 0) + 1 + 5);
+    expect((await log(4, 'walk')).quests).toMatchObject([{ reward: { tokens: 1, gold: 80 } }]);
+    expect(await quests(rig)).toEqual([]);
+    expect((await log(5, 'push')).quests).toEqual([]);
+    expect((await game.journalOf(['road_stop'])).map((e) => e.payload)).toMatchObject([
+      { stop: 'quest', ref: 'miller', choice: 'Put your shoulder to it', tokens: 5 },
+      { stop: 'quest', ref: 'minstrel', gold: 80 },
+    ]);
   });
 
-  it('a boss’s fall spends its preparations and turns a landmark left behind into a meeting; the Dragon’s ends the road', async () => {
+  it('carries two quests at most, and lets one go for another', async () => {
+    const rig = await setUp();
+    const { game } = rig;
+    const first = await game.takeQuest(await meet(rig, 'miller'), 0);
+    await game.takeQuest(await meet(rig, 'bridge'), 0);
+    const third = await meet(rig, 'gate');
+    await expect(game.takeQuest(third, 0)).rejects.toThrow('2 quests already');
+    await game.letQuestGo(first.id);
+    await game.takeQuest(third, 0);
+    expect(await quests(rig)).toEqual([['bridge', 0], ['gate', 0]]);
+    expect((await game.road()).waiting).toEqual([]);
+  });
+
+  it('takes one ward at a time, held or on its way, and none once no boss is left', async () => {
+    const rig = await setUp();
+    const { db, game } = rig;
+    await game.takeQuest(await meet(rig, 'weaver'), 1);
+    const hermit = await meet(rig, 'hermit');
+    await expect(game.takeQuest(hermit, 1)).rejects.toThrow('ward');
+    for (const d of [1, 2, 3]) await game.logSession({ localDate: day(d), trackId: 'walk', tier: 'easy', feel: 'right' });
+    expect(await game.road()).toMatchObject({ preparations: [{ kind: 'ward', amount: 1 }], quests: [], wardWasted: 'held' });
+    // One on its way when the Dragon falls pays tokens: nobody is left to be warded against.
+    await db.run('DELETE FROM preparations');
+    await game.takeQuest(hermit, 1);
+    await db.run('UPDATE hero SET bosses_cleared = 10');
+    expect((await game.road()).wardWasted).toBe('no boss');
+    const rewards = [];
+    for (const d of [4, 5, 6]) rewards.push(...(await game.logSession({ localDate: day(d), trackId: 'walk', tier: 'easy', feel: 'right' })).quests.map((q) => q.reward));
+    expect(rewards).toEqual([null, null, { tokens: 4, gold: 0, ward: false }]);
+  });
+
+  it('a boss’s fall spends its preparations and leaves its landmarks behind; quests go on, after the Dragon too', async () => {
     const { db, clock, game } = await setUp();
     clock.tick(72 * HOUR);
     await game.catchUp();
@@ -506,16 +553,13 @@ describe('GameRepo — stops on the road (§7.8)', () => {
     await game.finishLandmark(one?.id ?? '', 1);
     await setLevel(db, 'legs', 4);
     await game.defeatBoss(1);
-    const road = await game.road();
-    expect(road.preparations).toEqual([]);
-    expect(road.waiting).toEqual([expect.objectContaining({ id: two?.id, kind: 'meeting' })]);
+    expect(await game.road()).toMatchObject({ preparations: [], waiting: [] });
 
     await db.run('UPDATE hero SET zone = 10, frontier_zone = 10, bosses_cleared = 9, boss_blocked_k = 10, demands_for = 10');
     await db.run('DELETE FROM boss_demands');
     for (const t of ['walk', 'push', 'legs']) await setLevel(db, t, 60);
     await game.defeatBoss(10);
-    expect((await game.road()).waiting).toEqual([]);
-    expect(await game.playtestStop()).toBeNull();
+    expect(await game.playtestStop()).toMatchObject({ kind: 'meeting', zone: 10 });
   });
 });
 
@@ -529,7 +573,9 @@ describe('GameRepo — gear (§8.2–8.3)', () => {
     expect(r.drops[0].item).toMatchObject({ ...expected, slot: 'weapon', tempers: 0, sessionId: r.session.id, equipped: true });
     expect(await game.gear()).toBe(expected.power);
     // Base 90 at c 1456: without the drop, then with it.
-    expect(r.power).toEqual({ withoutDrops: heroPower(90, 0, 1456), after: heroPower(90, expected.power, 1456) });
+    // Its training adds 2 to the base of 90 (§7.1).
+    expect(r.power).toEqual({ before: heroPower(90, 0, 1120), withoutDrops: heroPower(92, 0, 1456), after: heroPower(92, expected.power, 1456) });
+    expect(r.training).toBe(2);
     expect((await game.journal()).find((e) => e.kind === 'item')?.payload).toMatchObject({ name: expected.name, equipped: true });
     expect(await game.unseenJournal('item')).toEqual([]);
 
@@ -664,7 +710,7 @@ describe('GameRepo — weeks, chests, the goal offer and unlocks (§9)', () => {
     }
   }
 
-  it('T10 against the database: logging fills the week; once it closes, its chest pays 6 tokens and 150 gold, once', async () => {
+  it('T10 against the database: logging fills the week; once it closes, its chest pays 9 tokens and 150 gold, once', async () => {
     const { db, clock, game } = await setUp();
     for (const [d, tier] of [[2, 'easy'], [3, 'hard'], [4, 'medium']] as const) {
       clock.tick(86_400);
@@ -681,37 +727,18 @@ describe('GameRepo — weeks, chests, the goal offer and unlocks (§9)', () => {
 
     const before = await game.hero();
     const [chest] = await game.chests();
-    expect(chest).toMatchObject({ holds: { tokens: 6, gold: 150 }, extraTokens: 3, picks: ['tokens', 'rations', 'charm'] });
-    expect(await game.openChest(day(2), 'tokens')).toEqual({ tokens: 9, gold: 150, pick: 'tokens', hours: 0, banked: 0 });
+    expect(chest).toMatchObject({ holds: { tokens: 9, gold: 150 } });
+    expect(await game.openChest(day(2))).toEqual({ tokens: 9, gold: 150 });
     const after = await game.hero();
     expect(after?.tokens).toBe((before?.tokens ?? 0) + 9);
     expect(after?.gold).toBe((before?.gold ?? 0) + 150);
     expect(await game.chests()).toEqual([]);
-    await expect(game.openChest(day(2), 'rations')).rejects.toThrow();
+    await expect(game.openChest(day(2))).rejects.toThrow();
     expect((await game.journal()).filter((e) => e.kind === 'chest').map((e) => e.payload)).toEqual([
-      { weekStart: day(2), activeDays: 3, goal: 3, pick: 'tokens', tokens: 9, gold: 150 },
+      { weekStart: day(2), activeDays: 3, goal: 3, tokens: 9, gold: 150 },
     ]);
     // A rollover is applied once: closing again the same day closes nothing.
     expect((await game.closeWeeks(day(10))).closed).toEqual([]);
-  });
-
-  it('the chest’s rations walk two days at once, and its charm is a ward for the next boss, one at a time', async () => {
-    const { db, clock, game } = await setUp();
-    await logDays(game, clock, [2, 3, 4, 9, 10, 11]);
-    clock.tick(6 * 86_400);
-    await game.closeWeeks(day(17));
-    await game.catchUp();
-    await db.run('UPDATE hero SET zone = 1, position = 0, boss_blocked_k = NULL');
-    // Walking level 3: 160 an hour for 48 hours.
-    expect(await game.openChest(day(2), 'rations')).toEqual({ tokens: 6, gold: 150, pick: 'rations', hours: 48, banked: 0 });
-    expect((await game.hero())?.position).toBe(7680);
-    expect(await game.openChest(day(9), 'charm')).toMatchObject({ tokens: 6, gold: 150, hours: 0 });
-    expect((await game.road()).preparations).toEqual([{ kind: 'ward', amount: 1 }]);
-    await db.run('UPDATE weeks SET chest_opened_at = NULL WHERE week_start = ?', [day(2)]);
-    expect((await game.chests())[0].picks).toEqual(['tokens', 'rations']);
-    await expect(game.openChest(day(2), 'charm')).rejects.toThrow('no use');
-    await db.run('UPDATE hero SET bosses_cleared = 10');
-    expect((await game.chests())[0].picks).toEqual(['tokens']);
   });
 
   it('closes on Monday once Sunday is logged; a week below its goal has no chest', async () => {

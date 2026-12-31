@@ -69,19 +69,10 @@ export function chestWaiting(week: Week): boolean {
   return week.activeDays >= week.goal && week.chestOpenedAt === null;
 }
 
-/** §9.1: tokens = the week's tier points, gold = 50 × goal. */
+/** §9.1: tokens = one and a half times the week's tier points, rounded up; gold = 50 × goal. */
 export function chestReward(week: Pick<Week, 'goal' | 'tierPoints'>): { readonly tokens: number; readonly gold: number } {
-  return { tokens: week.tierPoints, gold: CHEST_GOLD_PER_GOAL * week.goal };
+  return { tokens: Math.ceil(1.5 * week.tierPoints), gold: CHEST_GOLD_PER_GOAL * week.goal };
 }
-
-/** §9.1: besides the above, the player picks one of three: tokens, rations for the road, or a charm for the next boss. */
-export type ChestPick = 'tokens' | 'rations' | 'charm';
-
-/** The hours of walking the rations pick gives. */
-export const RATION_HOURS = 48;
-
-/** What the tokens pick adds: half the week's tier points again, rounded up. */
-export const chestTokens = (week: Pick<Week, 'tierPoints'>): number => Math.ceil(week.tierPoints / 2);
 
 /**
  * §9.2, at each rollover: a finished week above its goal extends the run; any other week,

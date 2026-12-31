@@ -1,8 +1,8 @@
 /**
  * The reward screen (spec §11), shown after logging: conditioning gained with the bar
- * animating, tokens gained, the promotion celebration or a neutral recalibration, each item
+ * animating, what it did for the hero's power (§7.1), tokens gained, the promotion celebration or a neutral recalibration, each item
  * drop as a face-down card the player taps to reveal (§8.2), then the boss barring the road, if
- * the hero has just reached it or can now face it (§7.6), the stop on the road the session opened (§7.8), and "While you were away": the hero
+ * the hero has just reached it or can now face it (§7.6), the quests the session counted toward and any stop it opened (§7.8), and "While you were away": the hero
  * walking the road since last time, the unseen journal entries, newest last, plus gold. The caller marks the entries seen when
  * it closes.
  */
@@ -16,9 +16,10 @@ import type { Drop, JournalEntry, LogResult, RoadPoint } from '@metrum/fit-for-t
 import { CONDITIONING_MAX, floorOf, rungLabelAt, type Tier } from '@metrum/fit-for-the-realm-domain';
 import { HeroCanvas } from '../hero/hero-canvas';
 import { BARE, type Look } from '../hero/scene';
-import { stopText } from '../road/road-text';
+import { questText, rewardText, stopText } from '../road/road-text';
 import { powerText, RARITY_NAMES, SLOT_GLYPHS } from '../shared/gear-text';
 import { journalText } from '../shared/journal-text';
+import { powerNote } from './power-text';
 
 const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
 
@@ -64,20 +65,20 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
               </span>
             </button>
           }
-          @if (allOpen() && result().power.after > result().power.withoutDrops) {
-            <p class="power-up">Hero power {{ result().power.withoutDrops }} → <strong>{{ result().power.after }}</strong></p>
-          }
         </section>
       }
 
       <section class="gains">
+        <p class="power-up" aria-live="polite">Hero power {{ result().power.before }} → <strong>{{ power() }}</strong></p>
+        <p class="use power-why">{{ powerWhy() }}</p>
         <div class="row">
           <span>Conditioning</span>
-          <strong>+{{ gained() }}</strong>
+          <strong>{{ gained() ? '+' + gained() : 'Full' }}</strong>
         </div>
         <div class="bar" role="progressbar" aria-label="Conditioning" [attr.aria-valuenow]="result().rewards.conditioningAfter" aria-valuemin="0" [attr.aria-valuemax]="max">
           <div class="fill" [style.width.%]="barPct()"></div>
         </div>
+        <p class="use">How much of its power your hero can use. Tasks fill it, days off drain it.</p>
         <div class="row">
           <span>Effort tokens</span>
           <strong>+{{ result().rewards.tokens }}</strong>
@@ -90,6 +91,19 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
           </div>
         }
       </section>
+
+      @for (q of quests(); track q.id) {
+        <section class="quest" [class.done]="q.paid">
+          @if (q.paid) {
+            <p class="when">Quest done</p>
+            <h2><span aria-hidden="true">{{ q.glyph }}</span> {{ q.choice.text }}</h2>
+            <p>{{ q.choice.then }}</p>
+            <p><strong>You get {{ q.paid }}.</strong></p>
+          } @else {
+            <p><span aria-hidden="true">{{ q.glyph }}</span> {{ q.choice.text }}: <strong>{{ q.progress }} of {{ q.choice.goal.count }}</strong></p>
+          }
+        </section>
+      }
 
       @if (forgeLit()) {
         <section class="lit">
@@ -159,6 +173,12 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
     .bar { height: 12px; border-radius: 6px; background: var(--ion-color-light); overflow: hidden; }
     .fill { height: 100%; background: var(--ion-color-primary); transition: width 900ms ease-out; }
     .use { margin: 0; font-size: 0.85rem; color: var(--ion-color-medium); }
+    .quest { margin: 12px 0; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--ion-color-medium); }
+    .quest p { margin: 0; }
+    .quest.done { border: 2px solid var(--ion-color-success); text-align: center; }
+    .quest.done h2 { margin: 2px 0 6px; font-size: 1.2rem; }
+    .quest.done p { margin: 0 0 6px; }
+    .power-why { text-align: center; margin-bottom: 14px; }
     .lit { margin: 16px 0; padding: 12px 14px; border-radius: 14px; background: radial-gradient(circle at 50% 0%, #b4531a, #4a2412); color: #fff3df; text-align: center; }
     .lit h2 { margin: 0 0 4px; font-size: 1.15rem; }
     .lit p { margin: 0; }
@@ -238,6 +258,14 @@ export class RewardModal implements AfterViewInit {
     const s = this.result().stop;
     return s && stopText(s);
   });
+
+  /** What the day did for each quest carried (§7.8). */
+  protected readonly quests = computed(() =>
+    this.result().quests.map(({ quest, reward }) => ({ id: quest.id, progress: quest.progress, ...questText(quest), paid: reward && rewardText(reward) })),
+  );
+  /** The hero's power now, without the drops until they are all face up. */
+  protected readonly power = computed(() => (this.allOpen() ? this.result().power.after : this.result().power.withoutDrops));
+  protected readonly powerWhy = computed(() => powerNote(this.result(), this.outlook()));
 
   /** The boss to show: one just reached, or one the hero can now face. */
   protected readonly boss = computed(() => {

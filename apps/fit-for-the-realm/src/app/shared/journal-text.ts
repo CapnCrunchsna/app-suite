@@ -6,12 +6,12 @@
 
 import { LEGEND_TITLE, SLOT_NAMES, TRACKS, ZONES, type TrackId } from '@metrum/fit-for-the-realm-content';
 import type { JournalEntry } from '@metrum/fit-for-the-realm-data';
-import type { ChestPick, Finish, Preparation } from '@metrum/fit-for-the-realm-domain';
-import { prepShort } from '../road/road-text';
+import type { Finish, Preparation, QuestReward } from '@metrum/fit-for-the-realm-domain';
+import { prepShort, rewardText } from '../road/road-text';
 import { FINISH_NAMES } from './gear-text';
 
-/** What the pick added to a chest's line; entries from older chests have none of these. */
-const PICKED: Readonly<Partial<Record<ChestPick, string>>> = { rations: ', and rations for two days', charm: ', and a charm for the next boss' };
+/** The chests of round 12 offered a pick; only their entries have one. */
+const PICKED: Readonly<Record<string, string>> = { rations: ', and rations for two days', charm: ', and a charm for the next boss' };
 
 const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
 
@@ -50,11 +50,11 @@ export function journalText(entry: JournalEntry): string {
       return track ? `${track.name} unlocked: your hero gains ${track.stat} and a ${SLOT_NAMES[track.slot].toLowerCase()} slot.` : 'A new track unlocked.';
     }
     case 'chest':
-      return `Opened a week chest: +${String(p['tokens'])} effort tokens, +${String(p['gold'])} gold${PICKED[p['pick'] as ChestPick] ?? ''}.`;
+      return `Opened a week chest: +${String(p['tokens'])} effort tokens, +${String(p['gold'])} gold${PICKED[String(p['pick'])] ?? ''}.`;
     case 'road_stop':
-      return p['stop'] === 'landmark'
-        ? `Stopped at ${String(p['title'])}, and prepared for the next boss: ${prepShort(p as unknown as Preparation)}.`
-        : `${String(p['title'])}: ${lower(String(p['choice']))}.`;
+      if (p['stop'] === 'landmark') return `Stopped at ${String(p['title'])}${p['kind'] ? `, and prepared for the next boss: ${prepShort(p as unknown as Preparation)}` : ''}.`;
+      // A quest finished, or a meeting from before there were quests.
+      return `${String(p['title'])}: ${lower(String(p['choice']))}${p['stop'] === 'quest' ? `. Paid ${rewardText(p as unknown as QuestReward)}` : ''}.`;
     case 'forge':
       return p['finish'] === 'masterwork'
         ? `Forged a Masterwork: ${String(p['name'])} is now power ${String(p['power'])}.`

@@ -14,7 +14,9 @@ export const START_LENGTH = 4;
 /** The trainer feints once a round from this length, and twice from two longer. */
 export const FEINTS_FROM = 6;
 /** Repeating a sequence this long is a fine showing. */
-export const FINE_LENGTH = 7;
+export const FINE_LENGTH = 9;
+/** And this long a fair one. Less prepares nothing. */
+export const FAIR_LENGTH = 6;
 
 export interface Feint {
   /** It is shown just before this drill of the sequence. */
@@ -46,7 +48,7 @@ export function startSpar(rng: () => number = Math.random): Spar {
   return { seq: Array.from({ length: START_LENGTH }, () => draw(rng)), feints: [], at: 0, best: 0, over: false };
 }
 
-export const sparGrade = (s: Spar): StopGrade => (s.best >= FINE_LENGTH ? 2 : 1);
+export const sparGrade = (s: Spar): StopGrade => (s.best >= FINE_LENGTH ? 2 : s.best >= FAIR_LENGTH ? 1 : 0);
 
 /** How long each drill is shown: quicker as the sequence grows. */
 export const showMs = (s: Spar): number => Math.max(330, 680 - 50 * (s.seq.length - START_LENGTH));

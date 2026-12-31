@@ -12,11 +12,11 @@
  * finished weeks, their chests, the goal offer and unlocks (§9).
  * Phase 5 adds the win over a boss (§7.6): the simulation camps before it, the player beats it.
  * Phase 6 adds the village (§3.5), and Settings' export and delete all data (§11); then what the
- * village and the boss relics give (§3.5–3.6), the forge (§8.5), the chest's choice (§9.1), and the
- * stops on the road with what they prepare (§7.8).
+ * village and the boss relics give (§3.5–3.6), the forge (§8.5), and the stops on the road (§7.8):
+ * landmarks with what they prepare, and quests.
  */
 
-import { BUILDINGS, MEETING_PRICE, RELICS, STARTING_TRACKS, TRACKS, ZONES, type BuildingId, type Gift, type PreparationKind, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
+import { BUILDINGS, RELICS, STARTING_TRACKS, TRACKS, ZONES, type BuildingId, type PreparationKind, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
   addDays,
   advance,
@@ -24,20 +24,21 @@ import {
   boonsOf,
   type Boons,
   canForge,
-  type ChestPick,
   chestReward,
-  chestTokens,
-  CONDITIONING_MAX,
+  countsToward,
   drawMeeting,
   landmarkAt,
   landmarkReached,
+  MAX_QUESTS,
+  meetingDue,
   meetingOf,
   prepared,
   type Preparation,
-  RATION_HOURS,
+  questReward,
+  type QuestReward,
   type StopGrade,
   type StopKind,
-  walkAhead,
+  trainingOf,
   festivalGold,
   type Finish,
   FORGE_TOKENS,
@@ -101,6 +102,8 @@ export interface Settings {
 export interface TrackState {
   readonly trackId: TrackId;
   readonly level: number;
+  /** How far it has trained toward the next level, in points of base power (§7.1). */
+  readonly training: number;
   readonly comebackPending: boolean;
   readonly unlockedAt: string;
   readonly placedAt: string | null;
@@ -149,8 +152,6 @@ export interface Hero extends HeroState {
   readonly tokens: number;
   /** The relic worn (§3.6), by the `k` of the boss it came from. The hero owns every one up to `bossesCleared`. */
   readonly wornRelic: number | null;
-  /** Hours of walking earned at a stop that wait for the road to open (§7.8). */
-  readonly bankedHours: number;
 }
 
 /** What one run of the simulation did. */
@@ -215,11 +216,15 @@ export interface LogResult {
   /** §8.2: the Hard drop, then the promotion drop; empty for an Easy or Medium that didn't promote. */
   readonly drops: readonly Drop[];
   /**
-   * The hero's power after this session, without and with its drops (same levels and
-   * conditioning), so the reward screen can say what the gear did.
+   * The hero's power just before this session, then after it without and with its drops (same levels
+   * and conditioning), so the reward screen can say what the day did, and what the gear did.
    */
-  readonly power: { readonly withoutDrops: number; readonly after: number };
-  /** The stop on the road this session opened (§7.8); null once the Dragon has fallen. */
+  readonly power: { readonly before: number; readonly withoutDrops: number; readonly after: number };
+  /** The track's training after this session (§7.1); 0 after a level change. */
+  readonly training: number;
+  /** The quests this session counted toward, and what any it finished paid (§7.8). */
+  readonly quests: readonly QuestStep[];
+  /** The stop on the road this session opened (§7.8), if any. Yesterday's log opens none. */
   readonly stop: RoadStop | null;
   /** The catch-up that ran before the session (§5.4 step 4). */
   readonly simulated: Simulated;
@@ -254,13 +259,30 @@ export class CannotBuildError extends Error {}
 /** The forge refused: no fire is lit, or the item takes no more tempers (§8.5). */
 export class CannotForgeError extends Error {}
 
-/** The stop refused: it is answered already, the gold is short, or there is nothing to gain by it (§7.8). */
+/** The stop refused: it is answered already, the hero carries all the quests they can, or a ward would be wasted (§7.8). */
 export class CannotStopError extends Error {}
 
-/** A stop on the road (§7.8), one for each session logged. */
+/** A quest the hero carries (§7.8): `meetingOf(ref).choices[choice]` says what it asks and pays. */
+export interface Quest {
+  readonly id: string;
+  /** The hero's zone when it was offered, which sets the gold it pays. */
+  readonly zone: number;
+  readonly ref: string;
+  readonly choice: 0 | 1;
+  /** Tasks logged toward it so far. */
+  readonly progress: number;
+}
+
+/** What a session did for a quest; `reward` once that finished it. */
+export interface QuestStep {
+  readonly quest: Quest;
+  readonly reward: QuestReward | null;
+}
+
+/** A stop on the road (§7.8). */
 export interface RoadStop {
   readonly id: string;
-  /** The hero's zone when it opened, which sets what a paid choice costs. */
+  /** The hero's zone when it opened, which sets the gold its quests pay. */
   readonly zone: number;
   readonly kind: StopKind;
   /** `landmarkAt` or `meetingOf` says what it is. */
@@ -274,17 +296,10 @@ export interface RoadState {
   readonly seen: readonly string[];
   /** What the hero carries into the next boss's duel. */
   readonly preparations: readonly Preparation[];
-}
-
-/** What answering a stop gave. */
-export interface StopResult {
-  readonly conditioning: number;
-  readonly tokens: number;
-  readonly goldSpent: number;
-  readonly preparation: Preparation | null;
-  /** Every hour of walking earned, the tavern's among them, and how many wait for the road to open. */
-  readonly hours: number;
-  readonly banked: number;
+  /** The quests the hero carries, oldest first. None expires. */
+  readonly quests: readonly Quest[];
+  /** Why a quest that pays a ward would be wasted now: one is held or on its way, or no boss is left. */
+  readonly wardWasted: 'held' | 'no boss' | null;
 }
 
 /** A building of the village: its level, and when it first went up (§3.5). */
@@ -294,23 +309,15 @@ export interface Built {
   readonly builtAt: string;
 }
 
-/** A week chest waiting to be opened (§9.1), with what its picks would add. */
-export interface Chest extends Week {
-  /** What it holds whichever is picked. */
-  readonly holds: { readonly tokens: number; readonly gold: number };
-  /** The tokens pick. */
-  readonly extraTokens: number;
-  /** The picks there is a use for: no rations once the road is done, and no second charm for one boss. */
-  readonly picks: readonly ChestPick[];
-}
-
-export interface OpenedChest {
+/** What a week chest holds (§9.1). */
+export interface ChestContents {
   readonly tokens: number;
   readonly gold: number;
-  readonly pick: ChestPick;
-  /** The rations pick's hours, and how many of them wait for the road to open. */
-  readonly hours: number;
-  readonly banked: number;
+}
+
+/** A week chest waiting to be opened. */
+export interface Chest extends Week {
+  readonly holds: ChestContents;
 }
 
 /** What a session at the forge made (§8.5). */
@@ -384,7 +391,6 @@ interface HeroRow {
   tokens: number;
   sim_at: string;
   worn_relic: number | null;
-  banked_hours: number;
 }
 
 const toHero = (r: HeroRow): Hero => ({
@@ -399,7 +405,6 @@ const toHero = (r: HeroRow): Hero => ({
   tokens: r.tokens,
   simAt: r.sim_at,
   wornRelic: r.worn_relic,
-  bankedHours: r.banked_hours,
 });
 
 const toSession = (r: SessionRow): Session => ({
@@ -413,9 +418,10 @@ const toSession = (r: SessionRow): Session => ({
   doneAt: r.done_at,
 });
 
-const toTrack = (r: TrackRow): TrackState => ({
+const toTrack = (r: TrackRow, training = 0): TrackState => ({
   trackId: r.track_id as TrackId,
   level: r.level,
+  training,
   comebackPending: r.comeback_pending === 1,
   unlockedAt: r.unlocked_at,
   placedAt: r.placed_at,
@@ -589,8 +595,7 @@ export class GameRepo {
   }
 
   async tracks(): Promise<TrackState[]> {
-    const rows = await this.db.all<TrackRow>('SELECT * FROM track_state');
-    return rows.map(toTrack);
+    return tracksIn(this.db);
   }
 
   /** Placement, or redoing it from Settings (§5.3): another `placement` row, pending cleared. */
@@ -636,9 +641,10 @@ export class GameRepo {
 
   /**
    * Logs a session (§5.4) and applies the scaling rules (§6.2) and the rotation (§5.2) in
-   * one transaction. The offer is taken from the track's current level.
+   * one transaction. The offer is taken from the track's current level. A session for `yesterday`
+   * (§5.5) counts in full as exercise, but nobody is met on the road for it.
    */
-  async logSession(input: { localDate: LocalDate; trackId: TrackId; tier: Tier; feel: Feel }): Promise<LogResult> {
+  async logSession(input: { localDate: LocalDate; trackId: TrackId; tier: Tier; feel: Feel; yesterday?: boolean }): Promise<LogResult> {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
       const taken = await tx.all<{ n: number }>('SELECT COUNT(*) AS n FROM sessions WHERE local_date = ?', [input.localDate]);
@@ -648,11 +654,12 @@ export class GameRepo {
       // conditioning the hero had before this session.
       const simulated = await simulate(tx, this.clock, now);
 
-      const [track] = (await tx.all<TrackRow>('SELECT * FROM track_state WHERE track_id = ?', [input.trackId])).map(toTrack);
+      const track = (await tracksIn(tx)).find((t) => t.trackId === input.trackId);
       if (!track?.placedAt) throw new Error(`${input.trackId} is not placed`);
       const offer = offersFor(input.trackId, track.level).find((o) => o.tier === input.tier);
       if (!offer) throw new Error(`No ${input.tier} offer`);
 
+      const baseBefore = await baseIn(tx);
       const session: Session = {
         id: this.clock.newId(),
         localDate: input.localDate,
@@ -670,8 +677,8 @@ export class GameRepo {
       );
 
       // §8.1: conditioning and tokens, and `last_session_at`, which restarts the drain's grace.
-      const [before] = await tx.all<{ conditioning: number }>('SELECT conditioning FROM hero WHERE id = 1');
-      if (!before) throw new Error('The hero does not exist yet');
+      const before = await heroIn(tx);
+      const gearBefore = await gearIn(tx);
       const boons = await boonsIn(tx);
       const rewards = {
         conditioningBefore: before.conditioning,
@@ -707,7 +714,6 @@ export class GameRepo {
       // §8.2: the Hard drop at the session's level, then the promotion drop at the new one,
       // from one rng seeded by the session id. The promotion's guaranteed upgrade compares
       // against the slot as the Hard drop left it.
-      const gearBefore = await gearIn(tx);
       const rng = seededRng(session.id);
       const drops: Drop[] = [];
       if (input.tier === 'hard') drops.push(await dropItem(tx, this.clock, hardDrop(input.trackId, track.level, rng), session.id, now));
@@ -716,9 +722,9 @@ export class GameRepo {
         const e = await equippedIn(tx, slot);
         drops.push(await dropItem(tx, this.clock, promotionDrop(input.trackId, change.to, e ? effectivePower(e) : 0, rng), session.id, now));
       }
-      const placed = await tx.all<{ level: number }>('SELECT level FROM track_state WHERE placed_at IS NOT NULL');
-      const base = basePower(placed.map((t) => t.level));
+      const base = await baseIn(tx);
       const power = {
+        before: heroPower(baseBefore, gearBefore, before.conditioning),
         withoutDrops: heroPower(base, gearBefore, rewards.conditioningAfter),
         after: heroPower(base, await gearIn(tx), rewards.conditioningAfter),
       };
@@ -727,8 +733,10 @@ export class GameRepo {
       const available = await availableIn(tx, settings);
       const next = headAfterSession(settings?.nextTrackId ?? null, input.trackId, available);
       await tx.run('UPDATE settings SET next_track_id = ?, updated_at = ? WHERE id = 1', [next, now]);
-      const stop = await openStop(tx, session.id, now);
-      return { session, change, nextTrackId: next, rewards, drops, power, stop, simulated };
+      const training = (await tracksIn(tx)).find((t) => t.trackId === input.trackId)?.training ?? 0;
+      const quests = await advanceQuests(tx, this.clock, session, boons.questTokens, now);
+      const stop = input.yesterday ? null : await openStop(tx, session.id, now);
+      return { session, change, nextTrackId: next, rewards, drops, power, training, quests, stop, simulated };
     });
   }
 
@@ -782,15 +790,14 @@ export class GameRepo {
          AND active_days >= goal AND chest_opened_at IS NULL
        ORDER BY week_start`,
     );
-    return Promise.all(rows.map((r) => chestIn(this.db, r)));
+    return rows.map(toWeek).map((w) => ({ ...w, holds: chestReward(w) }));
   }
 
   /**
-   * Opens a week's chest (§9.1): tokens = its tier points, gold = 50 × its goal, and the one of
-   * three the player picked, with `chest_opened_at` stamped. Writes a `chest` journal entry,
+   * Opens a week's chest (§9.1), with `chest_opened_at` stamped. Writes a `chest` journal entry,
    * already seen, since the player opened it on Today.
    */
-  async openChest(weekStart: LocalDate, pick: ChestPick): Promise<OpenedChest> {
+  async openChest(weekStart: LocalDate): Promise<ChestContents> {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
       const [row] = await tx.all<WeekRow>(
@@ -799,96 +806,73 @@ export class GameRepo {
         [weekStart],
       );
       if (!row) throw new Error(`No chest waiting for the week of ${weekStart}`);
-      // The rations are walked from where the hero is now.
-      await simulate(tx, this.clock, now);
-      const chest = await chestIn(tx, row);
-      if (!chest.picks.includes(pick)) throw new Error(`There is no use for the ${pick} pick now`);
-      const reward = { tokens: chest.holds.tokens + (pick === 'tokens' ? chest.extraTokens : 0), gold: chest.holds.gold };
+      const reward = chestReward(toWeek(row));
       await tx.run('UPDATE hero SET tokens = tokens + ?, gold = gold + ? WHERE id = 1', [reward.tokens, reward.gold]);
       await tx.run('UPDATE weeks SET chest_opened_at = ? WHERE week_start = ?', [now, weekStart]);
       await tx.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, 'chest', ?, 1)", [
         this.clock.newId(),
         now,
-        JSON.stringify({ weekStart, activeDays: row.active_days, goal: row.goal, pick, ...reward }),
+        JSON.stringify({ weekStart, activeDays: row.active_days, goal: row.goal, ...reward }),
       ]);
-      if (pick === 'charm') await prepare(tx, { kind: 'ward', amount: 1 });
-      const hours = pick === 'rations' ? RATION_HOURS : 0;
-      return { ...reward, pick, hours, banked: await walk(tx, hours) };
+      return reward;
     });
   }
 
-  /** The stops waiting on the road, and what the hero has prepared for the next boss (§7.8). */
+  /** The stops waiting on the road, the quests carried, and what the hero has prepared for the next boss (§7.8). */
   async road(): Promise<RoadState> {
     const rows = await this.db.all<StopRow>('SELECT * FROM road_stops ORDER BY opened_at, rowid');
     return {
       waiting: rows.filter((r) => r.answered_at === null).map(toStop),
       seen: rows.filter((r) => r.answered_at !== null && r.kind === 'landmark').map((r) => r.ref),
       preparations: await preparationsIn(this.db),
+      quests: await questsIn(this.db),
+      wardWasted: await wardWasted(this.db),
     };
   }
 
-  /** Playtest mode's stop, without a session. */
+  /** Playtest mode's stop, without a session or a wait since the last. */
   async playtestStop(): Promise<RoadStop | null> {
-    return this.db.transaction((tx) => openStop(tx, this.clock.newId(), this.clock.now()));
+    return this.db.transaction((tx) => openStop(tx, this.clock.newId(), this.clock.now(), true));
   }
 
-  /** Answers a meeting (§7.8) with its first or second choice, paying for one that costs gold. */
-  async answerMeeting(stopId: string, choice: 0 | 1): Promise<StopResult> {
-    return this.answerStop(stopId, 'meeting', async (tx, stop) => {
-      const { title, choices } = meetingOf(stop.ref);
-      const { text, gift, paid } = choices[choice];
-      const price = paid ? MEETING_PRICE * stop.zone : 0;
-      const hero = await heroIn(tx);
-      if (hero.gold < price) throw new CannotStopError(`That costs ${price} gold`);
-      if (gift.ward && (await preparationsIn(tx)).some((p) => p.kind === 'ward')) throw new CannotStopError('Your hero has a ward for the next boss already');
-      await tx.run('UPDATE hero SET gold = gold - ? WHERE id = 1', [price]);
-      await tx.run('UPDATE road_stops SET choice = ? WHERE id = ?', [choice, stopId]);
-      return { gift, preparation: gift.ward ? { kind: 'ward', amount: 1 } : null, goldSpent: price, told: { title, choice: text } };
-    });
-  }
-
-  /** Finishes a landmark's mini-game (§7.8) at a grade: the least of it is also what having it done gives. */
-  async finishLandmark(stopId: string, grade: StopGrade): Promise<StopResult> {
-    return this.answerStop(stopId, 'landmark', async (tx, stop) => {
-      const { name, game } = landmarkAt(stop.ref);
-      await tx.run('UPDATE road_stops SET grade = ? WHERE id = ?', [grade, stopId]);
-      const preparation = prepared(game, grade);
-      return { gift: {}, preparation, goldSpent: 0, told: { title: name, ...preparation } };
-    });
-  }
-
-  /**
-   * Answers one waiting stop, once. Runs the simulation up to now first, as `equip`, since a stop can
-   * change conditioning and where the hero is. The journal entry is written already seen.
-   */
-  private async answerStop(
-    stopId: string,
-    kind: StopKind,
-    act: (
-      tx: SqlExecutor,
-      stop: RoadStop,
-    ) => Promise<{ readonly gift: Gift; readonly preparation: Preparation | null; readonly goldSpent: number; readonly told: Record<string, unknown> }>,
-  ): Promise<StopResult> {
+  /** Takes one of the two quests a meeting offers (§7.8). */
+  async takeQuest(stopId: string, choice: 0 | 1): Promise<Quest> {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
-      const [row] = await tx.all<StopRow>('SELECT * FROM road_stops WHERE id = ? AND kind = ? AND answered_at IS NULL', [stopId, kind]);
-      if (!row) throw new CannotStopError('That stop is behind you already');
-      await simulate(tx, this.clock, now);
-      const { gift, preparation, goldSpent, told } = await act(tx, toStop(row));
+      const row = await waitingStop(tx, stopId, 'meeting');
+      if ((await questsIn(tx)).length >= MAX_QUESTS) throw new CannotStopError(`Your hero carries ${MAX_QUESTS} quests already`);
+      if (meetingOf(row.ref).choices[choice].gift.ward && (await wardWasted(tx))) throw new CannotStopError('A ward would be wasted now');
+      await tx.run('UPDATE road_stops SET choice = ?, answered_at = ? WHERE id = ?', [choice, now, stopId]);
+      return toQuest({ ...row, choice });
+    });
+  }
+
+  /** Walks on past a landmark, or turns both quests down (§7.8): the stop is over, and gives nothing. */
+  async passStop(stopId: string): Promise<void> {
+    await this.db.run('UPDATE road_stops SET answered_at = ? WHERE id = ? AND answered_at IS NULL', [this.clock.now(), stopId]);
+  }
+
+  /** Finishes a landmark's mini-game (§7.8) at a grade, and says what it prepared: nothing at 0. The journal entry is written already seen. */
+  async finishLandmark(stopId: string, grade: StopGrade): Promise<Preparation | null> {
+    const now = this.clock.now();
+    return this.db.transaction(async (tx) => {
+      const row = await waitingStop(tx, stopId, 'landmark');
+      const { name, game } = landmarkAt(row.ref);
+      const preparation = grade ? prepared(game, grade) : null;
       if (preparation) await prepare(tx, preparation);
-      const before = await heroIn(tx);
-      const conditioning = Math.min(CONDITIONING_MAX, before.conditioning + (gift.conditioning ?? 0));
-      const tokens = gift.tokens ?? 0;
-      await tx.run('UPDATE hero SET conditioning = ?, tokens = tokens + ? WHERE id = 1', [conditioning, tokens]);
-      await tx.run('UPDATE road_stops SET answered_at = ? WHERE id = ?', [now, stopId]);
+      await tx.run('UPDATE road_stops SET grade = ?, answered_at = ? WHERE id = ?', [grade || null, now, stopId]);
       await tx.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, 'road_stop', ?, 1)", [
         this.clock.newId(),
         now,
-        JSON.stringify({ stop: kind, ref: row.ref, ...told }),
+        JSON.stringify({ stop: 'landmark', ref: row.ref, title: name, ...preparation }),
       ]);
-      const hours = (gift.hours ?? 0) + (await boonsIn(tx)).stopHours;
-      return { conditioning: conditioning - before.conditioning, tokens, goldSpent, preparation, hours, banked: await walk(tx, hours) };
+      return preparation;
     });
+  }
+
+  /** Lets a quest go unfinished (§7.8). Its place is free for another, and nothing is said of it. */
+  async letQuestGo(questId: string): Promise<void> {
+    await this.db.run("UPDATE road_stops SET choice = NULL WHERE id = ? AND kind = 'meeting' AND done_at IS NULL", [questId]);
   }
 
   /** §8.5: the week whose forge is lit on `today`, or null. Null without a smithy. */
@@ -1044,7 +1028,7 @@ export class GameRepo {
    * before it with the power to face it. Runs the simulation up to now first, as `equip`, then
    * clears the boss and moves the hero on, gives its relic (§3.6), put on if the hero wears none,
    * and the village's festival gold (§3.5). Landmarks not visited are behind the hero then, so a stop
-   * still waiting at one becomes a meeting (§7.8). The journal entries are written already seen: the
+   * still waiting at one goes (§7.8). The journal entries are written already seen: the
    * player was there.
    */
   async defeatBoss(zone: number): Promise<BossWin> {
@@ -1052,8 +1036,7 @@ export class GameRepo {
     return this.db.transaction(async (tx) => {
       const before = await heroIn(tx);
       if (before.bossBlockedK !== zone || before.zone !== zone) throw new CannotFightError(`The hero is not at boss ${zone}`);
-      const placed = await tx.all<{ level: number }>('SELECT level FROM track_state WHERE placed_at IS NOT NULL');
-      const power = heroPower(basePower(placed.map((t) => t.level)), await gearIn(tx), before.conditioning);
+      const power = heroPower(await baseIn(tx), await gearIn(tx), before.conditioning);
       if (!canFace(zone, power)) throw new CannotFightError(`Power ${power} is not enough to face boss ${zone}`);
       const unmet = (await demandsIn(tx)).filter((d) => !d.met);
       if (unmet.length) throw new CannotFightError(`Boss ${zone} still demands ${unmet.map((d) => `${d.stat} ${d.target}`).join(' and ')}`);
@@ -1067,8 +1050,7 @@ export class GameRepo {
       const told = events.map((e) => (e.kind === 'boss_cleared' ? { ...e, relic: RELICS[zone - 1].name, festivalGold: gold } : e));
       await writeEvents(tx, this.clock, told, true);
       await setDemands(tx);
-      await passLandmarks(tx, zone);
-      await walk(tx, 0);
+      await tx.run("DELETE FROM road_stops WHERE kind = 'landmark' AND answered_at IS NULL");
       return { hero: await heroIn(tx), relic: { zone, worn }, festivalGold: gold };
     });
   }
@@ -1101,7 +1083,7 @@ export class GameRepo {
       const applied = await tx.all<{ n: number }>("SELECT COUNT(*) AS n FROM journal WHERE kind = 'comeback' AND at > ?", [newest[0].done_at]);
       if (!comebackDue(newest[0].local_date, today, applied[0].n > 0)) return false;
 
-      const tracks = (await tx.all<TrackRow>('SELECT * FROM track_state WHERE placed_at IS NOT NULL')).map(toTrack);
+      const tracks = (await tracksIn(tx)).filter((t) => t.placedAt !== null);
       for (const t of tracks) {
         const to = clampLevel(t.trackId, t.level - 1);
         if (to === t.level) continue;
@@ -1168,51 +1150,87 @@ async function boonsIn(ex: SqlExecutor): Promise<Boons> {
   return boonsOf(await villageIn(ex), h?.worn_relic ?? null);
 }
 
-/** §9.1: what a waiting chest holds and offers. */
-async function chestIn(ex: SqlExecutor, row: WeekRow): Promise<Chest> {
-  const week = toWeek(row);
-  const onTheRoad = (await heroIn(ex)).bossesCleared < ZONES.length;
-  const warded = (await preparationsIn(ex)).some((p) => p.kind === 'ward');
-  const picks: ChestPick[] = ['tokens', ...(onTheRoad ? (['rations'] as const) : []), ...(onTheRoad && !warded ? (['charm'] as const) : [])];
-  return { ...week, holds: chestReward(week), extraTokens: chestTokens(week), picks };
-}
-
 interface StopRow {
   id: string;
+  opened_at: string;
   zone: number;
   kind: StopKind;
   ref: string;
   choice: number | null;
   answered_at: string | null;
+  progress: number;
+  done_at: string | null;
 }
 
 const toStop = (r: StopRow): RoadStop => ({ id: r.id, zone: r.zone, kind: r.kind, ref: r.ref });
+const toQuest = (r: StopRow): Quest => ({ id: r.id, zone: r.zone, ref: r.ref, choice: r.choice === 1 ? 1 : 0, progress: r.progress });
 
-/** §7.8: the stop a session opens: the landmark the hero has come to, or a meeting. None once the Dragon has fallen. */
-async function openStop(ex: SqlExecutor, id: string, now: string): Promise<RoadStop | null> {
+/**
+ * §7.8: the stop a session opens: the landmark the hero has come to, or somebody with a quest when one
+ * is due (`force`: due or not, for playtest mode). The meeting is seeded by the stop's id, so the same
+ * session always meets the same.
+ */
+async function openStop(ex: SqlExecutor, id: string, now: string, force = false): Promise<RoadStop | null> {
   const hero = await heroIn(ex);
-  if (hero.bossesCleared >= ZONES.length) return null;
-  const given = await ex.all<{ ref: string }>("SELECT ref FROM road_stops WHERE kind = 'landmark'");
-  const landmark = landmarkReached(hero, given.map((r) => r.ref));
-  const stop: RoadStop = { id, zone: hero.zone, kind: landmark ? 'landmark' : 'meeting', ref: landmark ?? (await meetingFor(ex, id)) };
+  const rows = await ex.all<StopRow>('SELECT * FROM road_stops ORDER BY opened_at DESC, rowid DESC');
+  let kind: StopKind = 'landmark';
+  let ref = landmarkReached(hero, rows.filter((r) => r.kind === 'landmark').map((r) => r.ref));
+  if (!ref) {
+    const met = rows.filter((r) => r.kind === 'meeting');
+    const waiting = met.some((r) => r.answered_at === null);
+    if (!force && !meetingDue({ waiting, quests: (await questsIn(ex)).length, lastMetAt: met[0]?.opened_at ?? null }, now)) return null;
+    kind = 'meeting';
+    ref = drawMeeting(met.map((r) => ({ ref: r.ref, choice: r.choice, done: r.done_at !== null })), await availableIn(ex, await readSettings(ex)), seededRng(`road-${id}`));
+  }
+  const stop: RoadStop = { id, zone: hero.zone, kind, ref };
   await ex.run('INSERT INTO road_stops (id, opened_at, zone, kind, ref) VALUES (?, ?, ?, ?, ?)', [id, now, stop.zone, stop.kind, stop.ref]);
   return stop;
 }
 
-/** The meeting for a stop, seeded by its id, so the same session always meets the same. */
-async function meetingFor(ex: SqlExecutor, id: string): Promise<string> {
-  const past = await ex.all<{ ref: string; choice: number | null }>("SELECT ref, choice FROM road_stops WHERE kind = 'meeting' ORDER BY opened_at DESC, rowid DESC");
-  return drawMeeting(past, seededRng(`road-${id}`));
+async function waitingStop(ex: SqlExecutor, id: string, kind: StopKind): Promise<StopRow> {
+  const [row] = await ex.all<StopRow>('SELECT * FROM road_stops WHERE id = ? AND kind = ? AND answered_at IS NULL', [id, kind]);
+  if (!row) throw new CannotStopError('That stop is behind you already');
+  return row;
 }
 
-/** Boss `zone` has fallen: a stop still waiting at one of its landmarks becomes a meeting, and with the Dragon the road is done. */
-async function passLandmarks(ex: SqlExecutor, zone: number): Promise<void> {
-  if (zone >= ZONES.length) {
-    await ex.run('DELETE FROM road_stops WHERE answered_at IS NULL');
-    return;
+/** The quests the hero carries, oldest first. */
+async function questsIn(ex: SqlExecutor): Promise<Quest[]> {
+  const rows = await ex.all<StopRow>("SELECT * FROM road_stops WHERE kind = 'meeting' AND choice IS NOT NULL AND done_at IS NULL ORDER BY answered_at, rowid");
+  return rows.map(toQuest);
+}
+
+/** §7.8: a ward is for the next boss, and one at most. */
+async function wardWasted(ex: SqlExecutor): Promise<RoadState['wardWasted']> {
+  if ((await heroIn(ex)).bossesCleared >= ZONES.length) return 'no boss';
+  const held = (await preparationsIn(ex)).some((p) => p.kind === 'ward');
+  const coming = (await questsIn(ex)).some((q) => meetingOf(q.ref).choices[q.choice].gift.ward);
+  return held || coming ? 'held' : null;
+}
+
+/** §7.8: counts a session toward each quest it helps, and pays any it finishes, with a journal entry, already seen. */
+async function advanceQuests(ex: SqlExecutor, clock: Clock, session: Session, tavernTokens: number, now: string): Promise<QuestStep[]> {
+  const steps: QuestStep[] = [];
+  for (const q of await questsIn(ex)) {
+    const { title, choices } = meetingOf(q.ref);
+    const { text, goal, gift } = choices[q.choice];
+    if (!countsToward(goal, session)) continue;
+    const quest = { ...q, progress: q.progress + 1 };
+    // A ward earned after the last boss has nobody to be for: tokens instead.
+    const paid = gift.ward && (await heroIn(ex)).bossesCleared >= ZONES.length ? { tokens: 4 } : gift;
+    const reward = quest.progress >= goal.count ? questReward(paid, q.zone, tavernTokens) : null;
+    await ex.run('UPDATE road_stops SET progress = ?, done_at = ? WHERE id = ?', [quest.progress, reward ? now : null, q.id]);
+    if (reward) {
+      await ex.run('UPDATE hero SET tokens = tokens + ?, gold = gold + ? WHERE id = 1', [reward.tokens, reward.gold]);
+      if (reward.ward) await prepare(ex, { kind: 'ward', amount: 1 });
+      await ex.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, 'road_stop', ?, 1)", [
+        clock.newId(),
+        now,
+        JSON.stringify({ stop: 'quest', ref: q.ref, title, choice: text, ...reward }),
+      ]);
+    }
+    steps.push({ quest, reward });
   }
-  const passed = await ex.all<{ id: string }>("SELECT id FROM road_stops WHERE kind = 'landmark' AND answered_at IS NULL ORDER BY opened_at, rowid");
-  for (const { id } of passed) await ex.run("UPDATE road_stops SET kind = 'meeting', ref = ? WHERE id = ?", [await meetingFor(ex, id), id]);
+  return steps;
 }
 
 /** What the hero has prepared for the next boss, in a steady order. */
@@ -1227,18 +1245,19 @@ async function prepare(ex: SqlExecutor, p: Preparation): Promise<void> {
   await ex.run('INSERT OR REPLACE INTO preparations (zone, kind, amount) VALUES ((SELECT bosses_cleared + 1 FROM hero WHERE id = 1), ?, ?)', [p.kind, p.amount]);
 }
 
-/**
- * Walks `hours` now, on top of any that were waiting, as far as the zone's end (§7.8); a hero camped
- * there walks nowhere. Returns how many are left to wait for the road to open.
- */
-async function walk(ex: SqlExecutor, hours: number): Promise<number> {
-  const hero = await heroIn(ex);
-  const total = hero.bankedHours + hours;
-  if (total === 0) return 0;
-  const [t] = await ex.all<{ level: number }>("SELECT level FROM track_state WHERE track_id = 'walk'");
-  const { position, left } = hero.bossBlockedK === hero.zone ? { position: hero.position, left: total } : walkAhead(hero, t?.level ?? 1, total);
-  await ex.run('UPDATE hero SET position = ?, banked_hours = ? WHERE id = 1', [position, left]);
-  return left;
+/** Every track unlocked, with its training (§7.1): the sessions at its level since its most recent change, as §6.1's window. */
+async function tracksIn(ex: SqlExecutor): Promise<TrackState[]> {
+  const rows = await ex.all<TrackRow>('SELECT * FROM track_state');
+  const logged = await ex.all<{ track_id: string; tier: Tier }>(
+    `SELECT s.track_id, s.tier FROM sessions s JOIN track_state t ON t.track_id = s.track_id AND t.level = s.level_at_session
+     WHERE s.done_at > COALESCE((SELECT MAX(c.at) FROM level_changes c WHERE c.track_id = s.track_id), '')`,
+  );
+  return rows.map((r) => toTrack(r, trainingOf(logged.filter((s) => s.track_id === r.track_id).map((s) => s.tier))));
+}
+
+/** `base` (§7.1), from the placed tracks. */
+async function baseIn(ex: SqlExecutor): Promise<number> {
+  return basePower((await tracksIn(ex)).filter((t) => t.placedAt !== null));
 }
 
 async function forgeIn(ex: SqlExecutor, today: LocalDate): Promise<LocalDate | null> {
@@ -1323,10 +1342,10 @@ async function simulate(ex: SqlExecutor, clock: Clock, until: string): Promise<S
   const [row] = await ex.all<HeroRow>('SELECT * FROM hero WHERE id = 1');
   if (!row) return { steps: 0, events: [], from: null, to: null };
   const from = { zone: row.zone, position: row.position };
-  const tracks = await ex.all<TrackRow>('SELECT * FROM track_state');
-  const base = basePower(tracks.filter((t) => t.placed_at !== null).map((t) => t.level));
+  const tracks = await tracksIn(ex);
+  const base = basePower(tracks.filter((t) => t.placedAt !== null));
   const gear = await gearIn(ex);
-  const walkLevel = tracks.find((t) => t.track_id === 'walk')?.level ?? 1;
+  const walkLevel = tracks.find((t) => t.trackId === 'walk')?.level ?? 1;
 
   const { graceDays } = await boonsIn(ex);
 
@@ -1338,7 +1357,6 @@ async function simulate(ex: SqlExecutor, clock: Clock, until: string): Promise<S
     await writeEvents(ex, clock, result.events, false);
   }
   await setDemands(ex);
-  await walk(ex, 0);
   return outcome;
 }
 
@@ -1381,7 +1399,7 @@ async function heroIn(ex: SqlExecutor): Promise<Hero> {
   return toHero(r);
 }
 
-/** Every column but the tokens, the relic and the banked hours, which the simulation never touches. */
+/** Every column but the tokens and the relic, which the simulation never touches. */
 async function writeHero(ex: SqlExecutor, s: HeroState): Promise<void> {
   await ex.run(
     `UPDATE hero SET conditioning = ?, zone = ?, position = ?, frontier_zone = ?, bosses_cleared = ?,

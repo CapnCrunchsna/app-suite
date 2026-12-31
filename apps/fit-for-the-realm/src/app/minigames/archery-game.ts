@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, effect, ElementRef, inj
 import { IonButton } from '@ionic/angular/ion-button';
 import { paint, reducedMotion } from '../hero/paint';
 import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
-import { ARROWS, DRAW_MS, FINE_SCORE, loose, rangeGrade, rangeOver, rangeScore, shakeAt, STEADY_MS, startRange, windOf, type Hit, type Range } from './archery';
+import { ARROWS, DRAW_MS, FAIR_SCORE, FINE_SCORE, loose, rangeGrade, rangeOver, rangeScore, shakeAt, STEADY_MS, startRange, windOf, type Hit, type Range } from './archery';
 import { drawArchery, targetIn } from './archery-art';
 
 /** How long an arrow is in the air. */
@@ -33,7 +33,7 @@ const FLIGHT_MS = 420;
       <section class="end" role="status">
         <h2>{{ score() }} of {{ arrows * 10 }}</h2>
         @if (practice()) {
-          <p>At a landmark, {{ fine }} or more would start the next boss 2 health down, and less than that 1.</p>
+          <p>At a landmark, {{ fair }} or more would start the next boss 1 health down, and {{ fine }} or more 2.</p>
           <ion-button expand="block" (click)="again()">Again</ion-button>
         }
       </section>
@@ -55,6 +55,7 @@ export class ArcheryGame {
 
   protected readonly Math = Math;
   protected readonly fine = FINE_SCORE;
+  protected readonly fair = FAIR_SCORE;
   protected readonly arrows = ARROWS;
   protected readonly range = signal<Range>(startRange());
   protected readonly said = signal('');

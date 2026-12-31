@@ -1,8 +1,8 @@
 /**
  * Brewing at a landmark (spec §7.8). A recipe names a potion's colour as three
  * humours, Heat, Bloom and Murk, each 0–4. Each herb shifts them; reach the recipe in as few
- * herbs as the brewer would (par). Six herbs at most, then the brew is spoiled, though even that
- * is drinkable: the draught it makes gives a heart in the next duel, and one at par more. Pure rules.
+ * herbs as the brewer would (par). Six herbs at most, then the brew is spoiled and no use. The
+ * draught it makes gives a heart in the next duel, and one at par more. Pure rules.
  */
 
 import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
@@ -25,6 +25,8 @@ export const HERBS: readonly Herb[] = [
 export const HUMOUR_NAMES = ['Heat', 'Bloom', 'Murk'] as const;
 export const MAX_HUMOUR = 4;
 export const MAX_HERBS = 6;
+/** The easiest recipe there is. */
+export const MIN_PAR = 4;
 
 export interface Brew {
   readonly target: Humours;
@@ -62,14 +64,14 @@ export function parOf(target: Humours): number {
   return Infinity;
 }
 
-/** A recipe three or four herbs away: a random brewing, kept only if it can't be made shorter. */
+/** A recipe four or five herbs away: a random brewing, kept only if it can't be made shorter. */
 export function startBrew(rng: () => number = Math.random): Brew {
   for (;;) {
     let pot = EMPTY;
-    const length = 3 + Math.floor(rng() * 2);
+    const length = MIN_PAR + Math.floor(rng() * 2);
     for (let i = 0; i < length; i++) pot = mix(pot, HERBS[Math.floor(rng() * 3)]);
     const par = parOf(pot);
-    if (par >= 3) return { target: pot, pot: EMPTY, added: [], par };
+    if (par >= MIN_PAR) return { target: pot, pot: EMPTY, added: [], par };
   }
 }
 
@@ -90,7 +92,7 @@ export function brewGrade(b: Brew): 'perfect' | 'good' | 'spoiled' {
   return b.added.length <= b.par ? 'perfect' : 'good';
 }
 
-export const stopGradeOf = (b: Brew): StopGrade => (brewGrade(b) === 'perfect' ? 2 : 1);
+export const stopGradeOf = (b: Brew): StopGrade => ({ perfect: 2, good: 1, spoiled: 0 } as const)[brewGrade(b)];
 
 /** The potion's colour on screen. */
 export const colourOf = (h: Humours): string => `rgb(${50 + 45 * h[0]}, ${50 + 45 * h[1]}, ${60 + 45 * h[2]})`;

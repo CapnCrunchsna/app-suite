@@ -1,6 +1,6 @@
 import { landing, loose, pointsAt, rangeGrade, rangeOver, rangeScore, shakeAt, startRange, STEADY_MS, WIND_CARRY, type Range } from './archery';
-import { addHerb, brewGrade, brewOver, HERBS, MAX_HERBS, mix, parOf, pourOut, solved, startBrew, stopGradeOf, type Brew } from './brewing';
-import { answer, FEINTS_FROM, FINE_LENGTH, showMs, shown, sparGrade, startSpar, type Spar } from './sparring';
+import { addHerb, brewGrade, brewOver, HERBS, MAX_HERBS, MIN_PAR, mix, parOf, pourOut, solved, startBrew, stopGradeOf, type Brew } from './brewing';
+import { answer, FAIR_LENGTH, FEINTS_FROM, FINE_LENGTH, showMs, shown, sparGrade, startSpar, type Spar } from './sparring';
 
 describe('brewing', () => {
   it('mixes within 0–4 and finds the fewest herbs to a recipe', () => {
@@ -13,17 +13,21 @@ describe('brewing', () => {
     expect(parOf(mix(mix([0, 0, 0], moss), cap))).toBe(2);
   });
 
-  it('starts a recipe at least three herbs away; made at par is perfect; six wrong herbs spoil it', () => {
+  it('starts a recipe at least four herbs away, within the six allowed; made at par is perfect; six wrong herbs spoil it', () => {
     let seed = 7;
     const rng = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-    for (let i = 0; i < 20; i++) expect(startBrew(rng).par).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < 50; i++) {
+      const { par } = startBrew(rng);
+      expect([par >= MIN_PAR, par < MAX_HERBS]).toEqual([true, true]);
+    }
     // Mossleaf, Emberroot, Mossleaf: [0,2,0], [2,1,0], [2,3,0].
     const brew: Brew = { target: [2, 3, 0], pot: [0, 0, 0], added: [], par: parOf([2, 3, 0]) };
     const made = ['moss', 'ember', 'moss'].reduce((b, id) => addHerb(b, id), brew);
     expect([solved(made), brewOver(made), made.par, brewGrade(made)]).toEqual([true, true, 3, 'perfect']);
     const spoiled = Array.from({ length: MAX_HERBS }).reduce<Brew>((b) => addHerb(b, 'water'), brew);
     expect([brewOver(spoiled), brewGrade(spoiled), addHerb(spoiled, 'moss')]).toEqual([true, 'spoiled', spoiled]);
-    expect([stopGradeOf(made), stopGradeOf(spoiled)]).toEqual([2, 1]);
+    const slow = ['water', 'moss', 'ember', 'moss'].reduce((b, id) => addHerb(b, id), brew);
+    expect([made, slow, spoiled].map(stopGradeOf)).toEqual([2, 1, 0]);
     expect(pourOut(spoiled)).toMatchObject({ pot: [0, 0, 0], added: [] });
   });
 });
@@ -51,7 +55,7 @@ describe('sparring', () => {
     // Lengths 5 to 9.
     expect(counts).toEqual([0, 1, 1, 2, 2]);
     expect(FEINTS_FROM).toBe(6);
-    expect([sparGrade({ ...s, best: FINE_LENGTH }), sparGrade({ ...s, best: FINE_LENGTH - 1 })]).toEqual([2, 1]);
+    expect([FINE_LENGTH, FINE_LENGTH - 1, FAIR_LENGTH, FAIR_LENGTH - 1].map((best) => sparGrade({ ...s, best }))).toEqual([2, 1, 1, 0]);
   });
 });
 
@@ -71,8 +75,8 @@ describe('archery', () => {
     expect(r.hits.map((h) => h.points)).toEqual([10, 10, 10]);
     expect([rangeOver(r), rangeScore(r), loose(r, 0, 1000)]).toEqual([true, 30, r]);
     expect(startRange(() => 0.5).winds).toEqual([0, 0, 0]);
-    // 18 is a fine showing: 7 and 7 and 4.
+    // A fine showing takes a gold; a fair one is three fours.
     const scored = (points: number[]): Range => ({ winds: [0, 0, 0], hits: points.map((p) => ({ x: 0, y: 0, points: p })) });
-    expect([rangeGrade(scored([7, 7, 4])), rangeGrade(scored([10, 7, 0]))]).toEqual([2, 1]);
+    expect([[10, 7, 7], [7, 7, 7], [4, 4, 4], [7, 4, 0]].map((p) => rangeGrade(scored(p)))).toEqual([2, 1, 1, 0]);
   });
 });

@@ -29,7 +29,7 @@ import { addHerb, brewGrade, brewOver, colourOf, HERBS, HUMOUR_NAMES, MAX_HERBS,
       <section class="end" role="status">
         <h2>{{ verdict() }}</h2>
         @if (practice()) {
-          <p>At a landmark, any draught is a heart in the next duel, and a perfect one gives longer to answer too.</p>
+          <p>At a landmark, a good brew is a heart in the next duel, and a perfect one gives longer to answer too.</p>
           <div class="row-buttons">
             @if (!solvedNow()) {
               <ion-button fill="outline" (click)="again()">Pour out</ion-button>
@@ -81,7 +81,7 @@ export class BrewingGame {
   protected readonly brew = signal<Brew>(startBrew());
   protected readonly over = computed(() => brewOver(this.brew()));
   protected readonly solvedNow = computed(() => solved(this.brew()));
-  protected readonly verdict = computed(() => ({ perfect: 'A perfect brew', good: 'A good brew', spoiled: 'Off the recipe, but drinkable' })[brewGrade(this.brew())]);
+  protected readonly verdict = computed(() => ({ perfect: 'A perfect brew', good: 'A good brew', spoiled: 'Off the recipe' })[brewGrade(this.brew())]);
 
   protected colour(h: Humours): string {
     return colourOf(h);

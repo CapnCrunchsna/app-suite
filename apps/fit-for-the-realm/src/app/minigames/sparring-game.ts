@@ -3,7 +3,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
 import type { StopGrade } from '@metrum/fit-for-the-realm-domain';
-import { answer, DRILLS, FINE_LENGTH, showMs, shown, sparGrade, startSpar, type Drill, type Spar } from './sparring';
+import { answer, DRILLS, FAIR_LENGTH, FINE_LENGTH, showMs, shown, sparGrade, startSpar, type Drill, type Spar } from './sparring';
 
 const NAMES: Readonly<Record<Drill, string>> = { strike: 'Strike', guard: 'Guard', dodge: 'Dodge' };
 const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', dodge: '↷' };
@@ -27,7 +27,7 @@ const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', d
       <section class="end" role="status">
         <h2>{{ s.best }} in a row</h2>
         @if (practice()) {
-          <p>At a landmark, {{ fine }} or more would start your great blow 2 steps charged, and less than that 1.</p>
+          <p>At a landmark, {{ fair }} or more would start your great blow 1 step charged, and {{ fine }} or more 2.</p>
           <ion-button expand="block" (click)="start()">Again</ion-button>
         }
       </section>
@@ -63,6 +63,7 @@ export class SparringGame {
   protected readonly names = NAMES;
   protected readonly marks = MARKS;
   protected readonly fine = FINE_LENGTH;
+  protected readonly fair = FAIR_LENGTH;
   protected readonly done = () => this.spar().over || (!this.practice() && this.spar().best >= FINE_LENGTH);
   protected readonly spar = signal<Spar>(startSpar());
   protected readonly phase = signal<'idle' | 'show' | 'answer'>('idle');

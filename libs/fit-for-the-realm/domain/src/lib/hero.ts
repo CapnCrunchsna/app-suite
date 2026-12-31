@@ -21,9 +21,23 @@ export const SESSION_REWARDS: Readonly<Record<Tier, { readonly conditioning: num
   hard: { conditioning: 336, tokens: 3 },
 };
 
-/** `base = Σ over placed tracks of 10 × L`. */
-export function basePower(placedLevels: readonly number[]): number {
-  return placedLevels.reduce((sum, level) => sum + 10 * level, 0);
+/** What a session adds to its track's training (§7.1). A level is worth 10. */
+export const TRAINING_POINTS: Readonly<Record<Tier, number>> = { easy: 1, medium: 1, hard: 2 };
+/** Training stops short of the level itself: the level up is still the bigger step. */
+export const TRAINING_CAP = 8;
+
+/** A track's training: the sessions logged at its level since it last changed, up to the cap. */
+export const trainingOf = (tiers: readonly Tier[]): number => Math.min(TRAINING_CAP, tiers.reduce((sum, t) => sum + TRAINING_POINTS[t], 0));
+
+/** What a track brings to power: its level, and how far it has trained toward the next. */
+export interface Trained {
+  readonly level: number;
+  readonly training: number;
+}
+
+/** `base = Σ over placed tracks of 10 × L + training`. */
+export function basePower(placed: readonly Trained[]): number {
+  return placed.reduce((sum, t) => sum + 10 * t.level + t.training, 0);
 }
 
 /** `G = Σ over equipped items of (power + tempers)`. */
@@ -83,11 +97,12 @@ export interface BossHint {
   readonly promotionsAway: number;
 }
 
-/** §7.5. */
-export function bossHint(bossPower: number, base: number, gear: number, conditioning: number): BossHint {
+/** §7.5. Promotions are counted from the levels alone, since a level up spends its track's training. */
+export function bossHint(bossPower: number, placed: readonly Trained[], gear: number, conditioning: number): BossHint {
   const neededBase = (bossPower * 672000) / ((100 + gear) * (CONDITIONING_MAX + conditioning));
+  const levels = placed.reduce((sum, t) => sum + 10 * t.level, 0);
   return {
-    fullPower: heroPower(base, gear, CONDITIONING_MAX),
-    promotionsAway: Math.max(1, Math.ceil((neededBase - base) / 10)),
+    fullPower: heroPower(basePower(placed), gear, CONDITIONING_MAX),
+    promotionsAway: Math.max(1, Math.ceil((neededBase - levels) / 10)),
   };
 }

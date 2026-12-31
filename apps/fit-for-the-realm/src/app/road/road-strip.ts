@@ -34,7 +34,7 @@ import { GAME_NAMES, placesOf, PREP_GLYPHS, PREP_KINDS, PREP_NAMES, prepShort } 
     </ul>
   `,
   styles: `
-    :host { display: block; margin: 0 0 18px; }
+    :host { display: block; margin: 14px 4px 18px; }
     .path { position: relative; height: 6px; margin: 14px 32px 12px 6px; border-radius: 3px; background: var(--ion-color-light); }
     .walked { height: 100%; border-radius: 3px; background: var(--ion-color-primary); }
     .path span { position: absolute; top: 50%; transform: translate(-50%, -50%); }

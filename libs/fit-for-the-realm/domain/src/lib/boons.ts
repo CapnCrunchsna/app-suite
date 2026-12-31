@@ -1,6 +1,6 @@
 /**
  * What the village (spec §3.5) and the relic the hero wears (§3.6) add up to. The rules that take
- * a boon read it from here: drain (§7.2), session rewards (§8.1), tempering (§8.3), the road's stops (§7.8) and duels (§7.6).
+ * a boon read it from here: drain (§7.2), session rewards (§8.1), tempering (§8.3), quests (§7.8) and duels (§7.6).
  */
 
 import { BUILDINGS, RELICS, type Boon, type BuildingId } from '@metrum/fit-for-the-realm-content';
@@ -13,7 +13,7 @@ export const NO_BOONS: Boons = {
   temperOff: 0,
   sessionGold: 0,
   sessionTokens: 0,
-  stopHours: 0,
+  questTokens: 0,
   hearts: 0,
   answerMs: 0,
   strike: 0,

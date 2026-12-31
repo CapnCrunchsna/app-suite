@@ -1,6 +1,6 @@
 /**
  * What a building (spec §3.5) or a boss's relic (§3.6) gives. Every one acts on exercise, on what
- * exercise has earned, on the road's stops, or inside a duel: none adds power by itself (§14.4). Absent means nothing.
+ * exercise has earned, on quests, or inside a duel: none adds power by itself (§14.4). Absent means nothing.
  */
 export interface Boon {
   /** Whole days more before conditioning starts to drain (§7.2). */
@@ -13,8 +13,8 @@ export interface Boon {
   readonly sessionGold?: number;
   /** Effort tokens more for each session logged (§8.1). */
   readonly sessionTokens?: number;
-  /** Hours walked at each stop on the road, on top of what it gives (§7.8). */
-  readonly stopHours?: number;
+  /** Effort tokens more for each quest finished (§7.8). */
+  readonly questTokens?: number;
   /** Hearts more in a duel (§7.6). */
   readonly hearts?: number;
   /** Milliseconds more to answer each sign. */
