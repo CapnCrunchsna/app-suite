@@ -1,6 +1,6 @@
 /**
  * What the hero fights (spec §3.3, §7.6): each zone's lesser foes, met constantly on the road
- * (§12), and each boss's tells for the duel. Data only.
+ * (§12), how each boss fights and its tells for the duel, and the moves the hero can learn for it. Data only.
  */
 
 /** What a boss is about to do: a blow to dodge, a jab to block, or an opening to hit. */
@@ -56,6 +56,80 @@ export const BOSS_TELLS: readonly BossTells[] = [
     rage: { heavy: 'A light climbs its throat, scale by scale.', quick: 'One claw taps, twice.', open: 'It glances up at the sky it used to own.' },
   },
 ];
+
+/**
+ * How a round of a duel goes: `signs`, one tell read and answered; `run`, several blows shown, then
+ * answered from memory; `far`, the boss out of reach and a weak spot to hit as it crosses the mark.
+ */
+export type FightStyle = 'signs' | 'run' | 'far';
+
+/**
+ * A rule only some bosses have. `twice`: a second blow follows each, with less time to answer. `heals`:
+ * an opening not struck gives it health back. `fog`: part of a sign, or the middle of the weak spot's
+ * path, is hidden. `steals`: a blow that lands takes the hero's charge.
+ */
+export type Trick = 'twice' | 'heals' | 'fog' | 'steals';
+
+export interface Fight {
+  /** Chosen with its rounds: a run or a good shot does more damage than one sign answered. */
+  readonly health: number;
+  /** In order, each for an equal share of the boss's health. */
+  readonly styles: readonly FightStyle[];
+  readonly tricks: readonly Trick[];
+  /** What is told of it before the duel. */
+  readonly known: string;
+}
+
+/** Indexed by `k - 1`. */
+export const BOSS_FIGHTS: readonly Fight[] = [
+  { health: 14, styles: ['signs'], tricks: [], known: 'It is honest, for a boar: it always shows what is coming.' },
+  { health: 16, styles: ['signs'], tricks: ['twice'], known: 'It never bites just once. A second blow follows each one, quicker than the first.' },
+  { health: 21, styles: ['signs'], tricks: ['heals'], known: 'It heals. Strike at every opening, or it gets some of its health back.' },
+  { health: 24, styles: ['far'], tricks: ['fog'], known: 'She stays across the water, and only her lantern gives her away. Fog hides the middle of its path.' },
+  { health: 30, styles: ['signs'], tricks: ['steals'], known: 'He is a thief. Any blow of his that lands takes your charge as well.' },
+  { health: 26, styles: ['run'], tricks: [], known: 'It fights by the drill book: a whole run of blows, shown first. Answer them from memory.' },
+  { health: 32, styles: ['far'], tricks: [], known: 'You will not reach it with a sword. There is a crack in the stone, and it moves as the Giant does.' },
+  { health: 40, styles: ['signs'], tricks: ['fog'], known: 'Snow blows across its signs, and hides part of each one.' },
+  { health: 32, styles: ['run'], tricks: ['steals'], known: 'She draws her blows in the ash before she throws them. If one lands, it burns your charge away.' },
+  { health: 42, styles: ['far', 'signs', 'run'], tricks: ['twice'], known: 'It fights from the air first, then on the ground, striking twice. At the end it throws everything it has.' },
+];
+
+/** A move learned at sparring or from a quest (§7.6). One is taken into each duel, and charged by right answers. */
+export type MoveId = 'great' | 'wind' | 'eye';
+
+export interface MoveRank {
+  readonly damage: number;
+  /** Hearts it gives back. */
+  readonly hearts: number;
+  /** Rounds seen through after it. */
+  readonly sight: number;
+  readonly does: string;
+}
+
+export interface DuelMove {
+  readonly id: MoveId;
+  readonly name: string;
+  readonly glyph: string;
+  /** What it does at each rank. */
+  readonly ranks: readonly [MoveRank, MoveRank, MoveRank];
+}
+
+const rank = (damage: number, hearts: number, sight: number, does: string): MoveRank => ({ damage, hearts, sight, does });
+
+/** The hero starts with the first. */
+export const DUEL_MOVES: readonly DuelMove[] = [
+  { id: 'great', name: 'Great blow', glyph: '💥', ranks: [rank(4, 0, 0, '4 damage.'), rank(5, 0, 0, '5 damage.'), rank(6, 0, 0, '6 damage.')] },
+  { id: 'wind', name: 'Second wind', glyph: '💨', ranks: [rank(2, 1, 0, '2 damage, and 1 heart back.'), rank(3, 1, 0, '3 damage, and 1 heart back.'), rank(3, 2, 0, '3 damage, and 2 hearts back.')] },
+  {
+    id: 'eye',
+    name: 'Clear eye',
+    glyph: '👁️',
+    ranks: [rank(1, 0, 2, '1 damage, and you see through the next 2 rounds.'), rank(2, 0, 2, '2 damage, and you see through the next 2 rounds.'), rank(3, 0, 2, '3 damage, and you see through the next 2 rounds.')],
+  },
+];
+
+/** What seeing through a round means, whatever kind of round it is. */
+export const SIGHT = 'Signs are named, a run of blows stays in view, and a weak spot is twice as big.';
 
 /** How a lesser foe is drawn (§12). */
 export type FoeShape = 'rat' | 'bird' | 'spider' | 'imp' | 'slime' | 'wisp' | 'bones';

@@ -27,7 +27,7 @@ const MARKS: Readonly<Record<Drill, string>> = { strike: '⚔', guard: '🛡', d
       <section class="end" role="status">
         <h2>{{ s.best }} in a row</h2>
         @if (practice()) {
-          <p>At a landmark, {{ fair }} or more would start your great blow 1 step charged, and {{ fine }} or more 2.</p>
+          <p>At a landmark, {{ fair }} or more would start your duel move 1 step charged. {{ fine }} or more is 2 steps, and a lesson.</p>
           <ion-button expand="block" (click)="start()">Again</ion-button>
         }
       </section>

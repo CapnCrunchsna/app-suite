@@ -3,8 +3,8 @@
  * and the way into its duel (§7.6), or the hint when camped short of it (§7.5), the road as one
  * scene per zone with a rematch at each beaten boss, power with its breakdown, the
  * conditioning bar and its state (§7.2), stats per track, what tokens and gold are for, the
- * equipment slots with equip, temper and let go (§8.2–8.4) and the relic worn (§3.6), and the
- * journal. Its Village side raises the village with gold (§3.5). Opening the tab runs the simulation up to now (§7.3).
+ * equipment slots with equip, temper and let go (§8.2–8.4) and the relic worn (§3.6), the duel
+ * moves (§7.6), and the journal. Its Village side raises the village with gold (§3.5). Opening the tab runs the simulation up to now (§7.3).
  */
 
 import { DecimalPipe } from '@angular/common';
@@ -42,6 +42,7 @@ import {
 } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
 import { Duels } from '../fight/duels';
+import { MovesList } from '../fight/moves-list';
 import { appClock } from '../platform/playtest';
 import { RoadStrip } from '../road/road-strip';
 import { placesOf, type Place } from '../road/road-text';
@@ -136,6 +137,7 @@ interface View {
     IonSegment,
     IonSegmentButton,
     IonLabel,
+    MovesList,
     VillageView,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -378,6 +380,14 @@ interface View {
         </ion-card>
 
         <ion-card>
+          <ion-card-header><ion-card-subtitle>Duel moves</ion-card-subtitle></ion-card-header>
+          <ion-card-content>
+            <p class="why">You take one into each duel, and right answers charge it. A fine showing at sparring teaches you more, and so do some quests.</p>
+            <ffr-moves-list />
+          </ion-card-content>
+        </ion-card>
+
+        <ion-card>
           <ion-card-header><ion-card-subtitle>Journal</ion-card-subtitle></ion-card-header>
           <ion-card-content>
             <ul class="journal">
@@ -466,6 +476,7 @@ export class HeroPage implements ViewWillEnter {
   /** A duel is open over the page, so the road's fighting can stop. */
   protected readonly fighting = signal(false);
   private readonly strip = viewChild<ElementRef<HTMLElement>>('strip');
+  private readonly moves = viewChild(MovesList);
   private shownZone = 0;
   protected readonly view = signal<View | null>(null);
   protected readonly failure = signal<string | null>(null);
@@ -659,6 +670,7 @@ export class HeroPage implements ViewWillEnter {
         festival: village.length ? feastFor(falls[falls.length - 1], appClock.now()) : null,
       });
       this.failure.set(null);
+      void this.moves()?.refresh();
       this.centreRoad(hero.zone);
     } catch (error) {
       this.failure.set(error instanceof Error ? error.message : String(error));

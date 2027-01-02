@@ -27,6 +27,6 @@ export const RELICS: readonly Relic[] = [
   relic(6, 'Hollow Helm', '🎖️', { wards: 1 }, 'Turns aside one blow that lands in every duel.'),
   relic(7, 'Giant’s Heartstone', '💎', { hearts: 2 }, 'Two more hearts in every duel.'),
   relic(8, 'Wyrm’s Tear', '💧', { answerMs: 600 }, 'Longer to answer each sign in every duel.'),
-  relic(9, 'Witch’s Ember', '🔥', { focus: 1 }, 'The great blow starts part charged in every duel.'),
+  relic(9, 'Witch’s Ember', '🔥', { focus: 1 }, 'Your move starts part charged in every duel.'),
   relic(10, 'Dragon Scale', '🐉', { sessionTokens: 1 }, 'One more effort token for every task you log.'),
 ];

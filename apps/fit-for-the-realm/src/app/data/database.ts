@@ -13,9 +13,7 @@ import { Capacitor } from '@capacitor/core';
 import { migrate } from '@metrum/fit-for-the-realm-data';
 import type { SqlDb } from '@metrum/shared-sqlite';
 import { capacitorSqlDb } from '@metrum/shared-sqlite-capacitor';
-import { appClock } from '../platform/playtest';
-
-const DB_NAME = 'fit_for_the_realm';
+import { appClock, databaseName } from '../platform/playtest';
 
 @Injectable({ providedIn: 'root' })
 export class Database {
@@ -36,6 +34,7 @@ export class Database {
 
 async function open(): Promise<{ db: SqlDb; version: number }> {
   const platform = Capacitor.getPlatform();
+  const name = databaseName();
   const sqlite = new SQLiteConnection(CapacitorSQLite);
 
   if (platform === 'web') {
@@ -56,14 +55,14 @@ async function open(): Promise<{ db: SqlDb; version: number }> {
   }
 
   const consistent = (await sqlite.checkConnectionsConsistency()).result;
-  const exists = (await sqlite.isConnection(DB_NAME, false)).result;
+  const exists = (await sqlite.isConnection(name, false)).result;
   const conn =
     consistent && exists
-      ? await sqlite.retrieveConnection(DB_NAME, false)
-      : await sqlite.createConnection(DB_NAME, false, 'no-encryption', 1, false);
+      ? await sqlite.retrieveConnection(name, false)
+      : await sqlite.createConnection(name, false, 'no-encryption', 1, false);
   await conn.open();
 
-  const db = capacitorSqlDb(conn, platform === 'web' ? () => sqlite.saveToStore(DB_NAME) : null);
+  const db = capacitorSqlDb(conn, platform === 'web' ? () => sqlite.saveToStore(name) : null);
   const version = await migrate(db, appClock);
   return { db, version };
 }

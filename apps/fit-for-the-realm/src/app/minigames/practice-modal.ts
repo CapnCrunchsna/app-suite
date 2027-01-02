@@ -50,7 +50,7 @@ const PICKS: readonly { readonly id: Pick; readonly name: string }[] = [
         <p class="how">Match the recipe's colour. Each herb shifts the pot's <strong>Heat</strong>, <strong>Bloom</strong> and <strong>Murk</strong>; none goes below empty or above four. Six herbs at most, and the brewer would use fewer.</p>
         <ffr-brewing-game />
       } @else if (pick() === 'sparring') {
-        <p class="how">The trainer shows a sequence of strikes, guards and dodges. <strong>Repeat it.</strong> Each time you do, it grows by one and goes a little faster. From six on the trainer also <strong>feints</strong>: a red ✕ that you must leave out. One slip ends the session.</p>
+        <p class="how">The trainer shows a sequence of strikes, guards and dodges. <strong>Repeat it.</strong> Each time you do, a new one comes, longer by one and a little faster. From five on the trainer also <strong>feints</strong>: a red ✕ that you must leave out. One slip ends the session.</p>
         <ffr-sparring-game />
       } @else {
         <p class="how">A glow sweeps along the hot metal. <strong>Strike</strong> while it is over the heart, the brightest part. Each heat is different: the heart moves, narrows, and some heats surge through the middle. Five strikes, each faster than the last.</p>

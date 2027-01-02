@@ -205,7 +205,17 @@ too easy to skip. It picked quests next.
 - **Landmarks are earned:** no more having it done, and a poor showing prepares nothing.
 - **The week chest** simply holds the tokens everyone picked, and **Today** puts the task before the extras.
 
-Still to come: bosses that fight differently, duel moves, making the village yours, a second journey after the
+### Built in round 14
+
+The round 13 playtest picked "a few different kinds of fight", with tricks, and moves that get better.
+
+- **Bosses fight differently:** signs to read, runs to answer from memory, and far bosses to hit as a weak spot crosses a
+  mark; some strike twice, heal, hide in fog or steal the charge. The Dragon does all three (spec §7.6).
+- **Duel moves:** the great blow, second wind and clear eye, three ranks each, taught by lessons from sparring and quests.
+- **Quests** can ask for a small deed out in the world, and can pay a lesson or gear (§3.7).
+- **Less on Today:** one waiting card and one quest at a time.
+
+Still to come: making the village yours, a second journey after the
 Dragon, R3 and R4, and the river, the map and the bells.
 
 ## 8. The road

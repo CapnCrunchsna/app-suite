@@ -27,8 +27,8 @@ export interface PastMeeting {
   readonly done: boolean;
 }
 
-/** Quests the hero can carry at once. */
-export const MAX_QUESTS = 2;
+/** Quests the hero can carry at once. (Two until round 14, which found the game "still too busy".) */
+export const MAX_QUESTS = 1;
 /** Somebody new is met no sooner than this after the last: about the third day, whatever the time of day. */
 export const MEETING_GAP_HOURS = 60;
 
@@ -83,14 +83,18 @@ export function drawMeeting(past: readonly PastMeeting[], tracks: readonly Track
   return deck[Math.min(deck.length - 1, Math.floor(rng() * deck.length))];
 }
 
-/** Whether a session counts toward a quest's goal. */
-export const countsToward = (goal: Goal, session: { readonly trackId: TrackId; readonly tier: Tier }): boolean =>
-  (!goal.track || goal.track === session.trackId) && (!goal.hard || session.tier === 'hard');
+/** Whether a session counts toward a quest's goal. `deed`: the player says they did what the quest asks besides. */
+export const countsToward = (goal: Goal, session: { readonly trackId: TrackId; readonly tier: Tier; readonly deed?: boolean }): boolean =>
+  (!goal.track || goal.track === session.trackId) && (!goal.hard || session.tier === 'hard') && (!goal.deed || session.deed === true);
 
 export interface QuestReward {
   readonly tokens: number;
   readonly gold: number;
   readonly ward: boolean;
+  /** A duel lesson (§7.6). */
+  readonly lesson: boolean;
+  /** A piece of gear (`questDrop`). */
+  readonly gear: boolean;
 }
 
 /** What a finished quest pays: its gift, gold by the zone it was offered in, and the tavern's tokens on top. */
@@ -98,6 +102,8 @@ export const questReward = (gift: Gift, zone: number, tavernTokens = 0): QuestRe
   tokens: (gift.tokens ?? 0) + tavernTokens,
   gold: (gift.gold ?? 0) * zone,
   ward: gift.ward ?? false,
+  lesson: gift.lesson ?? false,
+  gear: gift.gear ?? false,
 });
 
 /** What a landmark's game prepares, as much of it as the grade. */

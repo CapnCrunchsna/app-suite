@@ -73,7 +73,7 @@ export const BUILDINGS: readonly Building[] = [
     name: 'Watchtower',
     levels: [
       { cost: 900, boon: { sight: 1 }, does: 'Sees which stats the next three bosses will demand.' },
-      { cost: 3600, boon: { sight: 2 }, does: 'Also learns the next boss’s signs before you meet it.' },
+      { cost: 3600, boon: { sight: 2 }, does: 'Also learns the next boss’s signs before you meet it, or how it fights if it gives none.' },
       { cost: 13500, boon: { sight: 3, feintsOffPct: 50 }, does: 'Also learns the signs it shows once hurt, and it feints half as often.' },
     ],
     story: 'From the top you can see the whole road, from Hearthfield to the smoke over the far hills. A lamp burns there every night so your hero can find the way home.',

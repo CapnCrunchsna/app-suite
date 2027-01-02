@@ -1,7 +1,7 @@
 /**
  * The Settings tab (spec §11): hero name, reminder time (§10), weekly goal (§9.1), redo
- * placement, reset progress, export data and delete all data. In playtest mode (the Playtest Hub) a
- * Playtest section moves the calendar forward so the daily loop can be played quickly.
+ * placement, back up or restore, reset progress and delete all data. On the Playtest Hub a section says which
+ * hero this is and changes over to the other, and the test hero's moves the calendar forward so the daily loop can be played quickly.
  *
  * Every field saves as soon as it holds a valid value, as in Meal Planner.
  */
@@ -30,9 +30,9 @@ import { addIcons } from 'ionicons';
 import { addOutline, removeOutline } from 'ionicons/icons';
 import { Store } from '../data/store';
 import { Reminders, type ReminderPermission } from '../platform/reminders';
-import { dayOffset, forgetRoadSeen, hubUrl, isPlaytest, resetDayOffset, skipDays, today } from '../platform/playtest';
+import { dayOffset, forgetRoadSeen, hubUrl, isPlaytest, onHub, resetDayOffset, skipDays, switchHero, today } from '../platform/playtest';
 import { eventValue } from '../shared/events';
-import { shareTextFile } from '../platform/share-file';
+import { BackupModal } from './backup-modal';
 import { PlacementModal } from './placement-modal';
 
 @Component({
@@ -82,12 +82,21 @@ import { PlacementModal } from './placement-modal';
         </ion-list>
 
         <ion-list lines="full">
+          <ion-list-header><ion-label>Your data</ion-label></ion-list-header>
+          <ion-item button (click)="backUp()">
+            <ion-label>Back up or restore<p>Everything your hero has done, in one file to keep.</p></ion-label>
+          </ion-item>
+          @if (restored()) {
+            <ion-item lines="none">
+              <ion-note class="ion-text-wrap" role="status">Restored. Your hero is back.</ion-note>
+            </ion-item>
+          }
+        </ion-list>
+
+        <ion-list lines="full">
           <ion-list-header><ion-label>Start over</ion-label></ion-list-header>
           <ion-item button (click)="resetProgress()">
             <ion-label color="danger">Reset progress<p>Back to the start: floor 1, no history. Keeps your hero's name, these settings and your placements.</p></ion-label>
-          </ion-item>
-          <ion-item button (click)="exportData()">
-            <ion-label>Export data<p>Everything your hero has done, as a JSON file to keep or send.</p></ion-label>
           </ion-item>
           <ion-item button (click)="deleteAll()">
             <ion-label color="danger">Delete all data<p>Everything, your name and settings too. The app starts again from the beginning.</p></ion-label>
@@ -99,10 +108,21 @@ import { PlacementModal } from './placement-modal';
           }
         </ion-list>
 
+        @if (hub) {
+          <ion-list lines="full">
+            <ion-list-header><ion-label>Playtest Hub</ion-label></ion-list-header>
+            <ion-item button (click)="switchHero()">
+              <ion-label>
+                {{ playtest ? 'Change to your daily hero' : 'Change to the test hero' }}
+                <p>{{ playtest ? 'You are playing the test hero.' : 'You are playing your daily hero.' }} Each keeps their own save.</p>
+              </ion-label>
+            </ion-item>
+            <ion-item [href]="hub" target="_self" detail="true"><ion-label>Back to the Playtest Hub</ion-label></ion-item>
+          </ion-list>
+        }
         @if (playtest) {
           <ion-list lines="full">
-            <ion-list-header><ion-label>Playtest</ion-label></ion-list-header>
-            <ion-item [href]="hub" target="_self" detail="true"><ion-label>Back to the Playtest Hub</ion-label></ion-item>
+            <ion-list-header><ion-label>Test controls</ion-label></ion-list-header>
             <ion-item>
               <ion-label>Game date<p>{{ date() }}{{ offset() ? ' (' + offset() + ' days ahead)' : '' }}</p></ion-label>
             </ion-item>
@@ -110,7 +130,7 @@ import { PlacementModal } from './placement-modal';
             <ion-item button (click)="skip(10)"><ion-label>Skip 10 days<p>Tries the comeback, the drain and a hero who kept walking</p></ion-label></ion-item>
             <ion-item button [disabled]="!offset()" (click)="resetDate()"><ion-label>Back to the real date</ion-label></ion-item>
             <ion-item lines="none">
-              <ion-note class="ion-text-wrap">Only in the Playtest Hub. Moving back to the real date keeps what you logged on later days, so today may already be done, and the hero waits until the real clock reaches where they got to.</ion-note>
+              <ion-note class="ion-text-wrap">The test hero's only. Moving back to the real date keeps what you logged on later days, so today may already be done, and the hero waits until the real clock reaches where they got to.</ion-note>
             </ion-item>
           </ion-list>
         }
@@ -138,7 +158,9 @@ export class SettingsPage implements ViewWillEnter {
   protected readonly offset = signal(dayOffset());
   protected readonly resetDone = signal(false);
   private readonly permission = signal<ReminderPermission>('web');
-  protected readonly hub = this.playtest ? hubUrl() : '';
+  protected readonly hub = onHub() ? hubUrl() : '';
+  protected readonly restored = signal(false);
+  protected readonly switchHero = switchHero;
 
   constructor() {
     addIcons({ addOutline, removeOutline });
@@ -220,16 +242,16 @@ export class SettingsPage implements ViewWillEnter {
     }
   }
 
-  /** §11: a JSON dump of every table, handed to the share sheet (downloaded in a browser). */
-  protected async exportData(): Promise<void> {
-    try {
-      const dump = await (await this.store.ready()).exportAll();
-      await shareTextFile(`fit-for-the-realm-${today()}.json`, JSON.stringify(dump, null, 2), 'application/json');
-    } catch (error) {
-      // Closing the share sheet without sending rejects; that is not a failure.
-      if (error instanceof Error && /cancel|abort/i.test(error.message + error.name)) return;
-      this.failure.set(error instanceof Error ? error.message : String(error));
-    }
+  /** §11: a restored game is opened as if the app had just been. */
+  protected async backUp(): Promise<void> {
+    const modal = await this.modals.create({ component: BackupModal });
+    await modal.present();
+    if ((await modal.onDidDismiss()).role !== 'restored') return;
+    forgetRoadSeen();
+    await this.store.onOpen();
+    void this.reminders.reschedule();
+    this.restored.set(true);
+    await this.load();
   }
 
   /** §11: typed confirmation "DELETE"; then first run again. */

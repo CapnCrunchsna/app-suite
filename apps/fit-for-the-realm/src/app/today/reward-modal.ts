@@ -14,6 +14,7 @@ import { ModalController } from '@ionic/angular/modal-controller';
 import { SLOT_NAMES, TRACKS, ZONES } from '@metrum/fit-for-the-realm-content';
 import type { Drop, JournalEntry, LogResult, RoadPoint } from '@metrum/fit-for-the-realm-data';
 import { CONDITIONING_MAX, floorOf, rungLabelAt, type Tier } from '@metrum/fit-for-the-realm-domain';
+import { MovesList } from '../fight/moves-list';
 import { HeroCanvas } from '../hero/hero-canvas';
 import { BARE, type Look } from '../hero/scene';
 import { questText, rewardText, stopText } from '../road/road-text';
@@ -25,7 +26,7 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
 
 @Component({
   selector: 'ffr-reward-modal',
-  imports: [IonContent, IonButton, HeroCanvas],
+  imports: [IonContent, IonButton, HeroCanvas, MovesList],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ion-content class="ion-padding">
@@ -52,7 +53,7 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
               <span class="inner">
                 <span class="face back" aria-hidden="true">
                   <span class="seal">✦</span>
-                  <strong>{{ d.item.source === 'promotion' ? 'A level-up reward' : 'Your Hard ' + trackName().toLowerCase() + ' dropped something' }}</strong>
+                  <strong>{{ d.item.source === 'promotion' ? 'A level-up reward' : d.item.source === 'quest' ? 'For your quest' : 'Your Hard ' + trackName().toLowerCase() + ' dropped something' }}</strong>
                   <small>Tap to reveal</small>
                 </span>
                 <span class="face front">
@@ -99,6 +100,9 @@ const TIER_NAMES: Record<Tier, string> = { easy: 'Easy', medium: 'Medium', hard:
             <h2><span aria-hidden="true">{{ q.glyph }}</span> {{ q.choice.text }}</h2>
             <p>{{ q.choice.then }}</p>
             <p><strong>You get {{ q.paid }}.</strong></p>
+            @if (q.lesson) {
+              <ffr-moves-list [teaching]="true" />
+            }
           } @else {
             <p><span aria-hidden="true">{{ q.glyph }}</span> {{ q.choice.text }}: <strong>{{ q.progress }} of {{ q.choice.goal.count }}</strong></p>
           }
@@ -261,7 +265,7 @@ export class RewardModal implements AfterViewInit {
 
   /** What the day did for each quest carried (§7.8). */
   protected readonly quests = computed(() =>
-    this.result().quests.map(({ quest, reward }) => ({ id: quest.id, progress: quest.progress, ...questText(quest), paid: reward && rewardText(reward) })),
+    this.result().quests.map(({ quest, reward }) => ({ id: quest.id, progress: quest.progress, ...questText(quest), paid: reward && rewardText(reward), lesson: reward?.lesson ?? false })),
   );
   /** The hero's power now, without the drops until they are all face up. */
   protected readonly power = computed(() => (this.allOpen() ? this.result().power.after : this.result().power.withoutDrops));

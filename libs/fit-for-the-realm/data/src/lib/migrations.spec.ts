@@ -9,6 +9,7 @@ describe('migrate', () => {
     expect(tables.map((t) => t.name)).toEqual([
       '_migrations',
       'boss_demands',
+      'duel_moves',
       'hero',
       'items',
       'journal',
@@ -151,6 +152,28 @@ describe('migrate', () => {
       { id: '4', progress: 0, answered_at: null, done_at: null },
     ]);
     expect(await db.all('SELECT tokens, banked_hours FROM hero')).toEqual([{ tokens: 8, banked_hours: 0 }]);
+  });
+
+  it('migration 7 keeps every item, lets a quest give one, and starts every hero on the great blow', async () => {
+    const db = nodeSqliteDb();
+    const clock = testClock();
+    await migrate(db, clock, MIGRATIONS.slice(0, 6));
+    await db.run("INSERT INTO hero (id, sim_at) VALUES (1, 'x')");
+    await db.run(
+      "INSERT INTO sessions (id, local_date, track_id, tier, rung_index, level_at_session, feel, done_at) VALUES ('s', '2026-12-10', 'walk', 'hard', 0, 1, 'right', 'x')",
+    );
+    const item = (id: string, source: string) =>
+      db.run("INSERT INTO items (id, slot, name, rarity, power, tempers, tokens_spent, source, session_id, equipped, created_at) VALUES (?, 'boots', 'Worn Boots', 'common', 4, 2, 9, ?, 's', 1, 'x')", [id, source]);
+    await item('b', 'hard');
+    await item('a', 'chest');
+    await migrate(db, clock);
+    await item('c', 'quest');
+    expect(await db.all('SELECT id, tempers, tokens_spent, source FROM items ORDER BY rowid')).toEqual([
+      { id: 'b', tempers: 2, tokens_spent: 9, source: 'hard' },
+      { id: 'a', tempers: 2, tokens_spent: 9, source: 'chest' },
+      { id: 'c', tempers: 2, tokens_spent: 9, source: 'quest' },
+    ]);
+    expect(await db.all('SELECT duel_move, lessons FROM hero')).toEqual([{ duel_move: 'great', lessons: 0 }]);
   });
 
   it('allows one session per local day', async () => {

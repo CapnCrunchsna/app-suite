@@ -1,4 +1,4 @@
-import { BUILDINGS, LANDMARKS, MEETINGS, PREPARES, RELICS, ROTATION_ORDER, STARTING_TRACKS, TRACKS, ZONES } from './index.js';
+import { BOSS_FIGHTS, BOSS_TELLS, BUILDINGS, DUEL_MOVES, LANDMARKS, MEETINGS, PREPARES, RELICS, ROTATION_ORDER, STARTING_TRACKS, TRACKS, ZONES } from './index.js';
 
 describe('content §3.3 zones', () => {
   it('has the ten zones in order, each boss strong enough to hold the next zone', () => {
@@ -7,6 +7,26 @@ describe('content §3.3 zones', () => {
     expect(ZONES[9]).toMatchObject({ boss: 'The Dragon', bossPower: 1000, length: 30000, goldPerHour: 20 });
     // §7.4 step 5 moves on after a boss without checking D[k+1]; that is safe only while B[k] ≥ D[k+1].
     for (let i = 0; i < 9; i++) expect(ZONES[i].bossPower).toBeGreaterThanOrEqual(ZONES[i + 1].holdAt);
+  });
+});
+
+describe('content §7.6 the bosses and the moves', () => {
+  it('gives every boss its tells and its own way of fighting, with no two the same', () => {
+    expect([BOSS_TELLS.length, BOSS_FIGHTS.length]).toEqual([10, 10]);
+    expect(new Set(BOSS_FIGHTS.map((f) => JSON.stringify([f.styles, f.tricks]))).size).toBe(10);
+    // The first one teaches the signs, and the last has every kind of round.
+    expect(BOSS_FIGHTS[0]).toMatchObject({ styles: ['signs'], tricks: [] });
+    expect(BOSS_FIGHTS[9].styles).toEqual(['far', 'signs', 'run']);
+  });
+
+  it('has three moves of three ranks, none worse than the one before', () => {
+    expect(DUEL_MOVES.map((m) => m.id)).toEqual(['great', 'wind', 'eye']);
+    for (const { ranks } of DUEL_MOVES) {
+      for (let i = 1; i < 3; i++) {
+        const [a, b] = [ranks[i - 1], ranks[i]];
+        expect(b.damage >= a.damage && b.hearts >= a.hearts && b.sight >= a.sight && b.does !== a.does).toBe(true);
+      }
+    }
   });
 });
 
@@ -61,8 +81,19 @@ describe('content §3.7 the road', () => {
         // Harder asks pay more: a token a task, and more for Hard or for a named track.
         if (gift.tokens) expect([m.id, gift.tokens > goal.count]).toEqual([m.id, true]);
       }
+      // Nobody has to go out of their way: the other quest needs only the daily tasks.
+      expect([m.id, m.choices.filter((c) => c.goal.deed).length < 2]).toEqual([m.id, true]);
       if (m.follows) expect(MEETINGS.find((x) => x.id === m.follows?.meeting)?.follows).toBeUndefined();
     }
+  });
+});
+
+describe('content §3.7 what quests pay', () => {
+  it('pays in tokens less than half the time, and every kind of gift comes up more than once', () => {
+    const gifts = MEETINGS.flatMap((m) => m.choices.flatMap((c) => Object.keys(c.gift)));
+    const count = (key: string) => gifts.filter((g) => g === key).length;
+    expect(count('tokens') / gifts.length).toBeLessThan(0.45);
+    for (const key of ['gold', 'ward', 'lesson', 'gear']) expect([key, count(key) > 4]).toEqual([key, true]);
   });
 });
 

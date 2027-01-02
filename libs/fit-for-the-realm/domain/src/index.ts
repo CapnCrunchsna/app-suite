@@ -11,6 +11,7 @@
  * Round 9 design revisit: each boss demands stats as well as power (§7.7).
  * Round 10: what the village and relics give (§3.5–3.6), the forge (§8.5), the chest's choice (§9.1).
  * Round 12: stops on the road (§7.8).
+ * Round 14: three kinds of duel, and the moves learned for them (§7.6).
  */
 
 export * from './lib/dates.js';
@@ -21,6 +22,7 @@ export * from './lib/mirror.js';
 export * from './lib/hero.js';
 export * from './lib/simulation.js';
 export * from './lib/duel.js';
+export * from './lib/moves.js';
 export * from './lib/demands.js';
 export * from './lib/gear.js';
 export * from './lib/boons.js';

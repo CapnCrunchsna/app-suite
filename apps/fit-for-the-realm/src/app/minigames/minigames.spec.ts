@@ -33,28 +33,41 @@ describe('brewing', () => {
 });
 
 describe('sparring', () => {
-  it('grows by one on each full repeat, quicker each time, and ends on a slip', () => {
+  const repeat = (s: Spar, rng?: () => number) => s.seq.reduce((x, m) => answer(x, m, rng), s);
+
+  it('brings a new sequence, one longer and quicker, on each full repeat, and ends on a slip', () => {
     const s = startSpar(() => 0);
-    expect(s.seq).toEqual(['strike', 'strike', 'strike', 'strike']);
-    expect(showMs(s)).toBe(680);
-    const grown = s.seq.reduce((x, m) => answer(x, m, () => 0.5), s);
-    expect(grown).toMatchObject({ seq: [...s.seq, 'guard'], feints: [], at: 0, best: 4, over: false });
-    expect(showMs(grown)).toBe(630);
-    expect(answer(grown, 'dodge')).toMatchObject({ over: true, best: 4 });
+    // Nothing three times running.
+    expect(s.seq).toEqual(['strike', 'strike', 'guard']);
+    expect(showMs(s)).toBe(720);
+    const next = repeat(s, () => 0.99);
+    expect(next).toMatchObject({ seq: ['dodge', 'dodge', 'guard', 'dodge'], feints: [], at: 0, best: 3, over: false });
+    expect(showMs(next)).toBe(670);
+    expect(answer(next, 'strike')).toMatchObject({ over: true, best: 3 });
   });
 
-  it('feints from the sixth on, never first, and the feints are not part of the answer', () => {
+  it('does not open each round the same way', () => {
+    let same = 0;
+    for (let i = 0; i < 200; i++) {
+      const s = startSpar();
+      if (repeat(s).seq.slice(0, 3).join() === s.seq.join()) same++;
+    }
+    // One in 24 or so by chance.
+    expect(same).toBeLessThan(40);
+  });
+
+  it('feints from the fifth on, never first, and the feints are not part of the answer', () => {
     let s: Spar = startSpar(() => 0);
     const counts: number[] = [];
     for (let round = 0; round < 5; round++) {
-      s = s.seq.reduce((x, m) => answer(x, m, () => 0.4), s);
+      s = repeat(s, () => 0.4);
       counts.push(s.feints.length);
       expect(shown(s).filter((d) => !d.feint).map((d) => d.drill)).toEqual(s.seq);
       expect(shown(s)[0].feint).toBe(false);
     }
-    // Lengths 5 to 9.
+    // Lengths 4 to 8.
     expect(counts).toEqual([0, 1, 1, 2, 2]);
-    expect(FEINTS_FROM).toBe(6);
+    expect(FEINTS_FROM).toBe(5);
     expect([FINE_LENGTH, FINE_LENGTH - 1, FAIR_LENGTH, FAIR_LENGTH - 1].map((best) => sparGrade({ ...s, best }))).toEqual([2, 1, 1, 0]);
   });
 });

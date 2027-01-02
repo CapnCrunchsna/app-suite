@@ -1,6 +1,6 @@
 import { nodeSqliteDb, testClock } from '@metrum/shared-sqlite/testing';
 import { hardDrop, heroPower, seededRng } from '@metrum/fit-for-the-realm-domain';
-import { CannotBuildError, CannotFightError, CannotForgeError, CannotLetGoError, CannotStopError, CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
+import { CannotBuildError, CannotFightError, CannotForgeError, CannotLetGoError, CannotRestoreError, CannotStopError, CannotTemperError, DayAlreadyLoggedError, GameRepo } from './game.js';
 import { migrate } from './migrations.js';
 
 async function setUp(placements = { walk: 3, push: 3, legs: 3 }) {
@@ -231,7 +231,7 @@ describe('GameRepo — export and delete all (§11 Settings)', () => {
 
     const dump = await game.exportAll();
     expect(dump.app).toBe('fit-for-the-realm');
-    expect(Object.keys(dump.tables)).toEqual(['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village', 'boss_demands', 'road_stops', 'preparations']);
+    expect(Object.keys(dump.tables)).toEqual(['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village', 'boss_demands', 'road_stops', 'preparations', 'duel_moves']);
     expect(dump.tables.settings).toEqual([expect.objectContaining({ hero_name: 'Aldric' })]);
     expect(dump.tables.sessions).toHaveLength(1);
     expect(dump.tables.village).toEqual([expect.objectContaining({ building_id: 'well' })]);
@@ -243,6 +243,54 @@ describe('GameRepo — export and delete all (§11 Settings)', () => {
     for (const rows of Object.values((await game.exportAll()).tables)) expect(rows).toEqual([]);
     await game.firstRun({ heroName: 'Mara', notifyTime: '08:00', placements: { walk: 2 } });
     expect((await game.settings())?.heroName).toBe('Mara');
+  });
+
+  it('restores an export into another game whole, and an older one with defaults for what it lacks', async () => {
+    const one = await setUp();
+    one.clock.tick(86_400);
+    await one.game.logSession({ localDate: day(2), trackId: 'walk', tier: 'hard', feel: 'right' });
+    await one.db.run('UPDATE hero SET lessons = 1');
+    await one.game.learnMove('wind');
+    const dump = JSON.parse(JSON.stringify(await one.game.exportAll()));
+    const two = await setUp({ walk: 0, push: 0, legs: 0 });
+    two.clock.tick(86_400);
+    await two.game.logSession({ localDate: day(2), trackId: 'push', tier: 'easy', feel: 'right' });
+    await two.game.restore(dump);
+    expect((await two.game.exportAll()).tables).toEqual(dump.tables);
+
+    delete dump.tables.duel_moves;
+    delete dump.tables.hero[0].lessons;
+    dump.tables.hero[0]['gold = 1; --'] = 5;
+    await two.game.restore(dump);
+    expect(await two.game.moves()).toMatchObject({ ranks: { great: 1, wind: 0 }, lessons: 0 });
+  });
+
+  it('refuses what is not a backup, or one from days ahead, and keeps the game it has', async () => {
+    const { game } = await setUp();
+    const dump = await game.exportAll();
+    for (const bad of [null, 'x', {}, { ...dump, app: 'other' }, { ...dump, tables: { ...dump.tables, hero: [] } }, { ...dump, exportedAt: '2030-01-01T00:00:00Z' }]) {
+      await expect(game.restore(bad)).rejects.toBeInstanceOf(CannotRestoreError);
+    }
+    // A row the schema refuses undoes the whole restore.
+    await expect(game.restore({ ...dump, tables: { ...dump.tables, items: [{ id: 'x' }] } })).rejects.toThrow();
+    expect((await game.exportAll()).tables).toEqual(dump.tables);
+  });
+});
+
+describe('GameRepo — duel moves (§7.6)', () => {
+  it('spends a lesson to learn a move, which is then the one taken, or to raise one', async () => {
+    const { db, game } = await setUp();
+    expect(await game.moves()).toEqual({ ranks: { great: 1, wind: 0, eye: 0 }, chosen: 'great', lessons: 0 });
+    await expect(game.learnMove('wind')).rejects.toThrow('no lesson');
+    await expect(game.chooseMove('wind')).rejects.toThrow('not learned');
+    await db.run('UPDATE hero SET lessons = 4');
+    expect(await game.learnMove('wind')).toEqual({ ranks: { great: 1, wind: 1, eye: 0 }, chosen: 'wind', lessons: 3 });
+    await game.chooseMove('great');
+    await game.learnMove('great');
+    expect(await game.learnMove('great')).toEqual({ ranks: { great: 3, wind: 1, eye: 0 }, chosen: 'great', lessons: 1 });
+    await expect(game.learnMove('great')).rejects.toThrow('as well as');
+    await game.resetProgress();
+    expect(await game.moves()).toEqual({ ranks: { great: 1, wind: 0, eye: 0 }, chosen: 'great', lessons: 0 });
   });
 });
 
@@ -477,9 +525,9 @@ describe('GameRepo — stops on the road (§7.8)', () => {
     const id = stop?.id ?? '';
     await expect(game.takeQuest(id, 0)).rejects.toBeInstanceOf(CannotStopError);
     // The Barley Butts: archery.
-    expect(await game.finishLandmark(id, 2)).toEqual({ kind: 'wound', amount: 2 });
+    expect(await game.finishLandmark(id, 2)).toEqual({ preparation: { kind: 'wound', amount: 2 }, lesson: false });
     await expect(game.finishLandmark(id, 2)).rejects.toBeInstanceOf(CannotStopError);
-    expect(await game.finishLandmark((await game.playtestStop())?.id ?? '', 0)).toBeNull();
+    expect(await game.finishLandmark((await game.playtestStop())?.id ?? '', 0)).toEqual({ preparation: null, lesson: false });
     await game.passStop((await game.playtestStop())?.id ?? '');
     expect(await game.road()).toMatchObject({ waiting: [], seen: ['1-0', '1-1', '1-2'], preparations: [{ kind: 'wound', amount: 2 }] });
     expect((await game.journalOf(['road_stop'])).map((e) => e.payload)).toEqual([
@@ -496,13 +544,15 @@ describe('GameRepo — stops on the road (§7.8)', () => {
     await game.build('tavern');
     // Two Push tasks for 4 tokens, and two Walks for 80 gold a zone.
     expect(await game.takeQuest(await meet(rig, 'miller'), 0)).toMatchObject({ ref: 'miller', choice: 0, progress: 0 });
-    await game.takeQuest(await meet(rig, 'minstrel'), 1);
+    // Both at once, as a save from before round 14 can have.
+    const second = await meet(rig, 'minstrel');
+    await db.run("UPDATE road_stops SET choice = 1, answered_at = 'z' WHERE id = ?", [second]);
     const log = (d: number, trackId: 'walk' | 'push') => game.logSession({ localDate: day(d), trackId, tier: 'easy', feel: 'right' });
     expect((await log(1, 'push')).quests).toMatchObject([{ quest: { ref: 'miller', progress: 1 }, reward: null }]);
     await log(2, 'walk');
     expect(await quests(rig)).toEqual([['miller', 1], ['minstrel', 1]]);
     const before = await game.hero();
-    expect((await log(3, 'push')).quests).toMatchObject([{ quest: { ref: 'miller' }, reward: { tokens: 5, gold: 0, ward: false } }]);
+    expect((await log(3, 'push')).quests).toMatchObject([{ quest: { ref: 'miller' }, reward: { tokens: 5, gold: 0, ward: false, lesson: false, gear: false } }]);
     expect((await game.hero())?.tokens).toBe((before?.tokens ?? 0) + 1 + 5);
     expect((await log(4, 'walk')).quests).toMatchObject([{ reward: { tokens: 1, gold: 80 } }]);
     expect(await quests(rig)).toEqual([]);
@@ -513,17 +563,52 @@ describe('GameRepo — stops on the road (§7.8)', () => {
     ]);
   });
 
-  it('carries two quests at most, and lets one go for another', async () => {
+  it('carries one quest at a time, and lets it go for another', async () => {
     const rig = await setUp();
     const { game } = rig;
     const first = await game.takeQuest(await meet(rig, 'miller'), 0);
-    await game.takeQuest(await meet(rig, 'bridge'), 0);
-    const third = await meet(rig, 'gate');
-    await expect(game.takeQuest(third, 0)).rejects.toThrow('2 quests already');
+    const next = await meet(rig, 'gate');
+    await expect(game.takeQuest(next, 0)).rejects.toThrow('a quest already');
     await game.letQuestGo(first.id);
-    await game.takeQuest(third, 0);
-    expect(await quests(rig)).toEqual([['bridge', 0], ['gate', 0]]);
+    await game.takeQuest(next, 0);
+    expect(await quests(rig)).toEqual([['gate', 0]]);
     expect((await game.road()).waiting).toEqual([]);
+  });
+
+  it('pays a lesson or gear, and tokens once there is nothing left to learn', async () => {
+    const rig = await setUp();
+    const { db, game } = rig;
+    // A walk past a library: a walk alone is not enough, and neither is a library on a Push day.
+    await game.takeQuest(await meet(rig, 'librarian'), 0);
+    const log = (d: number, trackId: 'walk' | 'push', deed?: boolean) => game.logSession({ localDate: day(d), trackId, tier: 'easy', feel: 'right', ...(deed && { deed }) });
+    expect([(await log(1, 'walk')).quests, (await log(2, 'push', true)).quests]).toEqual([[], []]);
+    expect((await log(3, 'walk', true)).quests).toMatchObject([{ reward: { lesson: true, tokens: 0 } }]);
+    expect((await game.moves()).lessons).toBe(1);
+
+    await game.takeQuest(await meet(rig, 'surveyor'), 0);
+    const paid = await log(4, 'walk', true);
+    expect(paid.quests).toMatchObject([{ reward: { gear: true } }]);
+    expect(paid.drops).toMatchObject([{ item: { slot: 'boots', source: 'quest', equipped: true } }]);
+    expect(paid.power.after).toBeGreaterThan(paid.power.withoutDrops);
+
+    for (const id of ['great', 'wind', 'eye']) await db.run('INSERT INTO duel_moves (move_id, rank) VALUES (?, 3)', [id]);
+    await db.run('UPDATE hero SET lessons = 0');
+    await game.takeQuest(await meet(rig, 'drummer'), 0);
+    expect((await log(5, 'push', true)).quests).toMatchObject([{ reward: { lesson: false, tokens: 4 } }]);
+    expect((await game.moves()).lessons).toBe(0);
+  });
+
+  it('a fine showing at sparring teaches as well, and a fair one only prepares', async () => {
+    const rig = await setUp();
+    const { db, game } = rig;
+    const spar = async (grade: 1 | 2) => {
+      const id = (await game.playtestStop())?.id ?? '';
+      await db.run("UPDATE road_stops SET kind = 'landmark', ref = '1-2' WHERE id = ?", [id]);
+      return game.finishLandmark(id, grade);
+    };
+    expect(await spar(1)).toEqual({ preparation: { kind: 'charge', amount: 1 }, lesson: false });
+    expect(await spar(2)).toMatchObject({ preparation: { kind: 'charge' }, lesson: true });
+    expect((await game.moves()).lessons).toBe(1);
   });
 
   it('takes one ward at a time, held or on its way, and none once no boss is left', async () => {
@@ -531,7 +616,7 @@ describe('GameRepo — stops on the road (§7.8)', () => {
     const { db, game } = rig;
     await game.takeQuest(await meet(rig, 'weaver'), 1);
     const hermit = await meet(rig, 'hermit');
-    await expect(game.takeQuest(hermit, 1)).rejects.toThrow('ward');
+    expect((await game.road()).wardWasted).toBe('held');
     for (const d of [1, 2, 3]) await game.logSession({ localDate: day(d), trackId: 'walk', tier: 'easy', feel: 'right' });
     expect(await game.road()).toMatchObject({ preparations: [{ kind: 'ward', amount: 1 }], quests: [], wardWasted: 'held' });
     // One on its way when the Dragon falls pays tokens: nobody is left to be warded against.
@@ -541,7 +626,7 @@ describe('GameRepo — stops on the road (§7.8)', () => {
     expect((await game.road()).wardWasted).toBe('no boss');
     const rewards = [];
     for (const d of [4, 5, 6]) rewards.push(...(await game.logSession({ localDate: day(d), trackId: 'walk', tier: 'easy', feel: 'right' })).quests.map((q) => q.reward));
-    expect(rewards).toEqual([null, null, { tokens: 4, gold: 0, ward: false }]);
+    expect(rewards).toEqual([null, null, { tokens: 4, gold: 0, ward: false, lesson: false, gear: false }]);
   });
 
   it('a boss’s fall spends its preparations and leaves its landmarks behind; quests go on, after the Dragon too', async () => {

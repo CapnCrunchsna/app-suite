@@ -28,6 +28,8 @@ describe('the road’s stops (§7.8)', () => {
       '80 gold and 1 effort token',
       'a ward, which turns one blow aside in the next duel',
     ]);
+    expect([goalText({ count: 1, track: 'walk', deed: 'cross a bridge' }), goalText({ count: 1, deed: 'do it outdoors' })]).toEqual(['1 Walking task, and cross a bridge', 'Any task, and do it outdoors']);
+    expect([giftText({ lesson: true }, 1), giftText({ gear: true }, 1, 1)]).toEqual(['a lesson, which teaches you a duel move or makes one better', 'a fine piece of gear and 1 effort token']);
     expect(questText({ ref: 'miller', choice: 0 })).toMatchObject({ glyph: '🌾', goal: '2 Push tasks' });
   });
 
@@ -60,6 +62,8 @@ describe('the road’s stops (§7.8)', () => {
     expect(entry('road_stop', { stop: 'meeting', ref: 'goose', title: 'A goose in the road', choice: 'Hold your ground' })).toBe('A goose in the road: hold your ground.');
     expect(entry('road_stop', { stop: 'landmark', ref: '1-0', title: 'The Barley Butts' })).toBe('Stopped at The Barley Butts.');
     expect(entry('road_stop', { stop: 'quest', title: 'A cart in the mud', choice: 'Put your shoulder to it', tokens: 4, gold: 0, ward: false })).toBe('A cart in the mud: put your shoulder to it. Paid 4 effort tokens.');
+    expect(entry('road_stop', { stop: 'landmark', title: 'The Threshing Floor', kind: 'charge', amount: 2, lesson: true })).toBe('Stopped at The Threshing Floor, and prepared for the next boss: +2 charge. Learned something, too.');
+    expect(entry('item', { name: 'Fine Boots', power: 5, source: 'quest', equipped: false })).toBe('Given for a quest: Fine Boots (power 5).');
     expect(entry('chest', { tokens: 6, gold: 150, pick: 'rations' })).toBe('Opened a week chest: +6 effort tokens, +150 gold, and rations for two days.');
     expect(entry('chest', { tokens: 6, gold: 150 })).toBe('Opened a week chest: +6 effort tokens, +150 gold.');
   });

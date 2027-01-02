@@ -28,8 +28,22 @@ import {
   gearSum,
   heroPower,
   isRaging,
+  FOCUS_FULL,
+  fogAround,
   playRound,
+  playRun,
+  playShot,
+  questDrop,
+  ranksOf,
+  RIGHT_ANSWER,
+  roomToLearn,
+  shotAt,
+  spotAt,
   startDuel,
+  styleAt,
+  takenMove,
+  type Rank,
+  type TakenMove,
   travelSpeed,
   type Duel,
   type HeroState,
@@ -508,7 +522,7 @@ describe('T11 — unlocks', () => {
 describe('T12 — the duel', () => {
   const NONE: Slot[] = [];
   const ALL: Slot[] = ['boots', 'weapon', 'armor', 'trinket', 'shield'];
-  const RIGHT: Record<BossIntent, Move> = { heavy: 'dodge', quick: 'guard', open: 'strike' };
+  const RIGHT = RIGHT_ANSWER;
   const start = (slots = NONE, power = 55, zone = 1) => startDuel(zone, { power, slots }, () => 0);
   const at = (intent: BossIntent, over: Partial<Duel> = {}): Duel => ({ ...start(), intent, ...over });
 
@@ -517,7 +531,7 @@ describe('T12 — the duel', () => {
     // 60.5 is 10% over the Old Boar's 55.
     expect([55, 60, 61, 66, 72, 500].map((power) => duelHearts(1, { power, slots: [] }))).toEqual([3, 3, 4, 5, 6, 6]);
     expect(duelHearts(1, { power: 55, slots: ['armor'] })).toBe(4);
-    expect([bossHealth(1), bossHealth(10)]).toEqual([14, 32]);
+    expect([bossHealth(1), bossHealth(10)]).toEqual([14, 42]);
   });
 
   it('pays every answer as the table says', () => {
@@ -535,10 +549,82 @@ describe('T12 — the duel', () => {
 
   it('the great blow needs three right answers, hits for 4 whatever the tell, and cannot be answered', () => {
     const early = at('heavy', { focus: 2 });
-    expect(playRound(early, 'great', () => 0)).toBe(early);
+    expect(playRound(early, 'special', () => 0)).toBe(early);
     for (const intent of ['heavy', 'quick', 'open'] as const) {
-      expect(playRound(at(intent, { focus: 3 }), 'great', () => 0)).toMatchObject({ boss: 10, hearts: 3, focus: 0 });
+      expect(playRound(at(intent, { focus: 3 }), 'special', () => 0)).toMatchObject({ boss: 10, hearts: 3, focus: 0 });
     }
+  });
+
+  it('takes another move in its place: hearts back, or rounds seen through, without feints', () => {
+    const wind = at('heavy', { focus: 3, hearts: 1, move: { id: 'wind', rank: 3 } });
+    expect(playRound(wind, 'special', () => 0)).toMatchObject({ boss: 11, hearts: 3, focus: 0, last: { healed: 2 } });
+    expect(playRound({ ...wind, hearts: 3 }, 'special', () => 0)).toMatchObject({ hearts: 3, last: { healed: 0 } });
+    // Raging, and the rng would feint; not while the hero sees through it.
+    let d = playRound(at('heavy', { focus: 3, boss: 7, move: { id: 'eye', rank: 1 } }), 'special', () => 0);
+    expect([d.boss, d.sight, d.feint]).toEqual([6, 2, null]);
+    d = playRound(d, 'guard', () => 0);
+    expect([d.sight, d.feint]).toEqual([1, null]);
+    d = playRound({ ...d, hearts: 9 }, 'guard', () => 0);
+    expect([d.sight, d.feint !== null]).toEqual([0, true]);
+  });
+
+  it('gives the Wolf a quicker second blow after each, and never a third', () => {
+    const rng = seededRng('wolf');
+    let d: Duel = { ...startDuel(2, { power: 100, slots: [] }, rng), boss: 1e9, maxBoss: 1e9, hearts: 1e9 };
+    let pairs = 0;
+    for (let i = 0; i < 300; i++) {
+      const before = d;
+      d = playRound(d, 'guard', rng);
+      if (d.follow) {
+        pairs++;
+        expect([before.follow, before.intent === 'open', d.intent === 'open']).toEqual([false, false, false]);
+        expect(answerMs(d)).toBe(Math.round(3350 * 0.7));
+      }
+    }
+    expect(pairs).toBeGreaterThan(60);
+  });
+
+  it('heals the Troll for an opening left alone, never past full', () => {
+    const troll = (boss: number): Duel => ({ ...startDuel(3, { power: 155, slots: [] }, () => 0), intent: 'open', boss });
+    expect(playRound(troll(10), 'guard', () => 0)).toMatchObject({ boss: 13, last: { bossHealed: 3 } });
+    expect(playRound(troll(20), null, () => 0)).toMatchObject({ boss: 21, last: { bossHealed: 1 } });
+    expect(playRound(troll(10), 'strike', () => 0)).toMatchObject({ boss: 8, last: { bossHealed: 0 } });
+  });
+
+  it('takes the charge with the Captain’s blow, unless it was turned aside', () => {
+    const captain = (wards: number): Duel => ({ ...startDuel(5, { power: 310, slots: [] }, () => 0), intent: 'quick', focus: 2, wards });
+    expect(playRound(captain(0), 'dodge', () => 0)).toMatchObject({ focus: 0, last: { stolen: true } });
+    expect(playRound(captain(1), 'dodge', () => 0)).toMatchObject({ focus: 2, last: { stolen: false } });
+  });
+
+  it('plays a run up to the first slip: 1 damage for each right answer, one heart for the slip, a charge for a clean one', () => {
+    const knight: Duel = { ...startDuel(6, { power: 420, slots: ['weapon'] }, () => 0), run: ['heavy', 'quick', 'open'] };
+    expect(knight.style).toBe('run');
+    expect(playRun(knight, ['dodge', 'guard', 'strike'], () => 0)).toMatchObject({ boss: 22, hearts: 3, focus: 1, last: { answered: 3, right: true } });
+    expect(playRun(knight, ['dodge', 'strike'], () => 0)).toMatchObject({ boss: 25, hearts: 2, focus: 0, last: { answered: 1, intent: 'quick', move: 'strike' } });
+    expect(playRun(knight, [null], () => 0)).toMatchObject({ boss: 26, hearts: 2, last: { answered: 0, move: null } });
+    // A sign's answer means nothing here, and the special works in any round.
+    expect(playRound(knight, 'dodge', () => 0)).toBe(knight);
+    expect(playRound({ ...knight, focus: 3 }, 'special', () => 0).boss).toBe(22);
+    const runs = (zone: number, boss = 1) => startDuel(zone, { power: 1, slots: [], boons: { ...NO_BOONS, wound: bossHealth(zone) * (1 - boss) } }, () => 0).run.length;
+    expect([runs(6), runs(6, 0.5), runs(9), runs(9, 0.5), runs(10, 0.25)]).toEqual([3, 4, 3, 4, 4]);
+  });
+
+  it('hits the weak spot by how near the mark it is loosed, twice as easily while seeing through it', () => {
+    const giant: Duel = { ...startDuel(7, { power: 550, slots: [] }, () => 0), spot: { mark: 0.5, phase: 0 } };
+    expect([0.5, 0.56, 0.6, 0.65, 0.7].map((x) => shotAt(giant, x))).toEqual(['clean', 'clean', 'graze', 'graze', 'miss']);
+    expect(shotAt({ ...giant, sight: 1 }, 0.63)).toBe('clean');
+    expect(playShot(giant, 0.5, () => 0)).toMatchObject({ boss: 30, hearts: 3, focus: 1 });
+    expect(playShot(giant, 0.6, () => 0)).toMatchObject({ boss: 31, hearts: 3, focus: 0 });
+    for (const miss of [0.9, null]) expect(playShot(giant, miss, () => 0)).toMatchObject({ boss: 32, hearts: 2, focus: 0 });
+    // To and fro in 1220 ms each way.
+    expect([0, 610, 1220, 1830].map((ms) => +spotAt(giant, ms).toFixed(3))).toEqual([0, 0.5, 1, 0.5]);
+    expect([fogAround(giant), fogAround(startDuel(4, { power: 220, slots: [] }, () => 0))]).toEqual([0, 0.18]);
+  });
+
+  it('takes the Dragon through all three kinds', () => {
+    const dragon = (boss: number) => styleAt({ zone: 10, boss, maxBoss: 42 });
+    expect([42, 29, 28, 15, 14, 1].map(dragon)).toEqual(['far', 'far', 'signs', 'signs', 'run', 'run']);
   });
 
   it('gives each equipped slot its perk', () => {
@@ -552,7 +638,7 @@ describe('T12 — the duel', () => {
 
   it('rages from half health, with less time to answer; later bosses give less', () => {
     expect([isRaging(at('open', { boss: 8 })), isRaging(at('open', { boss: 7 }))]).toEqual([false, true]);
-    expect([answerMs(at('open')), answerMs(at('open', { boss: 7 })), answerMs(start(NONE, 1000, 10))]).toEqual([3500, 2800, 2150]);
+    expect([answerMs(at('open')), answerMs(at('open', { boss: 7 })), answerMs(start(NONE, 1000, 8)), answerMs(start(NONE, 1000, 10))]).toEqual([3500, 2800, 2450, 3225]);
   });
 
   it('ends when either side is out, a last exchange going to the hero, and then ignores moves', () => {
@@ -563,15 +649,23 @@ describe('T12 — the duel', () => {
   });
 
   /** The share of `n` duels won by a player who reads a tell right with chance `skill`. */
-  const winRate = (zone: number, slots: Slot[], power: number, skill: number, n = 200, boons = NO_BOONS) => {
+  const winRate = (zone: number, slots: Slot[], power: number, skill: number, n = 200, boons = NO_BOONS, move: TakenMove = { id: 'great', rank: 1 }) => {
     let won = 0;
     for (let i = 0; i < n; i++) {
       const rng = seededRng(`duel-${zone}-${i}`);
-      let d = startDuel(zone, { power, slots, boons }, rng);
+      let d = startDuel(zone, { power, slots, boons, move }, rng);
+      const answer = (intent: BossIntent) => {
+        const wrong = (['strike', 'guard', 'dodge'] as const).filter((m) => m !== RIGHT[intent]);
+        return rng() < skill ? RIGHT[intent] : wrong[rng() < 0.5 ? 0 : 1];
+      };
       for (let round = 0; !d.over; round++) {
         if (round > 200) throw new Error(`Duel ${i} with boss ${zone} never ends`);
-        const wrong = (['strike', 'guard', 'dodge'] as const).filter((m) => m !== RIGHT[d.intent]);
-        d = playRound(d, rng() < skill ? (d.focus === 3 ? 'great' : RIGHT[d.intent]) : wrong[rng() < 0.5 ? 0 : 1], rng);
+        // Seeing through a round names its blows: nobody gets those wrong.
+        if (d.focus === FOCUS_FULL) d = playRound(d, 'special', rng);
+        else if (d.style === 'signs') d = playRound(d, d.sight ? RIGHT[d.intent] : answer(d.intent), rng);
+        else if (d.style === 'run') d = playRun(d, d.sight ? d.run.map((i) => RIGHT[i]) : d.run.map(answer), rng);
+        // Somebody guessing looses at any old time, and now and then hits.
+        else d = playShot(d, skill > 0.5 && rng() < skill ? d.spot.mark : rng(), rng);
       }
       if (d.over === 'won') won++;
     }
@@ -581,7 +675,7 @@ describe('T12 — the duel', () => {
   it('is winnable by reading the tells, not by hammering one button, and easier with power to spare', () => {
     for (const z of ZONES) {
       const slots = z.k <= 2 ? NONE : ALL;
-      expect(winRate(z.k, slots, z.bossPower, 1)).toBe(1);
+      expect([z.k, winRate(z.k, slots, z.bossPower, 1)]).toEqual([z.k, 1]);
       expect(winRate(z.k, slots, z.bossPower, 1 / 3)).toBeLessThan(0.1);
       expect(winRate(z.k, slots, z.bossPower * 1.3, 0.7)).toBeGreaterThan(winRate(z.k, slots, z.bossPower, 0.7));
     }
@@ -615,14 +709,15 @@ describe('T12 — the duel', () => {
   it('stays a duel with every preparation from the road as well (§7.8)', () => {
     const chapel: Standing[] = [{ buildingId: 'chapel', level: 3 }, { buildingId: 'watchtower', level: 3 }];
     const all: Preparation[] = [prepared('archery', 2), prepared('brewing', 2), prepared('sparring', 2), { kind: 'ward', amount: 1 }];
-    const rates = [1, 2, 5, 7, 10].map((z) => {
-      const slots = z <= 2 ? NONE : ALL;
-      const boons = withPreparations(z <= 2 ? NO_BOONS : boonsOf(chapel, Math.min(7, z - 1)), all);
-      return [1 / 3, 0.7].map((skill) => winRate(z, slots, ZONES[z - 1].bossPower, skill, 400, boons));
-    });
-    for (const [guessing, reading] of rates) {
-      expect(guessing).toBeLessThan(0.5);
-      expect(reading).toBeGreaterThan(0.6);
+    // With each move at the best the road there can have taught it: two zones a rank.
+    for (const id of ['great', 'wind', 'eye'] as const) {
+      for (const { k: z, bossPower } of ZONES) {
+        const slots = z <= 2 ? NONE : ALL;
+        const boons = withPreparations(z <= 2 ? NO_BOONS : boonsOf(chapel, Math.min(7, z - 1)), all);
+        const rank = Math.min(3, Math.ceil(z / 2)) as Rank;
+        const [guessing, reading] = [1 / 3, 0.7].map((skill) => winRate(z, slots, bossPower, skill, 400, boons, { id, rank }));
+        expect([id, z, guessing < 0.5, reading > 0.6, guessing, reading]).toEqual([id, z, true, true, guessing, reading]);
+      }
     }
   });
 
@@ -633,9 +728,16 @@ describe('T12 — the duel', () => {
     expect(playRound(at('open'), 'strike', () => 0).feint).toBeNull();
     const rng = seededRng('feints');
     let feints = 0;
-    let d: Duel = { ...start(NONE, 55, 10), boss: 1e6, maxBoss: 2e6, hearts: 1e9 };
-    for (let i = 0; i < 2000; i++) {
+    // The Dragon on the ground. Its second blows are never feints, so they are left out.
+    let d: Duel = { ...start(NONE, 55, 10), style: 'signs', boss: 1e6, maxBoss: 2e6, hearts: 1e9 };
+    let rounds = 0;
+    while (rounds < 2000) {
       d = playRound(d, 'guard', rng);
+      if (d.follow) {
+        expect(d.feint).toBeNull();
+        continue;
+      }
+      rounds++;
       if (d.feint) {
         feints++;
         expect(d.feint).not.toBe(d.intent);
@@ -657,6 +759,18 @@ describe('T12 — the duel', () => {
       expect(new Set(seen.slice(i - 2, i + 1)).size).toBeGreaterThan(1);
       expect(seen.slice(i - 3, i + 1)).toContain('open');
     }
+  });
+});
+
+describe('the duel moves (§7.6)', () => {
+  it('start with the great blow, and take a lesson each until all nine ranks are known', () => {
+    const ranks = ranksOf([]);
+    expect(ranks).toEqual({ great: 1, wind: 0, eye: 0 });
+    expect([roomToLearn(ranks, 7), roomToLearn(ranks, 8)]).toEqual([true, false]);
+    expect(roomToLearn(ranksOf([{ id: 'great', rank: 3 }, { id: 'wind', rank: 3 }, { id: 'eye', rank: 3 }]), 0)).toBe(false);
+    expect(takenMove(ranksOf([{ id: 'eye', rank: 2 }]), 'eye')).toEqual({ id: 'eye', rank: 2 });
+    // Chosen but not known: the great blow.
+    expect(takenMove(ranksOf([{ id: 'great', rank: 2 }]), 'wind')).toEqual({ id: 'great', rank: 2 });
   });
 });
 
@@ -808,17 +922,29 @@ describe('T17 — stops on the road (§7.8)', () => {
   it('meets somebody new only with nobody waiting, room for a quest, and about three days since the last', () => {
     const last = '2026-03-01T18:00:00.000Z';
     const due = (over: Partial<Parameters<typeof meetingDue>[0]>, hours: number) => meetingDue({ waiting: false, quests: 0, lastMetAt: last, ...over }, hoursAfter(last, hours));
-    expect([due({ lastMetAt: null }, 0), due({}, MEETING_GAP_HOURS - 1), due({}, MEETING_GAP_HOURS), due({ quests: 1 }, 99)]).toEqual([true, false, true, true]);
-    expect([due({ waiting: true }, 99), due({ quests: 2 }, 99)]).toEqual([false, false]);
+    expect([due({ lastMetAt: null }, 0), due({}, MEETING_GAP_HOURS - 1), due({}, MEETING_GAP_HOURS), due({ quests: 0 }, 99)]).toEqual([true, false, true, true]);
+    expect([due({ waiting: true }, 99), due({ quests: 1 }, 99)]).toEqual([false, false]);
   });
 
   it('counts the tasks a quest asks for, and pays gold by the zone and the tavern’s tokens on top', () => {
     const push = { trackId: 'push', tier: 'medium' } as const;
     expect([countsToward({ count: 3 }, push), countsToward({ count: 2, track: 'push' }, push), countsToward({ count: 2, track: 'legs' }, push), countsToward({ count: 1, hard: true }, push)]).toEqual([true, true, false, false]);
     expect(countsToward({ count: 1, track: 'push', hard: true }, { trackId: 'push', tier: 'hard' })).toBe(true);
-    expect(questReward({ tokens: 4 }, 3)).toEqual({ tokens: 4, gold: 0, ward: false });
-    expect(questReward({ gold: 80 }, 3, 2)).toEqual({ tokens: 2, gold: 240, ward: false });
-    expect(questReward({ ward: true }, 3)).toEqual({ tokens: 0, gold: 0, ward: true });
+    const none = { tokens: 0, gold: 0, ward: false, lesson: false, gear: false };
+    expect(questReward({ tokens: 4 }, 3)).toEqual({ ...none, tokens: 4 });
+    expect(questReward({ gold: 80 }, 3, 2)).toEqual({ ...none, tokens: 2, gold: 240 });
+    expect([questReward({ ward: true }, 3), questReward({ lesson: true }, 3), questReward({ gear: true }, 3)]).toEqual([{ ...none, ward: true }, { ...none, lesson: true }, { ...none, gear: true }]);
+  });
+
+  it('counts a quest with a deed only when the player says they did it, on the right track', () => {
+    const library = { count: 1, track: 'walk', deed: 'pass a library on the way' } as const;
+    const walk = { trackId: 'walk', tier: 'easy' } as const;
+    expect([countsToward(library, walk), countsToward(library, { ...walk, deed: true }), countsToward(library, { ...walk, trackId: 'push', deed: true })]).toEqual([false, true, false]);
+  });
+
+  it('pays gear for the slot of the track that finished the quest, rare at least', () => {
+    expect(questDrop('push', 3, () => 0)).toEqual({ slot: 'weapon', name: 'Fine Wooden Sword', rarity: 'rare', power: 6, source: 'quest' });
+    expect(questDrop('walk', 4, () => 0.99)).toMatchObject({ slot: 'boots', rarity: 'epic', power: 9 });
   });
 
   it('prepares by grade, and carries it into the duel', () => {

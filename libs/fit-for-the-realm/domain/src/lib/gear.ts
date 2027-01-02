@@ -9,7 +9,7 @@ import { ITEM_NAMES, RARITY_PREFIX, TRACKS, type Rarity, type Slot, type TrackId
 export type Rng = () => number;
 
 /** `chest`: from the week chests of before round 12, which could hold gear. */
-export type DropSource = 'hard' | 'promotion' | 'chest';
+export type DropSource = 'hard' | 'promotion' | 'chest' | 'quest';
 
 /** A drop before it has an id: what `items` stores, less the bookkeeping. */
 export interface NewItem {
@@ -59,6 +59,13 @@ export function promotionDrop(trackId: TrackId, newLevel: number, equipped: numb
     power: Math.max(scaled(newLevel, rarity), equipped + 1),
     source: 'promotion',
   };
+}
+
+/** §7.8: what a quest that pays gear gives: for the slot of the track that finished it, at its level, at least rare. */
+export function questDrop(trackId: TrackId, level: number, rng: Rng): NewItem {
+  const slot = TRACKS[trackId].slot;
+  const rarity = rollRarity(rng(), true);
+  return { slot, name: itemName(slot, level, rarity), rarity, power: scaled(level, rarity), source: 'quest' };
 }
 
 /** An item's contribution to `G` (§7.1). */

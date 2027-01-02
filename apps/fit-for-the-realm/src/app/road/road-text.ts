@@ -31,21 +31,24 @@ export function prepText({ kind, amount }: Preparation, boss: string): string {
     case 'draught':
       return `One more heart in the duel${amount > 1 ? `, and ${DRAUGHT_MS / 1000} seconds longer to answer each sign` : ''}.`;
     case 'charge':
-      return `Your great blow starts ${amount === 1 ? 'a step' : `${amount} steps`} closer to ready.`;
+      return `Your duel move starts ${amount === 1 ? 'a step' : `${amount} steps`} closer to ready.`;
     case 'ward':
       return 'The first blow that would land on you in the duel is turned aside.';
   }
 }
 
-/** What a quest asks for: "2 Push tasks", "1 Hard Legs task", "3 tasks, any track". */
-export function goalText({ count, track, hard }: Goal): string {
+/** What a quest asks for: "2 Push tasks", "1 Hard Legs task", "3 tasks, any track", "1 Walking task, and cross a bridge". */
+export function goalText({ count, track, hard, deed }: Goal): string {
+  if (deed) return `${track ? `1 ${TRACKS[track].name} task` : 'Any task'}, and ${deed}`;
   const what = [hard ? 'Hard' : '', track ? TRACKS[track].name : '', count === 1 ? 'task' : 'tasks'].filter(Boolean).join(' ');
   return `${count} ${what}${track ? '' : ', any track'}`;
 }
 
 /** What a finished quest pays, as a list: "4 effort tokens", "160 gold and 1 effort token". */
-export function rewardText({ tokens, gold, ward }: QuestReward): string {
+export function rewardText({ tokens, gold, ward, lesson, gear }: QuestReward): string {
   return [
+    lesson ? 'a lesson, which teaches you a duel move or makes one better' : '',
+    gear ? 'a fine piece of gear' : '',
     ward ? 'a ward, which turns one blow aside in the next duel' : '',
     gold ? `${gold} gold` : '',
     tokens ? `${tokens} effort ${tokens === 1 ? 'token' : 'tokens'}` : '',

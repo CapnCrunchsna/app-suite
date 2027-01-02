@@ -23,6 +23,9 @@ export function duelFrame(d: Duel, look: Look, now: number, sinceRound: number |
   const floaters: Floater[] = [];
   const sparks: Spark[] = [];
   let shake = 0;
+  // A boss out of reach stands further off, and the Dragon is in the air.
+  const style = last && t < 1 ? last.style : d.style;
+  const away = style === 'far' && !(d.over && t >= 1) ? { dx: 20, dy: d.zone === 10 ? -46 : -6 } : { dx: 0, dy: 0 };
 
   if (last && t < 1) {
     ({ hero, foePose, shake } = blows(last, t));
@@ -30,29 +33,33 @@ export function duelFrame(d: Duel, look: Look, now: number, sinceRound: number |
     if (last.hurt && t > 0.3 && t < 0.7) sparks.push({ side: 'hero', t: (t - 0.3) / 0.4 });
     if (t > 0.35) {
       const rise = (t - 0.35) / 0.65;
-      if (last.hit) floaters.push({ side: 'foe', text: `−${last.hit}`, rise, big: last.move === 'great' });
-      if (last.hurt) floaters.push({ side: 'hero', text: `−${last.hurt} ♥`, rise });
+      if (last.hit) floaters.push({ side: 'foe', text: `−${last.hit}`, rise, big: last.move === 'special' });
+      if (last.bossHealed) floaters.push({ side: 'foe', text: `+${last.bossHealed}`, rise });
+      if (last.healed) floaters.push({ side: 'hero', text: `+${last.healed} ♥`, rise });
+      if (last.hurt) floaters.push({ side: 'hero', text: `−${last.hurt} ♥${last.stolen ? ', charge gone' : ''}`, rise });
       if (last.blocked) floaters.push({ side: 'hero', text: 'Shield!', rise });
-      if (!last.hit && !last.hurt && !last.blocked) floaters.push({ side: 'foe', text: 'Missed it', rise });
+      if (!last.hit && !last.hurt && !last.blocked && !last.bossHealed) floaters.push({ side: 'foe', text: 'Missed it', rise });
     }
   } else if (d.over) {
     const down = sinceRound === null ? 1 : Math.min(1, (sinceRound - ROUND_MS) / (LAST_ROUND_MS - ROUND_MS));
     if (d.over === 'won') foePose = { dx: 8 * down, dy: 6 * down, turn: 0.9 * down, alpha: 1 - 0.75 * down };
     else hero = { dx: -14 * down, dy: 5 * down, turn: -0.45 * down, alpha: 1 - 0.3 * down };
   }
+  foePose = { ...foePose, dx: foePose.dx + away.dx, dy: foePose.dy + away.dy };
   return { zone: d.zone, scroll: 0, look, hero, foe: 'boss', foePose, foeHealth: null, atBoss: true, floaters, sparks, shake };
 }
 
 function blows(r: Round, t: number): { hero: Pose; foePose: Pose; shake: number } {
-  const lunge = r.intent === 'open' ? 0 : wave(t / 0.6);
+  const far = r.style === 'far';
+  const lunge = far || r.intent === 'open' ? 0 : wave(t / 0.6);
   const struck = r.hit ? wave((t - 0.35) / 0.4) : 0;
   const hurt = r.hurt ? wave((t - 0.3) / 0.45) : 0;
   let hero: Pose = STANDING;
   switch (r.move) {
     case 'strike':
-      hero = { ...STANDING, dx: 44 * wave(t / 0.7), turn: 0.16 * wave(t / 0.7) };
+      hero = far ? { ...STANDING, dx: -8 * wave(t / 0.5), turn: -0.1 * wave(t / 0.5) } : { ...STANDING, dx: 44 * wave(t / 0.7), turn: 0.16 * wave(t / 0.7) };
       break;
-    case 'great':
+    case 'special':
       hero = { ...STANDING, dx: 60 * wave(t / 0.85), dy: -34 * wave(t / 0.7), turn: 0.3 * wave(t / 0.85) };
       break;
     case 'dodge':
@@ -66,6 +73,6 @@ function blows(r: Round, t: number): { hero: Pose; foePose: Pose; shake: number 
   return {
     hero,
     foePose: { dx: -(heavy ? 46 : 34) * lunge + 8 * struck, dy: heavy ? -14 * wave(t / 0.35) : 0, turn: 0.1 * struck - 0.1 * lunge, alpha: 1 - 0.35 * struck },
-    shake: (r.hurt ? (heavy ? 5 : 2.5) : r.move === 'great' ? 4 : 0) * Math.sin(t * 60) * wave((t - 0.3) / 0.4),
+    shake: (r.hurt ? (heavy ? 5 : 2.5) : r.move === 'special' ? 4 : 0) * Math.sin(t * 60) * wave((t - 0.3) / 0.4),
   };
 }

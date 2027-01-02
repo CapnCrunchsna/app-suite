@@ -42,7 +42,7 @@ export function journalText(entry: JournalEntry): string {
     case 'gold':
       return `Gathered ${String(p['amount'])} gold on the road.`;
     case 'item': {
-      const found = p['source'] === 'promotion' ? 'Earned with a level up:' : p['source'] === 'chest' ? 'From a week chest:' : 'Found';
+      const found = p['source'] === 'promotion' ? 'Earned with a level up:' : p['source'] === 'chest' ? 'From a week chest:' : p['source'] === 'quest' ? 'Given for a quest:' : 'Found';
       return `${found} ${String(p['name'])} (power ${String(p['power'])})${p['equipped'] ? ', equipped' : ''}.`;
     }
     case 'unlock': {
@@ -52,7 +52,7 @@ export function journalText(entry: JournalEntry): string {
     case 'chest':
       return `Opened a week chest: +${String(p['tokens'])} effort tokens, +${String(p['gold'])} gold${PICKED[String(p['pick'])] ?? ''}.`;
     case 'road_stop':
-      if (p['stop'] === 'landmark') return `Stopped at ${String(p['title'])}${p['kind'] ? `, and prepared for the next boss: ${prepShort(p as unknown as Preparation)}` : ''}.`;
+      if (p['stop'] === 'landmark') return `Stopped at ${String(p['title'])}${p['kind'] ? `, and prepared for the next boss: ${prepShort(p as unknown as Preparation)}` : ''}.${p['lesson'] ? ' Learned something, too.' : ''}`;
       // A quest finished, or a meeting from before there were quests.
       return `${String(p['title'])}: ${lower(String(p['choice']))}${p['stop'] === 'quest' ? `. Paid ${rewardText(p as unknown as QuestReward)}` : ''}.`;
     case 'forge':

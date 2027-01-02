@@ -12,6 +12,7 @@ import type { Choice } from '@metrum/fit-for-the-realm-content';
 import type { GameRepo, RoadState, RoadStop } from '@metrum/fit-for-the-realm-data';
 import { landmarkAt, MAX_QUESTS, meetingOf, type StopGrade } from '@metrum/fit-for-the-realm-domain';
 import { Store } from '../data/store';
+import { MovesList } from '../fight/moves-list';
 import { HeroCanvas } from '../hero/hero-canvas';
 import { BARE, type Look } from '../hero/scene';
 import { FAIR_SCORE, FINE_SCORE } from '../minigames/archery';
@@ -25,14 +26,14 @@ import { giftText, goalText, PREP_GLYPHS, prepText, stopText } from './road-text
 const HOW = {
   archery: `Three arrows at the boss from here. Hold on the target to draw, slide to aim off against the wind, and let go. ${FAIR_SCORE} points is a fair showing, ${FINE_SCORE} a fine one.`,
   brewing: 'Match the recipe’s colour in six herbs or fewer. In as few as the brewer would is a fine showing; off the recipe is no use to anyone.',
-  sparring: `Repeat the trainer’s sequence, and leave out the feints, marked ✕. ${FAIR_LENGTH} in a row is a fair showing, ${FINE_LENGTH} a fine one.`,
+  sparring: `Repeat the trainer’s sequence, and leave out the feints, marked ✕. Each one is new, and longer by one. ${FAIR_LENGTH} in a row is a fair showing, ${FINE_LENGTH} a fine one.`,
 } as const;
 
 /** What a fair and a fine showing give. */
 const GIVES = {
   archery: 'A fair showing starts the boss 1 health down in your duel, and a fine one 2.',
   brewing: 'A fair showing is one more heart in your duel, and a fine one longer to answer as well.',
-  sparring: 'A fair showing starts your great blow 1 step charged, and a fine one 2.',
+  sparring: 'A fair showing starts your duel move 1 step charged. A fine one is 2 steps, and a lesson: learn a move, or make one better, for good.',
 } as const;
 
 const SHOWINGS: Readonly<Record<StopGrade, string>> = { 2: 'A fine showing.', 1: 'A fair showing.', 0: 'Not your day. The road goes on, and so do you.' };
@@ -40,11 +41,13 @@ const SHOWINGS: Readonly<Record<StopGrade, string>> = { 2: 'A fine showing.', 1:
 interface Outcome {
   readonly told: string;
   readonly gains: readonly string[];
+  /** A lesson to spend, here and now. */
+  readonly lesson?: boolean;
 }
 
 @Component({
   selector: 'ffr-stop-modal',
-  imports: [IonContent, IonButton, HeroCanvas, ArcheryGame, BrewingGame, SparringGame],
+  imports: [IonContent, IonButton, HeroCanvas, ArcheryGame, BrewingGame, SparringGame, MovesList],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let t = text();
@@ -85,6 +88,9 @@ interface Outcome {
                 <li>{{ g }}</li>
               }
             </ul>
+          }
+          @if (o.lesson) {
+            <ffr-moves-list [teaching]="true" />
           }
         </section>
         <ion-button expand="block" (click)="close()">Onward</ion-button>
@@ -172,7 +178,7 @@ export class StopModal {
   /** Why a quest can't be taken now, or null. */
   protected blocked(c: Choice): string | null {
     const { quests, wardWasted } = this.road();
-    if (quests.length >= MAX_QUESTS) return `You carry ${MAX_QUESTS} quests already.`;
+    if (quests.length >= MAX_QUESTS) return 'You have a quest already. Finish it, or let it go from the Today tab.';
     if (!c.gift.ward || !wardWasted) return null;
     return wardWasted === 'held' ? 'Pays a ward, and you have one for the next boss already.' : 'Pays a ward, and there is no boss left to need it.';
   }
@@ -195,8 +201,8 @@ export class StopModal {
 
   protected finish(grade: StopGrade): void {
     void this.save(async (game) => {
-      const p = await game.finishLandmark(this.stop().id, grade);
-      return { told: SHOWINGS[grade], gains: p ? [`${PREP_GLYPHS[p.kind]} ${prepText(p, this.boss())}`] : [] };
+      const { preparation: p, lesson } = await game.finishLandmark(this.stop().id, grade);
+      return { told: SHOWINGS[grade], lesson, gains: p ? [`${PREP_GLYPHS[p.kind]} ${prepText(p, this.boss())}`] : [] };
     });
   }
 

@@ -21,7 +21,7 @@ export interface Boon {
   readonly answerMs?: number;
   /** Damage more for a strike at an opening. */
   readonly strike?: number;
-  /** Steps of the great blow already charged as a duel starts. */
+  /** Steps of the duel move already charged as a duel starts. */
   readonly focus?: number;
   /** Blows turned aside in a duel, besides the shield's one. */
   readonly wards?: number;

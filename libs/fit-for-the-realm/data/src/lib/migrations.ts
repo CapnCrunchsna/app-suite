@@ -252,6 +252,41 @@ UPDATE road_stops SET answered_at = opened_at WHERE kind = 'meeting' AND answere
 UPDATE hero SET tokens = tokens + (banked_hours + 11) / 12, banked_hours = 0;
 `,
   },
+  {
+    // Round 14: duel moves, learned and made better with lessons (§7.6), and quests that pay gear (§7.8).
+    // A move with no row is not learned, but for the great blow, which every hero has at rank 1.
+    // SQLite can't widen a CHECK, so `items` is rebuilt again.
+    version: 7,
+    name: 'duel moves, gear from quests',
+    sql: `
+CREATE TABLE duel_moves (
+  move_id  TEXT PRIMARY KEY,
+  rank     INTEGER NOT NULL CHECK (rank BETWEEN 1 AND 3)
+);
+
+ALTER TABLE hero ADD COLUMN duel_move TEXT NOT NULL DEFAULT 'great';  -- taken into duels
+ALTER TABLE hero ADD COLUMN lessons INTEGER NOT NULL DEFAULT 0;       -- earned, not spent yet
+
+CREATE TABLE items_new (
+  id            TEXT PRIMARY KEY,
+  slot          TEXT NOT NULL CHECK (slot IN ('boots','weapon','armor','trinket','shield')),
+  name          TEXT NOT NULL,
+  rarity        TEXT NOT NULL CHECK (rarity IN ('common','rare','epic')),
+  power         INTEGER NOT NULL,
+  tempers       INTEGER NOT NULL DEFAULT 0 CHECK (tempers BETWEEN 0 AND 5),
+  tokens_spent  INTEGER NOT NULL DEFAULT 0,
+  source        TEXT NOT NULL CHECK (source IN ('hard','promotion','chest','quest')),
+  session_id    TEXT NOT NULL REFERENCES sessions(id),
+  equipped      INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL
+);
+INSERT INTO items_new (id, slot, name, rarity, power, tempers, tokens_spent, source, session_id, equipped, created_at)
+SELECT id, slot, name, rarity, power, tempers, tokens_spent, source, session_id, equipped, created_at
+FROM items ORDER BY rowid;
+DROP TABLE items;
+ALTER TABLE items_new RENAME TO items;
+`,
+  },
 ];
 
 /** Applies every migration newer than the database, each in its own transaction. Returns the resulting version. */

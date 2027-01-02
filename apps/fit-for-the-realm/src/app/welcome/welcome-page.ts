@@ -18,6 +18,7 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { DISCLAIMER, STARTING_TRACKS, type TrackId } from '@metrum/fit-for-the-realm-content';
 import { Store } from '../data/store';
+import { heroMode, switchHero } from '../platform/playtest';
 import { Reminders } from '../platform/reminders';
 import { eventValue } from '../shared/events';
 import { PlacementList, toChoice } from '../shared/placement-list';
@@ -41,6 +42,9 @@ type Step = 'intro' | 'hero' | TrackId;
             <p class="tagline">Strength Earned. Legends Forged.</p>
             <p>Each day brings one task at three levels: Easy, Medium and Hard. Do one, tap Done, and your tasks grow with you.</p>
             <p class="note">{{ disclaimer }}</p>
+            @if (other) {
+              <ion-button fill="clear" size="small" (click)="switchHero()">{{ other }}</ion-button>
+            }
           </div>
         }
         @case ('hero') {
@@ -88,6 +92,10 @@ type Step = 'intro' | 'hero' | TrackId;
   `,
 })
 export class WelcomePage {
+  /** On the Playtest Hub: the way back from the hero not meant (§11). */
+  protected readonly other = { daily: 'Play the test hero instead', test: 'Play my daily hero instead', none: '' }[heroMode() ?? 'none'];
+  protected readonly switchHero = switchHero;
+
   private readonly store = inject(Store);
   private readonly router = inject(Router);
   private readonly reminders = inject(Reminders);

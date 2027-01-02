@@ -168,7 +168,7 @@ Lair walk, push and legs. They are authored in `content` with the zone (`Zone.de
 
 Each zone also has **two lesser foes**, which the hero fights along the road (§12), and each boss
 **two sets of three tells** for its duel (§7.6): one line each for a heavy blow, a quick one and
-an opening. Both are authored in `content`; the foes are presentation only.
+an opening; and its own way of fighting. All are authored in `content`; the foes are presentation only.
 
 ### 3.4 Item names
 
@@ -198,7 +198,7 @@ were cosmetic.)
 | Smithy | 250 / 1000 / 3750 | each temper costs n tokens less, never under 1 (§8.3); opens the forge (§8.5) |
 | Chapel | 400 / 1600 / 6000 | n more hearts in duels (§7.6) |
 | Tavern | 600 / 2400 / 9000 | each finished quest pays n more effort tokens (§7.8) |
-| Watchtower | 900 / 3600 / 13500 | 1: names the stats the next three bosses will demand; 2: and shows the next boss's calm tells; 3: and its raging tells, and it feints half as often |
+| Watchtower | 900 / 3600 / 13500 | 1: names the stats the next three bosses will demand; 2: and shows the next boss's calm tells, or how it fights if it gives none; 3: and its raging tells, and it feints half as often |
 
 Each is raised from the Village side of the Hero tab (§11), and adds a sprite that grows with its
 level and a two-sentence story card (the text is in `content`). Building runs the simulation up
@@ -222,7 +222,7 @@ Each boss leaves a relic the first time it falls. The hero owns every relic up t
 | 6 | Hollow Helm | one more blow turned aside in each duel |
 | 7 | Giant's Heartstone | +2 hearts in duels |
 | 8 | Wyrm's Tear | +600 ms to answer in duels |
-| 9 | Witch's Ember | the great blow starts one more answer charged |
+| 9 | Witch's Ember | the duel move (§7.6) starts one more round charged |
 | 10 | Dragon Scale | +1 effort token from each session |
 
 A relic's effect adds to the village's. Changing it runs the simulation up to now first.
@@ -247,11 +247,14 @@ landmarks**, at 20%, 50% and 80% of its length, one for each mini-game:
 
 Archery prepares a **wound**, brewing a **draught** and sparring a **charge** for that zone's boss (§7.8).
 
-Between them the hero has **meetings**, 22 in all: a title, a line or two of story, and **two quests**,
+Between them the hero has **meetings**, 30 in all: a title, a line or two of story, and **two quests**,
 of which the player can take one. A quest asks for exercise: a number of tasks (1 to 3), sometimes on a
-named track, sometimes Hard. It pays one thing: **effort tokens** (3 for one Hard task on a named track, 4
-for two tasks on a named track or two Hard ones, 6 for three Hard ones), `80 × zone` **gold**, or a **ward**
-for the next boss. The two always differ in what they ask and in what they pay, and one of them is never a
+named track, sometimes Hard, or, in eight of them, one task and **a deed** with it, something small out in the world ("pass a
+library on the way", "do it with somebody else"; round 13 asked for "something more than just certain workouts").
+It pays one thing: **effort tokens** (3 for one Hard task on a named track, 4
+for two tasks on a named track, two Hard ones or a deed, 6 for three Hard ones), `80 × zone` **gold**, a **ward**
+for the next boss, **a lesson** for a duel move (§7.6), or **a piece of gear** (§8.2; the last two since round 13 found
+"I always take the tokens"). The two always differ in what they ask and in what they pay, and one of them is never a
 ward. Four meetings follow from an earlier quest: the lamb carried home comes back with its shepherd. The
 texts are in `content`. (Until round 12 a meeting's choices gave things for nothing, a day of walking
 among them.)
@@ -320,7 +323,14 @@ CREATE TABLE hero (                          -- exactly one row, id = 1
   sim_at           TEXT NOT NULL,                   -- UTC; the simulation has run up to here
   demands_for      INTEGER NOT NULL DEFAULT 0,      -- the boss whose demands are set (§7.7); migration 3
   worn_relic       INTEGER,                         -- the boss k whose relic is worn (§3.6); migration 4
-  banked_hours     INTEGER NOT NULL DEFAULT 0       -- unused since migration 6
+  banked_hours     INTEGER NOT NULL DEFAULT 0,      -- unused since migration 6
+  duel_move        TEXT NOT NULL DEFAULT 'great',   -- the move taken into duels (§7.6); migration 7
+  lessons          INTEGER NOT NULL DEFAULT 0       -- earned and not spent yet (§7.6); migration 7
+);
+
+CREATE TABLE duel_moves (                    -- §7.6; migration 7. No row: not learned, but the great blow at rank 1
+  move_id  TEXT PRIMARY KEY,
+  rank     INTEGER NOT NULL CHECK (rank BETWEEN 1 AND 3)
 );
 
 CREATE TABLE boss_demands (                  -- §7.7; migration 3
@@ -338,7 +348,7 @@ CREATE TABLE items (                         -- removed only by the player (§8.
   power       INTEGER NOT NULL,
   tempers     INTEGER NOT NULL DEFAULT 0 CHECK (tempers BETWEEN 0 AND 5),
   tokens_spent INTEGER NOT NULL DEFAULT 0,           -- on its tempers (§8.3); given back by §8.4
-  source      TEXT NOT NULL CHECK (source IN ('hard','promotion','chest')),
+  source      TEXT NOT NULL CHECK (source IN ('hard','promotion','chest','quest')),
   session_id  TEXT NOT NULL REFERENCES sessions(id),
   equipped    INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL
@@ -580,8 +590,39 @@ shorter, and a raging boss feints. Camped at boss `k` with `power ≥ B[k]` and 
 (§7.7), the hero is **ready**, and the duel opens from Today, the reward screen or the Hero tab. Exercise decides
 whether it opens and how forgiving it is; reading the boss decides it.
 
-Each round the boss shows a tell for one of three **intents**, and the player answers before the
-time runs out. Damage to the boss / hearts lost:
+**Bosses fight differently** (round 12: "the current duels are all basically the same"; round 13 picked "a few
+different kinds of fight", with tricks of their own). A round is one of three kinds:
+
+- **Signs:** the boss shows a tell for one of three **intents**, and the player answers before the time runs out,
+  by the table below.
+- **Run:** it shows three blows, four while raging, one at a time and named, then the player answers them in order
+  from memory. Each right answer deals 1 and the first wrong one costs a heart and ends the run. A clean run adds what
+  the weapon adds.
+- **Far:** it is out of reach. A weak spot goes to and fro, and the player looses as it crosses a mark. Within 7% of the
+  way across is clean: 2 damage and what the weapon adds. Within 16% is a graze: 1. Anything else, or no shot,
+  costs a heart.
+
+| k | Boss | Health | Rounds | Trick |
+|---|---|---|---|---|
+| 1 | Old Boar | 14 | signs | none |
+| 2 | Bracken Wolf | 16 | signs | strikes twice |
+| 3 | Hill Troll | 21 | signs | heals |
+| 4 | Bog Hag | 24 | far | fog |
+| 5 | Bandit Captain | 30 | signs | steals |
+| 6 | Hollow Knight-Captain | 26 | run | none |
+| 7 | Stone Giant | 32 | far | none |
+| 8 | Frost Wyrm | 40 | signs | fog |
+| 9 | Ash Witch | 32 | run | steals |
+| 10 | The Dragon | 42 | far, then signs, then run, a third of its health each | strikes twice |
+
+- **Strikes twice:** a blow is followed by another, with 70% of the time to answer it.
+- **Heals:** an opening not struck gives it 3 health back.
+- **Fog:** part of a sign is hidden, the other part later in the round; at a far boss, the middle of the weak spot's path.
+- **Steals:** a blow that lands empties the charge.
+
+Before the duel the screen says in a line what is known of the boss, and how its rounds go.
+
+Damage to the boss / hearts lost when a sign is answered:
 
 | Intent | Strike | Guard | Dodge | No answer |
 |---|---|---|---|---|
@@ -589,24 +630,39 @@ time runs out. Damage to the boss / hearts lost:
 | Quick one | 1 / 1 | **1 / 0** | 0 / 1 | 0 / 1 |
 | Opening | **2 / 0** | 0 / 0 | 0 / 0 | 0 / 0 |
 
-- The bold answer is the right one. Three right answers charge the **great blow**: 4 damage, no
-  hearts lost, whatever the intent. It uses up the charge and does not add to the next.
+- The bold answer is the right one. Three rounds done right charge the hero's **move**, which then works in a round of any
+  kind, before its first answer, and costs no hearts. It uses up the charge and does not add to the next.
+- **Duel moves.** One is taken into each duel, chosen on its first screen or on the Hero tab. Each has three ranks:
+
+| Move | Rank 1 | Rank 2 | Rank 3 |
+|---|---|---|---|
+| Great blow | 4 damage | 5 | 6 |
+| Second wind | 2 damage, 1 heart back | 3 and 1 | 3 and 2 |
+| Clear eye | 1 damage, and the next 2 rounds are seen through | 2 | 3 |
+
+- **Seen through:** signs are named and never feinted or fogged, a run stays in view, and a weak spot is twice as big. A round
+  seen through charges nothing.
+- **Lessons** teach them: a lesson learns a move or raises one a rank, chosen by the player. The hero starts with the
+  great blow at rank 1. A lesson comes from a fine showing at sparring (§7.8) or from a quest (§3.7), is spent then or later
+  from the Hero tab, and what it taught never fades. Once every rank is known or spoken for, none is given.
 - **Hearts:** `3 + min(3, floor(10 × (power − B) / B))`, +1 with armor equipped, plus the Chapel's,
   the worn relic's and a draught's (§7.8).
-- **Boss health:** `12 + 2k`. At half health or less it **rages**: it uses its second set of tells.
-- **Time to answer:** `3500 − 150 × (k − 1)` ms, ×0.8 (rounded) while raging, then +750 with
-  boots equipped. The clock stops while the app is in the background, and **with reduced motion
-  there is no clock**.
+- **Raging:** at half health or less the boss uses its second set of tells, and is quicker.
+- **Time to answer** a sign, or each blow of a run: `3500 − 150 × (k − 1)` ms, ×0.8 while raging, ×1.5 for a far
+  round, rounded, then +750 with
+  boots equipped. Each blow of a run is shown for `1000 − 40k` ms, ×0.85 while raging, and the weak spot crosses in `1500 − 40k` ms, ×0.8
+  while raging. The clock stops while the app is in the background, and **with reduced motion
+  there is no clock**: a run stays until the player has it, and the weak spot moves in steps.
 - **Gear,** by equipped slot: boots, the extra time; weapon, +1 damage for a strike at an
-  opening; armor, the extra heart; trinket, the great blow starts one answer charged; shield, the
+  opening, a clean run or a clean shot; armor, the extra heart; trinket, the move starts one round charged; shield, the
   first blow that would cost hearts costs none. A worn relic adds to these (§3.6), and so does what the
   hero prepared on the road (§7.8).
 - **Intents** are drawn evenly at random, except: never the same one three times running, and
   after three rounds without an opening the next is one.
-- **Feints:** a raging boss feints with chance `(15 + 3k) / 100` a round (18% for the first boss,
+- **Feints:** a raging boss feints a sign with chance `(15 + 3k) / 100` a round (18% for the first boss,
   45% for the Dragon): it shows the tell of another intent, drawn evenly, for the first 40% of the
   time, then the real tell, marked "A feint!". A Watchtower at level 3 halves the chance. The round is played on the real intent. Without a
-  clock the switch comes after 1.5 s. A calm boss never feints.
+  clock the switch comes after 1.5 s. A calm boss never feints, nor does a second blow.
 - The player can leave a duel at any round.
 - The duel ends when the boss has no health (won, even if the same round takes the last heart) or
   the hero has no hearts (lost).
@@ -643,7 +699,7 @@ also demands one to three stats (§3.3), each as a level on its track.
   unmet on another available track, Today offers **"Train Legs today for Endurance"**, which is
   §5.2's swap to that track (today only; the rotation stays where it was). A task on a track with
   an unmet demand says "<Boss> demands this. Hard counts most."
-- The duel itself is unchanged: stats decide whether it opens, not how it plays.
+- Stats decide whether the duel opens, not how it plays.
 
 ### 7.8 Stops on the road
 
@@ -654,23 +710,27 @@ today**, never with the passing of time, so everything a stop gives has exercise
 the session's, which also seeds the meeting drawn.
 
 - **Which stop:** the first landmark of the next boss's zone that the hero has reached and not been
-  given yet, one a session. Else **a meeting**, but only if no meeting is waiting, the hero carries fewer than
-  2 quests, and at least 60 hours have passed since the last meeting opened: about two a week. Otherwise the
+  given yet, one a session. Else **a meeting**, but only if no meeting is waiting, the hero carries no
+  quest, and at least 60 hours have passed since the last meeting opened: about two a week. Otherwise the
   session opens nothing. Meetings go on after the Dragon.
 - **Meetings** are drawn evenly from those not among the last 8 that name only tracks the player has. One
   that follows from an earlier quest can come only after that quest is done, once, and is three times as
   likely as another.
 - **Waiting:** a stop waits on Today, oldest first, until it is answered; none expires. When a boss falls, a
   landmark of its zone still waiting goes.
-- **Quests** are taken from a meeting, or both are turned down. The hero carries two at most. A ward can't be
+- **Quests** are taken from a meeting, or both are turned down. The hero carries one at a time (two until
+  round 13, which found Today "still too busy"). A ward can't be
   taken while one is held or on its way, nor once no boss is left. Each session, yesterday's too, counts
-  toward every quest it fits. The one that completes a quest pays it: the gift, gold by the zone it was
+  toward a quest it fits. **A deed** is the player's word: when the task could be the one, a box to tick beside Done asks
+  whether they did it ("did you pass a library on the way?"), and only then does the task count. Nothing checks it (§14.3). The one that completes a quest pays it: the gift, gold by the zone it was
   offered in, and the Tavern's tokens (§3.5), with a `road_stop` journal entry, already seen. (A ward still on
-  its way when the Dragon falls pays 4 tokens.) A quest **never expires**, and nothing says one is late. The
+  its way when the Dragon falls, or a lesson with nothing left to learn, pays 4 tokens.) A quest **never expires**, and nothing says one is late. The
   player can let one go, which frees its place.
 - **A landmark** offers its mini-game, one try, or can be walked past for nothing. A **fine showing** is 22 of
-  30 at archery, the recipe matched in the brewer's own number of herbs, or nine in a row at sparring. A
-  **fair** one is 12 at archery, the recipe matched, or six at sparring. Anything less prepares nothing.
+  30 at archery, the recipe matched in the brewer's own number of herbs, or seven in a row at sparring, which also teaches **a lesson** (§7.6). A
+  **fair** one is 12 at archery, the recipe matched, or five at sparring. Anything less prepares nothing.
+- **Sparring** shows a new sequence every round, from three drills up, one longer each time and never the same drill three times running.
+  (Until round 13 each round was the last one with a drill added, which "doesn't seem random".) From five on it feints.
 
 What the hero prepares is for the next boss only: one of each kind, kept however many tries the duel
 takes, and gone once that boss falls. Rematches and practice duels don't use it.
@@ -679,7 +739,7 @@ takes, and gone once that boss falls. Rematches and practice duels don't use it.
 |---|---|---|---|
 | Wound | archery | the boss starts 1 health down | 2 down |
 | Draught | brewing | +1 heart | +1 heart and +400 ms to answer |
-| Charge | sparring | the great blow starts 1 answer charged | 2 charged |
+| Charge | sparring | the move starts 1 round charged | 2 charged, and a lesson |
 | Ward | a quest | one blow turned aside | |
 
 With all four at their best, always guessing still loses most duels (T17).
@@ -714,6 +774,8 @@ session id, so the same session always yields the same drop. Tests inject the va
   from the same seeded `rng` in that order. The promotion drop's `e` is read after the Hard
   drop's auto-equip, so it beats whatever the slot holds by then.
 - The name comes from §3.4, using the same `L`.
+- **Quest drop** (§3.7): for the slot of the track that finished the quest, with its level; rarity at least rare, as a promotion's. It comes with
+  that session's drops, after them.
 - **Auto-equip:** a new item is equipped if its `power + tempers` is strictly greater than
   the equipped item's (or the slot is empty). The previously equipped item stays in the
   inventory. The user can also equip any owned item by hand from the Hero tab.
@@ -818,12 +880,13 @@ left; tapping it opens the Hero tab. Under it, what the boss **demands** (§7.7)
 unmet and today's task is open, **"Train <track> today for <stat>"**. When the boss is ready (§7.6),
 a **Fight** button sits under it. Then a line for each **quest** carried (§7.8): its name, what it asks and how
 far along it is; tapping it offers to train its track today (§5.2's swap) or to let it go. Then today's track name (with "<Boss> demands this" when it
-works toward an unmet demand, and "This counts toward your quest" when a quest names the track or a Hard task) and the three tier cards (§5.1),
-the selected one with its cue (and, for mobility, the six stretches); the **promotion outlook** on the Hard card ("about N more to level up": the Hard
+works toward an unmet demand, "This counts toward your quest" when a quest names the track or a Hard task, and its deed when it has one) and the three tier cards (§5.1),
+the selected one with its cue; for mobility, the six stretches are listed under the cards; the **promotion outlook** on the Hard card ("about N more to level up": the Hard
 sessions rated *About right* that would fire §6.2 rule 2, with the window sliding; absent at
 the ceiling); "Do something else today" (§5.2); "Log yesterday" when it applies (§5.5);
-Done and the optional feel (§5.4) → reward screen. What can wait comes **under the task**, as cards: the
-oldest stop on the road (§7.8), chests (§9.1), the lit forge (§8.5) and pending placements (§9.3); a chest shows what it holds, and once opened what tokens and gold are for. Once today is
+once a tier is picked, **Done**, naming what it logs, the optional feel (§5.4) and a quest's deed to tick (§7.8) stand at the foot of the screen, so logging never needs scrolling
+→ reward screen. What can wait comes **under the task**, **one card at a time** with the rest behind "2 more can wait": chests (§9.1), the lit forge (§8.5), the
+oldest stop on the road (§7.8), pending placements (§9.3) and the goal offer (§9.2); a chest shows what it holds, and once opened what tokens and gold are for. Once today is
 logged, Today shows what was done and "Tomorrow: <track>".
 
 **Reward screen** (modal, after logging) — a promotion celebration if one happened or else the
@@ -831,7 +894,7 @@ promotion outlook for the track just logged; each item drop as a **reveal card**
 item's slot, rarity, name and power and whether it was equipped); **the hero's power before and
 after**, always, with why (the training gained, the level up, or what raises it from here once training is
 full; the drops count once every card is open); conditioning gained (the bar animates) and what it does; tokens
-gained; each quest the session counted toward, and its ending and pay if that finished it (§7.8); then, when the hero has just reached a boss or is
+gained; each quest the session counted toward, and its ending and pay if that finished it (§7.8), with a lesson spent there and then; then, when the hero has just reached a boss or is
 ready for one, **the boss barring the road**: its portrait, power against power, and *Fight now*
 if ready (§7.6), and **the stop the session opened** (§7.8), to visit now or later. Then **"While you were away"**: the hero walking the road from where they
 were when the last reward screen closed to where they are now, the unseen journal entries since
@@ -846,7 +909,7 @@ landmarks, each ahead, waiting or visited, the hero between them, and which of t
 power with its breakdown (stats, gear ×, conditioning ×); stats per track (L, stat name and training as a bar), and
 what raises them; the conditioning bar, what it does and its state (§7.2); equipment slots,
 one per placed track, each tappable to see the owned items for that slot, equip, temper
-(§8.3) and let go (§8.4), then the relic worn and the others won (§3.6); what effort tokens and gold are for; the hero's floor (§3.3); the boss
+(§8.3) and let go (§8.4), then the relic worn and the others won (§3.6); **the duel moves** (§7.6), what each does and its rank, the one taken, and any lesson to spend; what effort tokens and gold are for; the hero's floor (§3.3); the boss
 hint (§7.5) when camped short of the power; the journal. A **Hero | Village** switch at the top
 opens the **Village** side (§3.5): the village picture, with a villager beside each building and
 the hero on the green; the hero's gold and the zone's gold an hour; then each building with its
@@ -856,7 +919,7 @@ its story card.
 
 **A stop** (modal, from Today or the reward screen) — the scene, the story, and a meeting's two quests with
 what each asks and pays, or a landmark's mini-game with what a fair and a fine showing give. It is saved as
-it is answered; then what came of it, under the finished game if there was one. *Decide later*
+it is answered; then what came of it, under the finished game if there was one, and the lesson to spend if it taught one. *Decide later*
 leaves it waiting.
 
 **Progress** — per track: today's Easy/Medium/Hard, the ladder with the current level
@@ -869,12 +932,20 @@ Hard walk was 12 min. Today's Easy is 15." Then the track's level history from
 dialog); **reset progress** (typed confirmation "RESET"): back to the end of first run,
 keeping the settings and each starting track's latest placement, and clearing everything
 earned since (sessions, level changes, items, journal, weeks, village, unlocked tracks; the
-hero starts again on floor 1); export data (share a JSON dump of all tables); delete all data
-(typed confirmation "DELETE"). Nothing else, except in **playtest mode**: the Playtest Hub opens the app with
-`?playtest=1`, which adds a Playtest section (the game date, skip one day, skip 10 days, back
-to the real date) that moves the app's clock by whole days so the daily loop can be played
-in minutes, and a bar on Today: skip a day, skip a week, a practice duel with any boss at
-`max(power, B)`, and the mini-games to practise (archery, sparring, brewing and the forge), all of which save nothing, and gold for the village and a stop on the road without a session, which are kept. The installed app never shows any of it.
+hero starts again on floor 1); **back up or restore**: everything as one JSON file through the share sheet, or as text to
+copy, and the way back from either, which replaces the game behind a confirm. What is not a backup is refused, and so is one
+dated more than a day ahead. Delete all data
+(typed confirmation "DELETE"). Nothing else, except **on the Playtest Hub**, which opens the app with `?playtest=1`.
+There the app keeps **two heroes**, each in a database of its own (round 13: "start using this as a legitimate daily tool,
+while still doing design iterations"). The first screen asks which, and Settings changes over:
+
+- **The daily hero** plays on real days with none of the test controls, as the installed app does.
+- **The test hero** has what was played there before, and a section that moves the app's clock by whole days (the game date, skip one day, skip 10 days, back
+  to the real date) so the daily loop can be played
+  in minutes, and a bar on Today: skip a day, skip a week, a practice duel with any boss at
+  `max(power, B)` with any move, and the mini-games to practise (archery, sparring, brewing and the forge), all of which save nothing, and gold for the village and a stop on the road without a session, which are kept.
+
+The installed app has one hero and never shows any of it. In a browser the app asks for its storage to be kept when space runs short.
 
 **Empty states** — every list names the action that fills it (for example, the journal before
 any session: "Log your first task and your hero sets out").
@@ -896,7 +967,7 @@ blows each the stronger they are for where they stand; camped, the boss looms be
 foe in seven is an **elite**, larger and taking 1.6 times the blows, and about one blow in seven
 lands hard, for double. Blows that land burst into sparks. They are
 presentation only: nothing is earned, lost or stored. The loop runs only while it is on screen.
-**The duel** (§7.6) shows each round's blows. With reduced motion none of the three moves.
+**The duel** (§7.6) shows each round's blows, with a far boss further off and the Dragon in the air. With reduced motion none of the three moves.
 
 ## 13. Build phases and acceptance criteria
 
@@ -936,7 +1007,7 @@ loop (place → log Hard → promotion → drop → hero advances → boss beate
 Under way: the village, export and delete all are built (2026-12-17, after the round 7 playtest
 chose the village next), and since round 10 the village does something (§3.5), bosses leave relics
 (§3.6), the forge is in the game (§8.5) and a week chest offers a choice (§9.1), since round 11 the road has landmarks and meetings (§7.8), and since round 12
-the meetings give quests and every task trains power (§7.1);
+the meetings give quests and every task trains power (§7.1), and since round 13 bosses fight differently and the hero learns duel moves (§7.6);
 the empty states, the promotion celebration and the device check remain.
 
 ## 14. Hard prohibitions
@@ -955,7 +1026,7 @@ the empty states, the promotion celebration and the device check remain.
    a session (§7.8). A landmark's mini-game only prepares for a duel, and a quest is done by exercise alone.)
 5. **Never take earned things away.** Items, cleared bosses, journal and history are
    permanent. Only conditioning drains; only §6 changes levels. The one exception is the
-   player's own choice: letting a spare item go (§8.4), behind a confirm, and Reset progress and
+   player's own choice: letting a spare item go (§8.4) or restoring a backup in place of the game (§11), behind a confirm, and Reset progress and
    Delete all data (§11), each behind a typed confirmation.
 6. **No streak counter and no guilt copy.** Nothing says "you missed", "streak lost" or
    similar. Ease-offs and comebacks are worded neutrally.
@@ -1023,9 +1094,10 @@ power it doesn't.
 is 2 and mobility unlocks; core does not.
 
 **T12 — The duel.** Boss 1 (B 55, health 14): power 54 can't face it. Hearts at
-55, 60, 61, 66, 72 and 500: 3, 3, 4, 5, 6, 6; at 55 with armor: 4. The Dragon's health is 32.
-Every cell of §7.6's table pays as written. The great blow needs 3 charge and deals 4. Time to
-answer boss 1: 3500 ms, 2800 raging; boss 10: 2150; boots add 750. Feint chance: 0.18 for boss 1,
+55, 60, 61, 66, 72 and 500: 3, 3, 4, 5, 6, 6; at 55 with armor: 4. The Dragon's health is 42.
+Every cell of §7.6's table pays as written. A move needs 3 charge; the great blow deals 4. Time to
+answer boss 1: 3500 ms, 2800 raging; the Dragon's signs 2150, its weak spot 3225; boots add 750. Each trick does what it says; a run is 3 blows, 4 raging,
+and pays up to its first slip; a shot is clean at 0.06 off the mark, a graze at 0.15, a miss at 0.2; the Dragon changes at 28 and at 14. Feint chance: 0.18 for boss 1,
 0.45 for the Dragon; never while calm, never the real intent, and between 40% and 50% of 2000
 raging Dragon rounds. Over 200 seeded duels at power B (no gear at bosses 1 and 2, all five slots
 after): always right always wins; right one time in three wins under 10% at every boss; right 70%
@@ -1039,8 +1111,7 @@ power 55 can face it only with every demand met.
 **T14 — The village and relics.** Well 2, Bakery 3 and Chapel 1 → 2 days, 30% and 1 heart; with the
 Boar's Tusk 2 hearts, with the Hag's Ladle 40%. That village's festival for boss 3 gives 180 gold. With
 one more day, c = 3360 holds for 96 steps and is 3350 after 97. Hard at 1120 with 30% → 1557. With
-Chapel and Watchtower at 3 and the best relic so far, always guessing still loses most duels at bosses
-5, 7 and 10.
+Chapel and Watchtower at 3 and the best relic so far, always guessing still loses most duels.
 
 **T15 — The forge.** Five strikes on the heart score 15, a Masterwork; 12 is fine, 5 plain, 4 rough.
 Lit by the third of three days at goal 3, not the second; still lit the next Sunday, out the Monday
@@ -1050,21 +1121,23 @@ after; the older of two first.
 
 **T17 — Stops on the road.** Hearthfield's landmarks stand at 2000, 5000 and 8000: none at 1999, the first
 at 2000; camped at 10000 the hero is given all three in turn, then none; none in a cleared zone. A meeting is
-due with none before, not 59 hours after the last, at 60 hours; never with one waiting or two quests carried.
+due with none before, not 59 hours after the last, at 60 hours; never with one waiting or a quest carried.
 Over 400 meetings none is among the 8 before it, and a follow-up comes once and only after its quest is done;
 with walk, push and legs alone, none names another track. A Medium Push counts toward "3 tasks" and "2 Push",
-not "2 Legs" or "1 Hard". 80 gold a zone offered in zone 3 with the Tavern at 2 pays 240 gold and 2 tokens. Boss 1 with every
+not "2 Legs" or "1 Hard". 80 gold a zone offered in zone 3 with the Tavern at 2 pays 240 gold and 2 tokens. A walk counts toward a quest with a deed only when the deed is ticked. Boss 1 with every
 preparation at its best: 12 of 14 health, 4 hearts, 2 charged, 1 ward, 3900 ms to answer. With all of them,
 Chapel and Watchtower at 3 and the best relic so far (none of those three at bosses 1 and 2), always guessing
-still loses most duels at bosses 1, 2, 5, 7 and 10.
+still loses most duels at every boss with every move at every rank, and right 70% of the time wins over 60%.
 
 ## 16. Explicitly future (do not build, but do not preclude)
 
-- **Equipment setting.** The user lists what they own (dumbbells, a pull-up bar, a resistance
-  band…). §5.2 already filters by `requires ⊆ equipment_owned`, and `settings.equipment_owned`
+- **Equipment setting.** The user lists what they own or what their gym has (dumbbells, a pull-up bar, a resistance
+  band…; asked for again in round 13). §5.2 already filters by `requires ⊆ equipment_owned`, and `settings.equipment_owned`
   exists. The feature adds the Settings screen, equipment-only tracks (for example `pull`,
   with its own stat and slot) and equipment rungs within existing ladders. Rungs that need
   missing equipment are skipped when building offers.
+- **Mixed and saved workouts** (round 13): a task made of more than one track, like core and legs together, and workouts the user
+  saves to do again. Not designed yet: what such a day trains, drops and levels (§5.4, §6) is the question.
 - Health Connect / HealthKit step import for the walk track.
 - iOS.
 - Separate combat roles per stat in the duel (Stamina speed and the boss demands, §7.7, are the
@@ -1091,8 +1164,7 @@ still loses most duels at bosses 1, 2, 5, 7 and 10.
   trainer's growing sequence of strike, guard and dodge). Round 10 rated them 4, 5 and 5; sparring is
   too easy a way to learn a duel move, so its sequences start longer, run quicker and carry feints to
   leave out, and archery had a first graphics pass. Round 12 found the landmark games too easy and too easily skipped, so
-  since then a poor showing earns nothing. **Duel moves** learned at the training yards are still to be designed:
-  round 12 wants to take one into each duel, and a reason to keep sparring once it is learned. The
+  since then a poor showing earns nothing. **Duel moves** learned at the training yards came after round 13 (§7.6). The
   river, the map and the bells are still to try. Whatever is chosen must fit
   §14.4, §14.7 (it never notifies), and
   stay optional.
@@ -1101,8 +1173,7 @@ still loses most duels at bosses 1, 2, 5, 7 and 10.
   are in `fit-for-the-realm-design-revisit.md`. Round 9 wanted all five proposals and built first
   **stats that matter** and **choosing today's training** (§7.7); round 10 chose **a village that does
   something** (§3.5) and **rewards that count** (§3.6, §8.5, §9.1); round 11 chose **meetings and landmarks** on the road (§7.8); round 12 chose
-  **quests** (§7.8). Still future: **bosses that fight differently** (round 12: "the current duels are all
-  basically the same"), and gold after the village, for which round 12 wants **making the village yours** and
+  **quests** (§7.8); round 13 chose **bosses that fight differently, with duel moves** (§7.6). Still future: gold after the village, for which round 12 wants **making the village yours** and
   **a second journey**.
 - **A design pass** (from the round 5 playtest): better art and activity on the road (round 6:
   "a little something is missing"), a week chest

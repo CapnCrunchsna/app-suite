@@ -13,10 +13,10 @@
  * Phase 5 adds the win over a boss (§7.6): the simulation camps before it, the player beats it.
  * Phase 6 adds the village (§3.5), and Settings' export and delete all data (§11); then what the
  * village and the boss relics give (§3.5–3.6), the forge (§8.5), and the stops on the road (§7.8):
- * landmarks with what they prepare, and quests.
+ * landmarks with what they prepare, and quests. Round 14 adds the duel moves (§7.6), and restoring an export.
  */
 
-import { BUILDINGS, RELICS, STARTING_TRACKS, TRACKS, ZONES, type BuildingId, type PreparationKind, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
+import { BUILDINGS, RELICS, STARTING_TRACKS, TRACKS, ZONES, type BuildingId, type MoveId, type PreparationKind, type Rarity, type Slot, type TrackId } from '@metrum/fit-for-the-realm-content';
 import {
   addDays,
   advance,
@@ -34,8 +34,14 @@ import {
   meetingOf,
   prepared,
   type Preparation,
+  questDrop,
   questReward,
   type QuestReward,
+  type MoveRanks,
+  type Rank,
+  ranksOf,
+  roomToLearn,
+  TOP_RANK,
   type StopGrade,
   type StopKind,
   trainingOf,
@@ -213,7 +219,7 @@ export interface LogResult {
     /** From the tavern or a relic; 0 without. */
     readonly gold: number;
   };
-  /** §8.2: the Hard drop, then the promotion drop; empty for an Easy or Medium that didn't promote. */
+  /** §8.2: the Hard drop, then the promotion drop, then any a quest paid (§7.8). */
   readonly drops: readonly Drop[];
   /**
    * The hero's power just before this session, then after it without and with its drops (same levels
@@ -302,12 +308,30 @@ export interface RoadState {
   readonly wardWasted: 'held' | 'no boss' | null;
 }
 
+/** What a landmark's mini-game gave (§7.8). */
+export interface LandmarkResult {
+  /** Null for a poor showing. */
+  readonly preparation: Preparation | null;
+  /** A fine showing at sparring also teaches: one more of `Moves.lessons`. */
+  readonly lesson: boolean;
+}
+
+/** The duel moves (§7.6): how well each is known, the one chosen, and the lessons still to spend. */
+export interface Moves {
+  readonly ranks: MoveRanks;
+  readonly chosen: MoveId;
+  readonly lessons: number;
+}
+
 /** A building of the village: its level, and when it first went up (§3.5). */
 export interface Built {
   readonly buildingId: BuildingId;
   readonly level: number;
   readonly builtAt: string;
 }
+
+/** Restoring refused: the file is not an export of this game, or is from a day still to come (§11). */
+export class CannotRestoreError extends Error {}
 
 /** What a week chest holds (§9.1). */
 export interface ChestContents {
@@ -336,7 +360,7 @@ export interface BossWin {
 }
 
 /** Every table that holds the player's game, in the order an export lists them (§11). */
-const GAME_TABLES = ['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village', 'boss_demands', 'road_stops', 'preparations'] as const;
+const GAME_TABLES = ['settings', 'track_state', 'sessions', 'level_changes', 'hero', 'items', 'journal', 'weeks', 'village', 'boss_demands', 'road_stops', 'preparations', 'duel_moves'] as const;
 
 /** Settings → Export data (§11): every table's rows, as stored. */
 export interface Export {
@@ -489,7 +513,7 @@ export class GameRepo {
    * Reset progress (§11 Settings): back to the end of first run, keeping the settings (hero
    * name, reminder, weekly goal) and each starting track's most recent placement. Everything
    * earned since goes, in one transaction: sessions, level changes, items, journal, weeks,
-   * the village, the road's stops, unlocked tracks, and the hero, who starts again at floor 1. The rotation head
+   * the village, the road's stops, the duel moves, unlocked tracks, and the hero, who starts again at floor 1. The rotation head
    * returns to the first starting track.
    */
   async resetProgress(): Promise<void> {
@@ -504,7 +528,7 @@ export class GameRepo {
         );
         if (p) baseline.set(trackId, p.to_level);
       }
-      for (const table of ['items', 'level_changes', 'sessions', 'journal', 'weeks', 'village', 'boss_demands', 'road_stops', 'preparations', 'hero', 'track_state']) {
+      for (const table of ['items', 'level_changes', 'sessions', 'journal', 'weeks', 'village', 'boss_demands', 'road_stops', 'preparations', 'duel_moves', 'hero', 'track_state']) {
         await tx.run(`DELETE FROM ${table}`);
       }
       await tx.run('INSERT INTO hero (id, sim_at) VALUES (1, ?)', [now]);
@@ -542,6 +566,57 @@ export class GameRepo {
     const tables = {} as Record<(typeof GAME_TABLES)[number], Record<string, unknown>[]>;
     for (const table of GAME_TABLES) tables[table] = await this.db.all<Record<string, unknown>>(`SELECT * FROM ${table} ORDER BY rowid`);
     return { app: 'fit-for-the-realm', exportedAt: this.clock.now(), tables };
+  }
+
+  /**
+   * Restore from a backup (§11 Settings): the whole game as `exportAll` wrote it, in place of this one, all or
+   * nothing. A table or column the export is too old to have is left at its default.
+   */
+  async restore(dump: unknown): Promise<void> {
+    const { app, exportedAt, tables } = (dump ?? {}) as { app?: unknown; exportedAt?: unknown; tables?: Record<string, unknown> };
+    const rowsOf = (table: string): Record<string, unknown>[] => {
+      const rows = tables?.[table];
+      return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
+    };
+    if (app !== 'fit-for-the-realm' || rowsOf('settings').length !== 1 || rowsOf('hero').length !== 1) throw new CannotRestoreError('That file is not a Fit for the Realm backup');
+    // A hero who has skipped days ahead would leave today already behind them.
+    if (typeof exportedAt !== 'string' || !(Date.parse(exportedAt) < Date.parse(this.clock.now()) + 86_400_000)) throw new CannotRestoreError('That backup is from a day that hasn’t come yet, so it can’t be used here');
+    await this.db.transaction(async (tx) => {
+      for (const table of [...GAME_TABLES].reverse()) await tx.run(`DELETE FROM ${table}`);
+      for (const table of GAME_TABLES) {
+        // Names come from the schema, never from the file.
+        const known = (await tx.all<{ name: string }>(`SELECT name FROM pragma_table_info('${table}')`)).map((c) => c.name);
+        for (const row of rowsOf(table)) {
+          const columns = known.filter((c) => row[c] !== undefined);
+          await tx.run(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`, columns.map((c) => row[c] as string | number | null));
+        }
+      }
+    });
+  }
+
+  /** The duel moves, and the lessons waiting (§7.6). */
+  async moves(): Promise<Moves> {
+    return movesIn(this.db);
+  }
+
+  /** Takes a move the hero knows into the duels to come. */
+  async chooseMove(id: MoveId): Promise<void> {
+    if (!(await this.moves()).ranks[id]) throw new Error(`The hero has not learned ${id}`);
+    await this.db.run('UPDATE hero SET duel_move = ? WHERE id = 1', [id]);
+  }
+
+  /** Spends a lesson: learns a move, or raises it a rank. A move just learned is the one taken from then on. */
+  async learnMove(id: MoveId): Promise<Moves> {
+    return this.db.transaction(async (tx) => {
+      const { ranks, lessons } = await movesIn(tx);
+      if (lessons < 1) throw new Error('There is no lesson to spend');
+      const rank = ranks[id] + 1;
+      if (rank > TOP_RANK) throw new Error(`${id} is known as well as it can be`);
+      await tx.run('INSERT OR REPLACE INTO duel_moves (move_id, rank) VALUES (?, ?)', [id, rank]);
+      await tx.run('UPDATE hero SET lessons = lessons - 1 WHERE id = 1');
+      if (rank === 1) await tx.run('UPDATE hero SET duel_move = ? WHERE id = 1', [id]);
+      return movesIn(tx);
+    });
   }
 
   /** The buildings put up so far and their levels, oldest first (§3.5). */
@@ -642,9 +717,10 @@ export class GameRepo {
   /**
    * Logs a session (§5.4) and applies the scaling rules (§6.2) and the rotation (§5.2) in
    * one transaction. The offer is taken from the track's current level. A session for `yesterday`
-   * (§5.5) counts in full as exercise, but nobody is met on the road for it.
+   * (§5.5) counts in full as exercise, but nobody is met on the road for it. `deed`: the player did what
+   * their quest asks besides the task (§7.8).
    */
-  async logSession(input: { localDate: LocalDate; trackId: TrackId; tier: Tier; feel: Feel; yesterday?: boolean }): Promise<LogResult> {
+  async logSession(input: { localDate: LocalDate; trackId: TrackId; tier: Tier; feel: Feel; yesterday?: boolean; deed?: boolean }): Promise<LogResult> {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
       const taken = await tx.all<{ n: number }>('SELECT COUNT(*) AS n FROM sessions WHERE local_date = ?', [input.localDate]);
@@ -722,6 +798,8 @@ export class GameRepo {
         const e = await equippedIn(tx, slot);
         drops.push(await dropItem(tx, this.clock, promotionDrop(input.trackId, change.to, e ? effectivePower(e) : 0, rng), session.id, now));
       }
+      const { quests, gear } = await advanceQuests(tx, this.clock, session, { deed: input.deed ?? false, level: change?.to ?? track.level, tavernTokens: boons.questTokens }, now);
+      drops.push(...gear);
       const base = await baseIn(tx);
       const power = {
         before: heroPower(baseBefore, gearBefore, before.conditioning),
@@ -734,7 +812,6 @@ export class GameRepo {
       const next = headAfterSession(settings?.nextTrackId ?? null, input.trackId, available);
       await tx.run('UPDATE settings SET next_track_id = ?, updated_at = ? WHERE id = 1', [next, now]);
       const training = (await tracksIn(tx)).find((t) => t.trackId === input.trackId)?.training ?? 0;
-      const quests = await advanceQuests(tx, this.clock, session, boons.questTokens, now);
       const stop = input.yesterday ? null : await openStop(tx, session.id, now);
       return { session, change, nextTrackId: next, rewards, drops, power, training, quests, stop, simulated };
     });
@@ -840,7 +917,7 @@ export class GameRepo {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
       const row = await waitingStop(tx, stopId, 'meeting');
-      if ((await questsIn(tx)).length >= MAX_QUESTS) throw new CannotStopError(`Your hero carries ${MAX_QUESTS} quests already`);
+      if ((await questsIn(tx)).length >= MAX_QUESTS) throw new CannotStopError('Your hero carries a quest already');
       if (meetingOf(row.ref).choices[choice].gift.ward && (await wardWasted(tx))) throw new CannotStopError('A ward would be wasted now');
       await tx.run('UPDATE road_stops SET choice = ?, answered_at = ? WHERE id = ?', [choice, now, stopId]);
       return toQuest({ ...row, choice });
@@ -852,21 +929,25 @@ export class GameRepo {
     await this.db.run('UPDATE road_stops SET answered_at = ? WHERE id = ? AND answered_at IS NULL', [this.clock.now(), stopId]);
   }
 
-  /** Finishes a landmark's mini-game (§7.8) at a grade, and says what it prepared: nothing at 0. The journal entry is written already seen. */
-  async finishLandmark(stopId: string, grade: StopGrade): Promise<Preparation | null> {
+  /**
+   * Finishes a landmark's mini-game (§7.8) at a grade, and says what it gave: nothing at 0. A fine showing at
+   * sparring also earns a lesson (§7.6), while there is anything left to learn. The journal entry is written already seen.
+   */
+  async finishLandmark(stopId: string, grade: StopGrade): Promise<LandmarkResult> {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
       const row = await waitingStop(tx, stopId, 'landmark');
       const { name, game } = landmarkAt(row.ref);
       const preparation = grade ? prepared(game, grade) : null;
       if (preparation) await prepare(tx, preparation);
+      const lesson = game === 'sparring' && grade === 2 && (await earnLesson(tx));
       await tx.run('UPDATE road_stops SET grade = ?, answered_at = ? WHERE id = ?', [grade || null, now, stopId]);
       await tx.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, 'road_stop', ?, 1)", [
         this.clock.newId(),
         now,
-        JSON.stringify({ stop: 'landmark', ref: row.ref, title: name, ...preparation }),
+        JSON.stringify({ stop: 'landmark', ref: row.ref, title: name, ...preparation, ...(lesson && { lesson }) }),
       ]);
-      return preparation;
+      return { preparation, lesson };
     });
   }
 
@@ -1150,6 +1231,20 @@ async function boonsIn(ex: SqlExecutor): Promise<Boons> {
   return boonsOf(await villageIn(ex), h?.worn_relic ?? null);
 }
 
+async function movesIn(ex: SqlExecutor): Promise<Moves> {
+  const rows = await ex.all<{ move_id: MoveId; rank: Rank }>('SELECT move_id, rank FROM duel_moves');
+  const [h] = await ex.all<{ duel_move: MoveId; lessons: number }>('SELECT duel_move, lessons FROM hero WHERE id = 1');
+  return { ranks: ranksOf(rows.map((r) => ({ id: r.move_id, rank: r.rank }))), chosen: h?.duel_move ?? 'great', lessons: h?.lessons ?? 0 };
+}
+
+/** False, and nothing earned, once every move is as good as it gets. */
+async function earnLesson(ex: SqlExecutor): Promise<boolean> {
+  const { ranks, lessons } = await movesIn(ex);
+  if (!roomToLearn(ranks, lessons)) return false;
+  await ex.run('UPDATE hero SET lessons = lessons + 1 WHERE id = 1');
+  return true;
+}
+
 interface StopRow {
   id: string;
   opened_at: string;
@@ -1208,20 +1303,29 @@ async function wardWasted(ex: SqlExecutor): Promise<RoadState['wardWasted']> {
 }
 
 /** §7.8: counts a session toward each quest it helps, and pays any it finishes, with a journal entry, already seen. */
-async function advanceQuests(ex: SqlExecutor, clock: Clock, session: Session, tavernTokens: number, now: string): Promise<QuestStep[]> {
+async function advanceQuests(
+  ex: SqlExecutor,
+  clock: Clock,
+  session: Session,
+  on: { readonly deed: boolean; readonly level: number; readonly tavernTokens: number },
+  now: string,
+): Promise<{ quests: QuestStep[]; gear: Drop[] }> {
   const steps: QuestStep[] = [];
+  const gear: Drop[] = [];
   for (const q of await questsIn(ex)) {
     const { title, choices } = meetingOf(q.ref);
     const { text, goal, gift } = choices[q.choice];
-    if (!countsToward(goal, session)) continue;
+    if (!countsToward(goal, { ...session, deed: on.deed })) continue;
     const quest = { ...q, progress: q.progress + 1 };
-    // A ward earned after the last boss has nobody to be for: tokens instead.
-    const paid = gift.ward && (await heroIn(ex)).bossesCleared >= ZONES.length ? { tokens: 4 } : gift;
-    const reward = quest.progress >= goal.count ? questReward(paid, q.zone, tavernTokens) : null;
+    const done = quest.progress >= goal.count;
+    // A ward earned after the last boss has nobody to be for, and a lesson nothing left to teach: tokens instead.
+    const wasted = done && ((gift.ward && (await heroIn(ex)).bossesCleared >= ZONES.length) || (gift.lesson && !(await earnLesson(ex))));
+    const reward = done ? questReward(wasted ? { tokens: 4 } : gift, q.zone, on.tavernTokens) : null;
     await ex.run('UPDATE road_stops SET progress = ?, done_at = ? WHERE id = ?', [quest.progress, reward ? now : null, q.id]);
     if (reward) {
       await ex.run('UPDATE hero SET tokens = tokens + ?, gold = gold + ? WHERE id = 1', [reward.tokens, reward.gold]);
       if (reward.ward) await prepare(ex, { kind: 'ward', amount: 1 });
+      if (reward.gear) gear.push(await dropItem(ex, clock, questDrop(session.trackId, on.level, seededRng(`quest-${q.id}`)), session.id, now));
       await ex.run("INSERT INTO journal (id, at, kind, payload, seen) VALUES (?, ?, 'road_stop', ?, 1)", [
         clock.newId(),
         now,
@@ -1230,7 +1334,7 @@ async function advanceQuests(ex: SqlExecutor, clock: Clock, session: Session, ta
     }
     steps.push({ quest, reward });
   }
-  return steps;
+  return { quests: steps, gear };
 }
 
 /** What the hero has prepared for the next boss, in a steady order. */

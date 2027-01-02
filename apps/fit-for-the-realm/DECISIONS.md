@@ -840,3 +840,54 @@ yesterday), the whole repo's check, and the production web build at phone size. 
 migrated, and a fresh one got to the first screen; on the older save, a landmark walked past, a brew spoiled for
 nothing, a quest taken, trained for and paid, yesterday logged with no stop, a chest opened, and a level up; no
 console errors. Not seen in the browser: a ward quest, a follow-up meeting, and letting a quest go (each has a test).
+
+### After the round 13 playtest (2027-01-02): bosses that fight differently, duel moves, and a hero for real days
+
+The playtest (feedback ask `2026-12-31-fit-for-the-realm-quests`) found power right now, gave quests 4/5 and daily pull
+4/5, up from 3, and called the game "still too busy". It picked **bosses that fight differently, with duel moves** ("feel
+free to try a few at once"), moves that get better and are never forgotten, and asked for four other things in its notes.
+
+**Three kinds of round, not ten (spec §7.6).** The answer was "a few different kinds of fight", with tricks as "a great
+thread to pull". So signs, runs and a far boss, and four tricks laid over them; the Dragon uses all three. Each boss is told in a line before
+the duel, because a new rule found out by losing would feel like a cheat.
+
+- **Health is set per boss now,** not by a formula: a clean run deals three times what a sign does.
+- **The balance was measured,** over simulated duels for every boss, move and rank. Guessing wins at most 6% bare and under half with every
+  preparation; reading seven rounds in ten wins at least 60% prepared. Two things had to give for that: a round
+  seen through charges nothing (the clear eye paid for itself), and the Troll heals 3.
+
+**Duel moves.** Three, three ranks each. Eight lessons teach all there is (the great blow comes with the hero).
+
+- **A lesson is spent on a move the player picks,** rather than each yard teaching its own: a choice, and no yard is the wrong one.
+- **Lessons come from a fine showing at sparring or from a quest,** so sparring has a reason past the next boss, and
+  exercise is behind both (§14.4). They add no power.
+
+**Sparring was random, but each round kept the one before,** so it looked learned by heart. Now each round is new, which is harder: fine is seven
+in a row, not nine.
+
+**Quests: deeds and better pay.** "I always take the tokens" and "run past a library": eight meetings ask for one task and a small
+thing in the world with it, and some quests pay a lesson or a piece of gear. A deed is a box the player ticks. No location: §14.3 forbids sensors.
+
+**Less busy.** One card under the task at a time and a count of the rest, and one quest at a time, not two.
+
+**Done stands at the foot of the screen.** The six stretches opened inside the chosen card and pushed Done off it. They are listed under
+the cards now, and Done names what it logs, since the card may be out of sight.
+
+**Two heroes on the Playtest Hub (§11).** The user wants to use the game daily while it is still being designed, without
+installing it. A switch for the test controls on one save was turned down: one skipped day would put the real hero in the future for good. So each has a
+database of its own, the old name staying with what was played there.
+
+- **The save is in that browser,** so the app asks the browser to keep it, and "Export data" became **Back up or restore**. Restore refuses a
+  backup dated ahead, which is how a test hero's would arrive.
+- **An automatic copy to the hub is not built.** It would cross §14.2 (no network). It is asked next.
+
+**Migration 7** rebuilds `items` once more for its new source. It was opened on a round 13 save in the web build.
+
+**Not built, and asked next:** equipment (owned or at a gym), mixed workouts and saved ones. The user said "eventually"; each changes what a
+day's task is, so they are in §16 with that question.
+
+Verified: the libs' and the app's lint, typecheck and tests (T12, T14, T17, migration 7, lessons, deeds, restore), the whole repo's check, and
+the production web build at phone size. There, a round 13 save with 15 items opened in the new build; a deed was ticked and its lesson spent; the Boar was beaten for
+real, and the Bog Hag, the Knight-Captain and the Dragon in practice; sparring reached seven and taught a move; a backup was restored; a daily
+hero was made beside the test one and both kept their saves; a run and a far boss were played without motion. Not seen in the browser: gear from a
+quest, and a backup restored from a file rather than pasted (both use tested code), and nothing was tried on a phone.

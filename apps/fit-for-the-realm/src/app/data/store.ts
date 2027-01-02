@@ -9,7 +9,7 @@
 import { Injectable, inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { GameRepo } from '@metrum/fit-for-the-realm-data';
-import { appClock, today } from '../platform/playtest';
+import { appClock, needsHeroChoice, today } from '../platform/playtest';
 import { Database } from './database';
 
 @Injectable({ providedIn: 'root' })
@@ -64,9 +64,13 @@ export class Store {
   }
 }
 
+/** On the Playtest Hub, which hero is asked once, before anything opens the database (§11). */
+export const heroNotChosen: CanActivateFn = () => (needsHeroChoice() ? true : inject(Router).parseUrl('/today'));
+
 /** Sends a player who has not finished first run to the welcome flow. */
 export const firstRunDone: CanActivateFn = async () => {
   const router = inject(Router);
+  if (needsHeroChoice()) return router.parseUrl('/choose');
   try {
     const settings = await (await inject(Store).ready()).settings();
     return settings ? true : router.parseUrl('/welcome');
@@ -78,6 +82,7 @@ export const firstRunDone: CanActivateFn = async () => {
 /** Keeps a player who has finished first run out of the welcome flow. */
 export const firstRunPending: CanActivateFn = async () => {
   const router = inject(Router);
+  if (needsHeroChoice()) return router.parseUrl('/choose');
   const settings = await (await inject(Store).ready()).settings();
   return settings ? router.parseUrl('/today') : true;
 };

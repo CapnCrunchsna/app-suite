@@ -84,6 +84,8 @@ export interface Goal {
   readonly count: number;
   readonly track?: TrackId;
   readonly hard?: true;
+  /** Something to do along with the task, in the real world, read after "and". The player says whether they did. */
+  readonly deed?: string;
 }
 
 /** What finishing a quest gives: one of these. */
@@ -93,6 +95,10 @@ export interface Gift {
   readonly gold?: number;
   /** A ward for the next boss: one blow turned aside. */
   readonly ward?: true;
+  /** A duel lesson: one move learned or made better (§7.6). */
+  readonly lesson?: true;
+  /** A piece of gear, rare at least, for the slot of the track that finished the quest. */
+  readonly gear?: true;
 }
 
 /** One of the two quests somebody on the road offers. */
@@ -121,6 +127,10 @@ const hardOn = (track: TrackId): Goal => ({ track, count: 1, hard: true });
 const tokens = (n: number): Gift => ({ tokens: n });
 const GOLD: Gift = { gold: 80 };
 const WARD: Gift = { ward: true };
+const LESSON: Gift = { lesson: true };
+const GEAR: Gift = { gear: true };
+/** One task, with something done along the way. */
+const deed = (what: string, track?: TrackId): Goal => ({ count: 1, ...(track && { track }), deed: what });
 
 export const MEETINGS: readonly Meeting[] = [
   {
@@ -160,7 +170,7 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A pedlar and a mule',
     story: 'The mule has sat down. The pedlar has decided this is a good place for a shop.',
     choices: [
-      { text: 'Lift the mule', goal: hardOn('legs'), gift: tokens(3), then: 'The mule gets up, mostly from surprise. The pedlar pays you in whetstones.' },
+      { text: 'Lift the mule', goal: hardOn('legs'), gift: GEAR, then: 'The mule gets up, mostly from surprise. The pedlar lets you pick something off its back.' },
       { text: 'Mind the shop', goal: any(3), gift: GOLD, then: 'You sell two buckles and a map. The map has the mule on it.' },
     ],
   },
@@ -180,7 +190,7 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'An old soldier',
     story: 'He sits on a milestone, watching the road as if it might try something.',
     choices: [
-      { text: 'Ask how he kept his sword', goal: hard(2), gift: tokens(4), then: 'Oil, patience, and never lending it. He shows you all three.' },
+      { text: 'Ask how he kept his sword', goal: hard(2), gift: LESSON, then: 'Oil, patience, and never lending it. Then he stands up, slowly, and shows you how he used it.' },
       { text: 'Ask what kept him alive', goal: on('walk', 2), gift: WARD, then: 'He unpins a dented badge and pins it on you. It is dented on one side only.' },
     ],
   },
@@ -191,7 +201,7 @@ export const MEETINGS: readonly Meeting[] = [
     story: 'He has cleaned his own sword since you met. He would like to see whether he remembers how it works.',
     follows: { meeting: 'soldier', choice: 0 },
     choices: [
-      { text: 'Trade blows until dusk', goal: hard(3), gift: tokens(6), then: 'He remembers.' },
+      { text: 'Trade blows until dusk', goal: hard(3), gift: LESSON, then: 'He remembers. By dusk you have learned some of it too.' },
       { text: 'Earn the loan of his shield strap', goal: on('push', 2), gift: WARD, then: 'He says to bring it back. He says it twice.' },
     ],
   },
@@ -243,7 +253,7 @@ export const MEETINGS: readonly Meeting[] = [
     follows: { meeting: 'hermit', choice: 0 },
     choices: [
       { text: 'Try every path he knows', goal: on('walk', 2), gift: GOLD, then: 'There is a purse on the eleventh. He says it has been there all year.' },
-      { text: 'Work the way he did as a smith', goal: hard(2), gift: tokens(4), then: 'He was a good one. You take notes.' },
+      { text: 'Work the way he did as a smith', goal: hard(2), gift: GEAR, then: 'He was a good one. He puts your name on what you made.' },
     ],
   },
   {
@@ -252,7 +262,7 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A smith’s apprentice',
     story: 'She is carrying more iron than she weighs, and there is more of it at home.',
     choices: [
-      { text: 'Take half the load', goal: hard(3), gift: tokens(6), then: 'You take the larger half. She pretends not to notice.' },
+      { text: 'Take half the load', goal: hard(3), gift: GEAR, then: 'You take the larger half. She pretends not to notice, and makes you something out of it.' },
       { text: 'Walk ahead and clear the road', goal: on('walk', 2), gift: GOLD, then: 'It is all in by dark. The smith pays on the spot.' },
     ],
   },
@@ -313,7 +323,7 @@ export const MEETINGS: readonly Meeting[] = [
     title: 'A weaver at her door',
     story: 'She looks at your cloak the way a healer looks at a cough.',
     choices: [
-      { text: 'Help her haul the wool in', goal: on('legs', 2), gift: tokens(4), then: 'Wool is light. This much wool is not. She sends you off in a better cloak.' },
+      { text: 'Help her haul the wool in', goal: on('legs', 2), gift: GEAR, then: 'Wool is light. This much wool is not. She sends you off in a better cloak.' },
       { text: 'Earn a red thread for luck', goal: any(3), gift: WARD, then: 'She ties it round your wrist with a knot you could not undo if you wanted to.' },
     ],
   },
@@ -345,6 +355,86 @@ export const MEETINGS: readonly Meeting[] = [
     choices: [
       { text: 'Work up an appetite', goal: hard(3), gift: tokens(6), then: 'You do the eating of four or five of them.' },
       { text: 'Go and find the thirty', goal: on('walk', 2), gift: GOLD, then: 'They were at the wrong camp. They are extremely grateful.' },
+    ],
+  },
+  {
+    id: 'librarian',
+    glyph: '📚',
+    title: 'A book, nine years late',
+    story: 'A librarian has come a very long way to fetch it. She has the book now. What she hasn’t got is the legs to go back.',
+    choices: [
+      { text: 'See it home', goal: deed('pass a library on the way', 'walk'), gift: LESSON, then: 'It turns out to be a book about fencing. She lets you read it first.' },
+      { text: 'Carry her bags', goal: on('push', 2), gift: GOLD, then: 'They are full of books. Of course they are.' },
+    ],
+  },
+  {
+    id: 'surveyor',
+    glyph: '🌁',
+    title: 'The king’s surveyor of bridges',
+    story: 'He has been sent to count them, and is afraid of heights.',
+    choices: [
+      { text: 'Count one for him', goal: deed('cross a bridge', 'walk'), gift: GEAR, then: 'You tell him it held. He writes that down, and gives you the boots he won’t be needing.' },
+      { text: 'Steady the ladder', goal: on('legs', 2), gift: tokens(4), then: 'He gets as far as the third rung. It is a personal best.' },
+    ],
+  },
+  {
+    id: 'lark',
+    glyph: '🌅',
+    title: 'Somebody is up early',
+    story: 'The milk cart is already on its way back. Its driver looks at you, then at the sun, and says nothing.',
+    choices: [
+      { text: 'Be up before the cart', goal: deed('do it before breakfast'), gift: tokens(4), then: 'The driver nods. It is the highest honour the dairy has.' },
+      { text: 'Help with the empties', goal: on('legs', 2), gift: GOLD, then: 'There are more empties than there were full ones. Nobody can explain it.' },
+    ],
+  },
+  {
+    id: 'drummer',
+    glyph: '🥁',
+    title: 'A drummer with no band',
+    story: 'The band went on ahead. He is keeping time in case they come back for it.',
+    choices: [
+      { text: 'Give him something to drum to', goal: deed('have your favourite song playing'), gift: LESSON, then: 'Every blow has a beat, he says. He shows you where it falls.' },
+      { text: 'March in step', goal: on('walk', 2), gift: GOLD, then: 'You find the band. They had been wondering why it all sounded so thin.' },
+    ],
+  },
+  {
+    id: 'oak',
+    glyph: '🌳',
+    title: 'The oldest oak',
+    story: 'A sign says it is the oldest tree in the realm. Another sign, on another tree, says the same.',
+    choices: [
+      { text: 'Look into it', goal: deed('find a tree older than you are', 'walk'), gift: WARD, then: 'You put your hand on the bark and something seems to settle. You keep a leaf.' },
+      { text: 'Hold up the falling sign', goal: on('push', 2), gift: tokens(4), then: 'It stays up. Whether it is true is another matter.' },
+    ],
+  },
+  {
+    id: 'painter',
+    glyph: '🎨',
+    title: 'A painter who has seen it all',
+    story: 'She has painted this road forty times, and would pay well for anything that isn’t it.',
+    choices: [
+      { text: 'Bring her somewhere new', goal: deed('go down a street you have never walked', 'walk'), gift: GOLD, then: 'You describe it and she paints it. It looks nothing like it, and she is delighted.' },
+      { text: 'Stand as a model', goal: hard(2), gift: GEAR, then: 'You are to look heroic, for hours. She lets you keep the costume.' },
+    ],
+  },
+  {
+    id: 'gardener',
+    glyph: '🌻',
+    title: 'A gardener, leaning on a spade',
+    story: 'He says nobody comes outside any more. He says it to a marrow.',
+    choices: [
+      { text: 'Come outside', goal: deed('do it outdoors'), gift: tokens(4), then: 'He tells the marrow all about it.' },
+      { text: 'Dig the far bed', goal: hardOn('push'), gift: GEAR, then: 'Your spade hits something that isn’t a stone. He says finders, keepers.' },
+    ],
+  },
+  {
+    id: 'grandmother',
+    glyph: '👵',
+    title: 'A grandmother with a stick',
+    story: 'It is not for walking. She is looking for somebody to hit with it, in a friendly way.',
+    choices: [
+      { text: 'Bring her a second pupil', goal: deed('do it with somebody else'), gift: LESSON, then: 'She beats you both at once. You learn a great deal, mostly from the ground.' },
+      { text: 'Fetch and carry for her', goal: any(3), gift: GOLD, then: 'She pays what it would have cost in her day, which is a great deal less. Then she pays the rest.' },
     ],
   },
 ];

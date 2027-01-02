@@ -20,6 +20,7 @@ describe('the watchtower (§3.5)', () => {
     expect(signRows(2, 2)).toHaveLength(1);
     expect(signRows(2, 2)[0].signs[2]).toEqual({ answer: 'Dodge', sign: BOSS_TELLS[1].calm.heavy });
     expect(signRows(2, 3)[1].signs[0]).toEqual({ answer: 'Strike', sign: BOSS_TELLS[1].rage.open });
+    expect(signRows(6, 3)).toEqual([{ when: 'The Hollow Knight-Captain gives no signs', signs: [expect.objectContaining({ answer: 'How it fights' })] }]);
     expect(signRows(11, 3)).toEqual([]);
   });
 });
